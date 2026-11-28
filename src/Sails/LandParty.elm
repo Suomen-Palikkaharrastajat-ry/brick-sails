@@ -86,6 +86,12 @@ catches it (`captured`); the party cannot fight, but it can outrun them.
 At most one band lands per visit (`landed`), and none while no hostile
 ship is afloat.
 
+The land party is local only. In an online room crewmates see the ship
+lying at anchor, but not each other's parties: the room's telemetry
+(`Pages.Sail.multiplayerTelemetry`) has a fixed shape, one ship per
+player, and the land treasure and the pirates sunk are already counted per
+player, so a landing has nothing the crew needs to share.
+
 This module is pure: no rendering, no view.
 
 -}

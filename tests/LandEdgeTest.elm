@@ -2,8 +2,10 @@ module LandEdgeTest exposing (suite)
 
 {-| The land party's edge cases on the voyage page (`Pages.Sail`): a wreck
 while ashore, a restart (`RestartCourse` and the R key) and a room's
-countdown while ashore, lost graphics while ashore (and a canvas retry), a
-new voyage, the anchor, and a second landing in one visit. Whatever ends
+countdown while ashore, a room's telemetry while ashore (the party is local
+only: the room still gets the anchored ship), lost graphics while ashore
+(and a canvas retry), a new voyage, the anchor, and a second landing in one
+visit. Whatever ends
 the run puts the party aboard with nothing of the landing left behind.
 -}
 
@@ -299,6 +301,43 @@ suite =
                 )
                 ashoreCases
             )
+        , describe "In a room while ashore"
+            [ test "the telemetry still sends the anchored ship, in the same shape, never the party" <|
+                \_ ->
+                    let
+                        inRoom =
+                            { onFoot | multiplayer = Just (room Multiplayer.InRace) }
+
+                        walked =
+                            apply (KeyDown "KeyW" :: seconds 2) inRoom
+
+                        sent =
+                            Sail.multiplayerTelemetry walked.state walked.progress
+
+                        before =
+                            Sail.multiplayerTelemetry inRoom.state inRoom.progress
+
+                        ship =
+                            Math.Vector3.toRecord walked.state.position
+
+                        party =
+                            Maybe.map (.position >> Math.Vector3.toRecord) (shoreOf walked)
+
+                        xz t =
+                            List.take 1 t.pos ++ List.drop 2 t.pos
+                    in
+                    Expect.all
+                        [ \_ -> Maybe.map .stage (shoreOf walked) |> Expect.equal (Just OnFoot)
+                        , \_ -> Expect.notEqual (Maybe.map .position (shoreOf walked)) (Maybe.map .position (shoreOf inRoom))
+                        , \_ -> ( walked.anchored, walked.state.speed ) |> Expect.equal ( True, 0 )
+                        , \_ -> ( List.length sent.pos, List.length sent.rot ) |> Expect.equal ( 3, 3 )
+                        , \_ -> xz sent |> Expect.equal [ ship.x, ship.z ]
+                        , \_ -> xz sent |> Expect.equal (xz before)
+                        , \_ -> Maybe.map (\q -> [ q.x, q.z ]) party |> Expect.notEqual (Just (xz sent))
+                        , \_ -> ( sent.speed, sent.progress, sent.finished ) |> Expect.equal ( before.speed, before.progress, before.finished )
+                        ]
+                        ()
+            ]
         , describe "Lost graphics while ashore"
             [ test "the walk stands still while lost and goes on from there after the restore" <|
                 \_ ->

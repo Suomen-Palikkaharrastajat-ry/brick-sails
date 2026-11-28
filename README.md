@@ -23,6 +23,15 @@ from `master-builder/public`, as in Brick Play.
 - **Treasure Hunting**: Sail near secluded island beaches and coves to discover pirate chests and gather flying gold coins.
 - **Seamanship & Survival**: Manage your angle to the wind across points of sail (Running, Reaching, Close-Hauled, and In Irons). Avoid shallow coral reefs, pounding rough seas, and skerry rocks—taking too much damage will wreck your vessel and end the run.
 
+### 3. Land Party
+Three microfigures can row ashore from the anchored ship and explore an island on foot (`Sails.LandParty`).
+- **Land**: Drop anchor right beside an island (not a bare skerry) during the race; a **Land party** button appears above the anchor button. Tap it to send the party ashore.
+- **Walk**: Ashore, W / S or Up / Down walk forward and back and A / D or Left / Right turn; on a phone, hold the **Walk** button and use the steering buttons. The camera follows the party while the ship waits at anchor.
+- **Return**: Tap **Return to ship** (in the anchor button's place); the party walks back to the ship's side and climbs aboard. A wreck or a restart also puts it back on board.
+- **Treasure X**: Each island (skerries aside) hides one red X on its grass. Walk the party onto it to dig up a chest worth 25 coins, once per run, a bonus on top of the course's coin target.
+- **Pirate band**: After 12 s on foot, the nearest hostile ship afloat lands a band of two pirates who walk at the party a little slower than it walks. If one catches it, the party is taken back aboard and loses coins (treasure already dug up stays). The party cannot fight, but it can outrun them.
+- **Multiplayer**: The land party is local only: crewmates see your ship at anchor, not your party.
+
 ---
 
 ## Hint Arrows & Navigation Indicators

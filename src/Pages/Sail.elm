@@ -4,6 +4,7 @@ module Pages.Sail exposing
     , buildHudGoals
     , graphicsGaveUp
     , initSail
+    , multiplayerTelemetry
     , subscriptions
     , update
     , viewSail
@@ -21,6 +22,13 @@ or hit a crewmate, and the voyage is done when the whole crew is in port. The
 crew clock (`crewClock`) runs from the room's start; each ship tells the crew
 the clock it moored at (`moorings`, by slot), and the crew's shared time
 (`crewTime`) is the latest of them once the whole crew is in port.
+
+The land party (`Sails.LandParty`) is local only: in a room, crewmates see
+this ship lying at anchor while its party is ashore, but never the party
+itself, its pirate band or its X marks. The room's telemetry
+(`multiplayerTelemetry`) has a fixed shape, one ship per player, so it
+keeps sending the anchored ship; and the land treasure and pirates sunk
+are already counted per player, so nothing of a landing needs sharing.
 
 -}
 
@@ -169,7 +177,8 @@ type alias SailModel =
       graphics : Graphics
     , -- The land party (`Sails.LandParty`): on board, or ashore on an
       -- island while the ship lies at anchor; back on board for every new
-      -- start and when the ship is wrecked.
+      -- start and when the ship is wrecked. Local only: the room sees the
+      -- ship at anchor, never the party (`multiplayerTelemetry`).
       landParty : Party
     , -- The X marks of the land treasure (`LandParty.landTreasures`), one
       -- per island that is not a skerry, the same on every seat and run.
@@ -1040,6 +1049,37 @@ blockedAshore msg =
 
         _ ->
             False
+
+
+{-| What this ship tells the room each frame (`GamePorts.sendMultiplayerTelemetry`):
+where the ship is, its pitch, heading and heel, its speed and its share of
+the course done.
+
+It is always the ship, never the land party: the party is local only (see
+the module docs), so while it is ashore the crew sees the ship at anchor.
+
+-}
+multiplayerTelemetry :
+    SailingState
+    -> CourseProgress
+    ->
+        { pos : List Float
+        , rot : List Float
+        , speed : Float
+        , progress : Float
+        , finished : Bool
+        }
+multiplayerTelemetry state progress =
+    let
+        p =
+            Vec3.toRecord state.position
+    in
+    { pos = [ p.x, p.y, p.z ]
+    , rot = [ state.pitch, state.heading, state.heel ]
+    , speed = state.speed
+    , progress = toFloat progress.currentWaypointIndex / toFloat (max 1 progress.totalWaypoints)
+    , finished = progress.finished
+    }
 
 
 {-| What `LandParty.canLand` needs to know of the voyage now: the race on
@@ -2801,17 +2841,7 @@ tick dt model =
         telemetryCmd =
             case model.multiplayer of
                 Just _ ->
-                    let
-                        p =
-                            Vec3.toRecord state.position
-                    in
-                    GamePorts.sendMultiplayerTelemetry
-                        { pos = [ p.x, p.y, p.z ]
-                        , rot = [ state.pitch, state.heading, state.heel ]
-                        , speed = state.speed
-                        , progress = toFloat progress.currentWaypointIndex / toFloat (max 1 progress.totalWaypoints)
-                        , finished = progress.finished
-                        }
+                    GamePorts.sendMultiplayerTelemetry (multiplayerTelemetry state progress)
 
                 Nothing ->
                     Cmd.none

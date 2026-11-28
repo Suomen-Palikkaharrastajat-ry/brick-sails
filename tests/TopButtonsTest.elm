@@ -2,7 +2,9 @@ module TopButtonsTest exposing (suite)
 
 {-| The HUD's top-right mute and help buttons toggle once per tap: on
 `click` only, with no `pointerdown` handler that would send the toggle a
-second time (mute flipped straight back, help shut by its own tap).
+second time (mute flipped straight back, help shut by its own tap). The
+open help closes on a tap on its backdrop, not on a tap inside its panel,
+and lists the land party's buttons and walk keys.
 -}
 
 import Expect
@@ -117,4 +119,42 @@ suite =
                     |> Event.simulate pointerDown
                     |> Event.toResult
                     |> Expect.err
+        , describe "The open help"
+            [ test "a click on the backdrop closes it" <|
+                \_ ->
+                    helpPart "help-backdrop"
+                        |> Event.simulate Event.click
+                        |> Event.expect Help
+            , test "a click on the panel does not close it" <|
+                \_ ->
+                    helpPart "help-panel"
+                        |> Event.simulate Event.click
+                        |> Event.toResult
+                        |> Expect.err
+            , test "the panel is not inside the backdrop, so its clicks never reach the backdrop's" <|
+                \_ ->
+                    helpPart "help-backdrop"
+                        |> Query.findAll [ Selector.attribute (Attr.attribute "data-testid" "help-panel") ]
+                        |> Query.count (Expect.equal 0)
+            , test "the panel's close button closes it" <|
+                \_ ->
+                    helpPart "help-panel"
+                        |> Query.find [ Selector.tag "button" ]
+                        |> Event.simulate Event.click
+                        |> Event.expect Help
+            , test "the help lists the land party's buttons" <|
+                \_ ->
+                    helpPart "help-land-party"
+                        |> Query.has [ Selector.text "At anchor beside an island: Land party sends the crew ashore, Return to ship brings it back" ]
+            , test "the help lists the walk keys ashore" <|
+                \_ ->
+                    helpPart "help-walk-keys"
+                        |> Query.has [ Selector.text "Ashore: W / S or Up / Down to walk, A / D or Left / Right to turn" ]
+            ]
         ]
+
+
+helpPart : String -> Query.Single Msg
+helpPart id =
+    Query.fromHtml (HUD.viewHud (hudConfig True))
+        |> Query.find [ Selector.attribute (Attr.attribute "data-testid" id) ]

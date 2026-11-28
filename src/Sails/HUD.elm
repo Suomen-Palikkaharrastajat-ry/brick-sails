@@ -1232,7 +1232,8 @@ landPartyButton { language, actions } =
     button
         [ Attr.type_ "button"
         , Events.onClick actions.onLandParty
-        , Attr.title (T.landPartyButton language)
+        , Attr.title (T.landPartyHint language)
+        , Attr.attribute "aria-label" (T.landPartyButton language)
         , Attr.attribute "data-testid" "land-party-button"
         , Attr.style "touch-action" "manipulation"
         , Attr.style "-webkit-user-select" "none"
@@ -1334,16 +1335,27 @@ fireButton { cannonReady, language, actions } =
 
 
 {-| Graphic icon keybinding help modal toggled by ? or H or the top-right button.
+
+The backdrop (`help-backdrop`) is the panel's sibling, not its parent: a tap
+on the backdrop closes the help, a tap inside the panel (`help-panel`) does
+not, as only the panel's own close button does.
+
 -}
 viewHelpModal : Language -> Bool -> msg -> Html msg
 viewHelpModal language isOpen onClose =
     if isOpen then
         div
-            [ Attr.class "absolute inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm pointer-events-auto p-4"
-            , Events.onClick onClose
+            [ Attr.class "absolute inset-0 z-50 flex items-center justify-center pointer-events-auto p-4"
             ]
             [ div
+                [ Attr.class "absolute inset-0 bg-black/60 backdrop-blur-sm"
+                , Attr.attribute "data-testid" "help-backdrop"
+                , Events.onClick onClose
+                ]
+                []
+            , div
                 [ Attr.class "relative max-w-sm w-full bg-slate-900/95 border border-white/15 rounded-3xl p-6 shadow-2xl text-white flex flex-col gap-5"
+                , Attr.attribute "data-testid" "help-panel"
                 , Attr.style "box-shadow" "0 25px 50px -12px rgba(0, 0, 0, 0.7)"
                 ]
                 [ div [ Attr.class "flex items-center justify-between border-b border-white/10 pb-3" ]
@@ -1381,6 +1393,13 @@ viewHelpModal language isOpen onClose =
                     ]
                     [ FeatherIcons.flag |> FeatherIcons.withSize 18 |> FeatherIcons.toHtml [ Attr.class "text-sky-300 shrink-0" ]
                     , span [] [ text (T.walkKeysHelp language) ]
+                    ]
+                , div
+                    [ Attr.class "flex items-center gap-2 text-xs text-slate-300 bg-white/5 p-3 rounded-xl border border-white/10"
+                    , Attr.attribute "data-testid" "help-land-party"
+                    ]
+                    [ FeatherIcons.cornerDownLeft |> FeatherIcons.withSize 18 |> FeatherIcons.toHtml [ Attr.class "text-amber-300 shrink-0" ]
+                    , span [] [ text (T.landPartyHelp language) ]
                     ]
                 , div [ Attr.class "flex items-center justify-between text-xs text-slate-300 bg-white/5 p-3 rounded-xl border border-white/10" ]
                     [ div [ Attr.class "flex items-center gap-2" ]

@@ -86,6 +86,8 @@ module Sails.I18n exposing
     , joinRaceDesc
     , joinRaceTitle
     , landPartyButton
+    , landPartyHelp
+    , landPartyHint
     , landTreasureStat
     , loadingBricks
     , loadingShips
@@ -926,6 +928,25 @@ landPartyButton lang =
     pick lang "Maihinnousu" "Land party"
 
 
+{-| The "Land party" button's tooltip: what going ashore is for.
+-}
+landPartyHint : Language -> String
+landPartyHint lang =
+    pick lang
+        "Lähetä miehistö maihin etsimään saaren aarteen X-merkki"
+        "Send the crew ashore to dig up the island's treasure X"
+
+
+{-| The help modal's line on the land party's buttons (there are no keys for
+them): "Land party" at anchor beside an island, "Return to ship" ashore.
+-}
+landPartyHelp : Language -> String
+landPartyHelp lang =
+    pick lang
+        ("Ankkurissa saaren vieressä: " ++ landPartyButton lang ++ " vie miehistön maihin, " ++ returnToShipButton lang ++ " tuo sen takaisin")
+        ("At anchor beside an island: " ++ landPartyButton lang ++ " sends the crew ashore, " ++ returnToShipButton lang ++ " brings it back")
+
+
 {-| The button that calls the land party back on board.
 -}
 returnToShipButton : Language -> String
@@ -1621,6 +1642,8 @@ allPhrases =
     , ( "anchorDroppedToast", anchorDroppedToast )
     , ( "anchorWeighedToast", anchorWeighedToast )
     , ( "landPartyButton", landPartyButton )
+    , ( "landPartyHint", landPartyHint )
+    , ( "landPartyHelp", landPartyHelp )
     , ( "returnToShipButton", returnToShipButton )
     , ( "walkButton", walkButton )
     , ( "walkKeysHelp", walkKeysHelp )
