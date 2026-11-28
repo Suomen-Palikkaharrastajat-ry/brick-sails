@@ -2,6 +2,7 @@ module Pages.Sail exposing
     ( SailModel
     , SailMsg(..)
     , buildHudGoals
+    , graphicsGaveUp
     , initSail
     , subscriptions
     , update
@@ -153,9 +154,57 @@ type alias SailModel =
     , -- The 3D canvas's WebGL context (`GraphicsLost`, `GraphicsRestored`):
       -- while `lost`, the voyage waits and the HUD says the graphics are
       -- being restored; `generation` keys the canvas, so a restored context
-      -- gets a fresh canvas that uploads every mesh again.
-      graphics : { lost : Bool, generation : Int }
+      -- gets a fresh canvas that uploads every mesh again. While lost, the
+      -- `Tick`s add up in `lostMs`; past `graphicsRetryMs` the canvas is
+      -- recreated (`generation`) up to `graphicsMaxRetries` times (`retries`),
+      -- then the player is offered the way out (`graphicsGaveUp`).
+      graphics : Graphics
     }
+
+
+type alias Graphics =
+    { lost : Bool, generation : Int, lostMs : Float, retries : Int }
+
+
+{-| How long (ms) the context may stay lost before the canvas is recreated.
+-}
+graphicsRetryMs : Float
+graphicsRetryMs =
+    5000
+
+
+{-| How many times the canvas is recreated before giving up.
+-}
+graphicsMaxRetries : Int
+graphicsMaxRetries =
+    3
+
+
+{-| The context stayed lost through every retry.
+-}
+graphicsGaveUp : Graphics -> Bool
+graphicsGaveUp g =
+    g.lost && g.retries >= graphicsMaxRetries && g.lostMs >= graphicsRetryMs
+
+
+{-| Lost-time bookkeeping for one `Tick` (ms): nothing while the graphics
+are fine; otherwise count up, and at the timeout recreate the canvas (a new
+`generation`, no longer `lost`: a dead one reports `GraphicsLost` again) unless the retries are used up, when the count just stays at
+the timeout.
+-}
+graphicsTick : Float -> Graphics -> Graphics
+graphicsTick dtMs g =
+    if not g.lost || graphicsGaveUp g then
+        g
+
+    else if g.lostMs + dtMs < graphicsRetryMs then
+        { g | lostMs = g.lostMs + dtMs }
+
+    else if g.retries < graphicsMaxRetries then
+        { g | generation = g.generation + 1, retries = g.retries + 1, lostMs = 0, lost = False }
+
+    else
+        { g | lostMs = graphicsRetryMs }
 
 
 type SailMsg
@@ -340,7 +389,7 @@ initSailWith cachedIslands language boat baseCourse audioMuted pb maybeMulti til
     , structures = Structures.init course islandMeshes
     , damageMarks = DamageMarks.empty
     , frameGuard = FrameGuard.init
-    , graphics = { lost = False, generation = 0 }
+    , graphics = { lost = False, generation = 0, lostMs = 0, retries = 0 }
     }
 
 
@@ -822,21 +871,30 @@ updateVoyage msg model =
         Tick dtMs ->
             if model.graphics.lost then
                 -- Nothing is drawn while the WebGL context is lost: the
-                -- voyage waits for it to come back.
-                ( model, Cmd.none )
+                -- voyage waits for it to come back, and the wait is timed.
+                ( { model | graphics = graphicsTick dtMs model.graphics }, Cmd.none )
 
             else
                 tick (clamp 0.001 0.05 (dtMs / 1000)) { model | frameGuard = FrameGuard.record dtMs model.frameGuard }
 
         GraphicsLost ->
-            ( { model | graphics = { lost = True, generation = model.graphics.generation } } |> releaseControls
+            ( { model
+                | graphics =
+                    if graphicsGaveUp model.graphics then
+                        -- Already given up: keep the give-up state (and its way out).
+                        model.graphics
+
+                    else
+                        { lost = True, generation = model.graphics.generation, lostMs = 0, retries = model.graphics.retries }
+              }
+                |> releaseControls
             , silenceAudio
             )
 
         GraphicsRestored ->
             -- The old canvas's cached shaders and buffers died with its
             -- context: a new key makes Elm draw on a fresh canvas instead.
-            ( { model | graphics = { lost = False, generation = model.graphics.generation + 1 } }, Cmd.none )
+            ( { model | graphics = { lost = False, generation = model.graphics.generation + 1, lostMs = 0, retries = 0 } }, Cmd.none )
 
         Steer Left down ->
             ( { model | touchLeft = down }, Cmd.none )
@@ -2659,7 +2717,10 @@ viewRace model callbacks maybeRoom =
                 , tilt = model.tilt
                 , countdown = countdown
                 , toast =
-                    if model.graphics.lost then
+                    if graphicsGaveUp model.graphics then
+                        Just (T.graphicsFailed model.language)
+
+                    else if model.graphics.lost then
                         Just (T.graphicsRestoring model.language)
 
                     else
@@ -2693,6 +2754,18 @@ viewRace model callbacks maybeRoom =
                     , onFire = FireCannons
                     }
                 }
+        , if graphicsGaveUp model.graphics then
+            div [ Attr.class "absolute left-0 right-0 top-[52%] flex justify-center pointer-events-auto z-10" ]
+                [ button
+                    [ onClick callbacks.onReturnToShipyard
+                    , Attr.class "px-4 h-11 rounded-xl bg-slate-800 border border-white/10 text-white font-bold"
+                    , Attr.attribute "data-testid" "graphics-exit"
+                    ]
+                    [ text (T.backToBoats model.language) ]
+                ]
+
+          else
+            text ""
         , hostHeader model.language (crewDone model) maybeRoom
         , lobbyRoster model.language maybeRoom
         , case maybeRoom of

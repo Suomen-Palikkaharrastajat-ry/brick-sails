@@ -54,6 +54,7 @@ module Sails.I18n exposing
     , ghostShipAppearedToast
     , ghostShipBanishedToast
     , goBanner
+    , graphicsFailed
     , graphicsRestoring
     , gridHost
     , gridHostDesc
@@ -933,6 +934,14 @@ graphicsRestoring lang =
     pick lang "Grafiikkaa palautetaan…" "Restoring graphics…"
 
 
+{-| Toast when the lost 3D graphics (WebGL context) could not be restored
+after several tries; the player can leave the voyage.
+-}
+graphicsFailed : Language -> String
+graphicsFailed lang =
+    pick lang "Grafiikkaa ei voitu palauttaa" "Graphics could not be restored"
+
+
 {-| Mooring prompt when in harbour ready to drop anchor.
 -}
 dropAnchorHint : Language -> String
@@ -1539,6 +1548,7 @@ allPhrases =
     , ( "anchorDroppedToast", anchorDroppedToast )
     , ( "anchorWeighedToast", anchorWeighedToast )
     , ( "graphicsRestoring", graphicsRestoring )
+    , ( "graphicsFailed", graphicsFailed )
     , ( "dropAnchorHint", dropAnchorHint )
     , ( "backToCourse", backToCourse )
     , ( "shipwrecked", shipwrecked )
