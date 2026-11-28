@@ -26,6 +26,8 @@ of four sources, each worth a fixed number of coins (all of them here):
 
 Time does not rank a run: the stars, the personal best and the leaderboard
 all count coins (`starRating`, `Sails.Records`). The time is still shown.
+The stars count the sea's coins only: the land treasure (`Sails.LandParty`)
+is a bonus outside `courseTarget` (`Sails.Ending.start`).
 
 The coins also fly (`FlyingCoin`): a sunk ship throws a burst of them up in
 an arc that falls into the sea (`burst`), a boarding or a chest pops a few

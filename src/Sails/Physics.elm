@@ -215,6 +215,7 @@ initProgress course =
     , finished = False
     , shipsSunk = 0
     , treasureFound = []
+    , landFound = []
     , coins = 0
     , berthSeconds = 0
     }

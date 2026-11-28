@@ -171,6 +171,9 @@ type alias SailModel =
       -- island while the ship lies at anchor; back on board for every new
       -- start and when the ship is wrecked.
       landParty : Party
+    , -- The X marks of the land treasure (`LandParty.landTreasures`), one
+      -- per island that is not a skerry, the same on every seat and run.
+      landTreasures : List LandParty.LandTreasure
     }
 
 
@@ -531,6 +534,7 @@ initSailWith cachedIslands language boat baseCourse audioMuted pb maybeMulti til
     , frameGuard = FrameGuard.init
     , graphics = { lost = False, generation = 0, lostMs = 0, retries = 0 }
     , landParty = LandParty.aboard
+    , landTreasures = LandParty.landTreasures islandMeshes
     }
 
 
@@ -922,6 +926,27 @@ buildHudGoals model =
             else
                 []
 
+        -- 4. Ashore: the nearest X not dug up yet on the party's island
+        -- (the only ones it can reach, `LandParty.reachedLandTreasure`).
+        landTreasureGoal =
+            case model.landParty of
+                Ashore shore ->
+                    LandParty.nearestLandTreasure (List.filter (\t -> t.island == shore.island) model.landTreasures) model.progress.landFound shore.position
+                        |> Maybe.andThen
+                            (\t ->
+                                HUD.goalBearing (Vec3.toRecord shore.position) (Vec3.toRecord t.position)
+                                    |> Maybe.map
+                                        (\worldBearing ->
+                                            { kind = HUD.TreasureGoal
+                                            , angleDeg = HUD.goalScreenAngle camBearing worldBearing
+                                            , distanceM = Physics.horizontalDistance shore.position t.position
+                                            }
+                                        )
+                            )
+
+                Aboard ->
+                    Nothing
+
         pirateGoal =
             (afloatPirates model |> List.map (\( _, pstate ) -> pstate.position))
                 ++ ghostPositions
@@ -932,7 +957,7 @@ buildHudGoals model =
                 |> Maybe.andThen (\( _, ppos ) -> calcGoal HUD.PirateGoal ppos)
     in
     -- Closest first; HUD.shownGoals drops those the boat is on.
-    HUD.shownGoals (List.filterMap identity [ harbourGoal, standardGoal, pirateGoal ])
+    HUD.shownGoals (List.filterMap identity [ harbourGoal, standardGoal, pirateGoal, landTreasureGoal ])
 
 
 update : SailMsg -> SailModel -> ( SailModel, Cmd SailMsg )
@@ -2338,12 +2363,24 @@ tick dt model =
         treasureCoins =
             Coins.treasureChest * List.length treasure
 
-        scored =
+        seaScored =
             { progressAfterHarbours
                 | shipsSunk = progressAfterHarbours.shipsSunk + countedHits
                 , treasureFound = progressAfterHarbours.treasureFound ++ List.map .id treasure
                 , coins = progressAfterHarbours.coins + sunkCoins + boardingCoins + treasureCoins
             }
+
+        -- The land party on foot digs up an X it walks onto: the party's
+        -- position counts, never the boat's (`LandParty.collectLandTreasure`).
+        ( scored, landDug ) =
+            if racing then
+                LandParty.collectLandTreasure landParty model.landTreasures seaScored
+
+            else
+                ( seaScored, [] )
+
+        landCoins =
+            Coins.treasureChest * List.length landDug
 
         -- A smashed harbour can no longer be docked at: its leg is done
         -- and the boat sails on to the next (`Harbours.skipWrecked`).
@@ -2375,13 +2412,14 @@ tick dt model =
                     else
                         []
                    )
+                ++ List.concatMap (\t -> Coins.pop (coinSeed + t.id) (vec3 0 0 0) t.position) landDug
 
         treasureToast =
-            if List.isEmpty treasure then
+            if List.isEmpty treasure && List.isEmpty landDug then
                 Nothing
 
             else
-                Just ( T.treasureToast model.language treasureCoins, 1.6 )
+                Just ( T.treasureToast model.language (treasureCoins + landCoins), 1.6 )
 
         passToast =
             case passed of
@@ -2535,8 +2573,8 @@ tick dt model =
 
               else
                 Cmd.none
-            , if sunkCoins + boardingCoins + treasureCoins > 0 then
-                sfx (Sound.Coins (sunkCoins + boardingCoins + treasureCoins))
+            , if sunkCoins + boardingCoins + treasureCoins + landCoins > 0 then
+                sfx (Sound.Coins (sunkCoins + boardingCoins + treasureCoins + landCoins))
 
               else
                 Cmd.none
@@ -3102,6 +3140,7 @@ viewRace model callbacks maybeRoom =
             , weather = conditions
             , scenery = callbacks.meshFor
             , treasureFound = model.progress.treasureFound
+            , landTreasures = List.filter (\t -> not (List.member t.id model.progress.landFound)) model.landTreasures
             , props = callbacks.props
             , islandMeshes = Structures.islandsFor model.structures model.islandMeshes
             , debris = model.debris

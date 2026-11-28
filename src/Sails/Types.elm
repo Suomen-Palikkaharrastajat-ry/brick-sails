@@ -357,7 +357,8 @@ type alias SailingState =
 
 
 {-| Progress through the course. `treasureFound` lists the ids of the
-treasure collected, `coins` the gold coins earned so far, the run's score
+treasure collected, `landFound` the ids of the land treasure the land party
+dug up (`Sails.LandParty.landTreasures`), `coins` the gold coins earned so far, the run's score
 (see `Sails.Coins`), `shipsSunk` how many patrol ships the boat's cannon
 balls have sunk. `berthSeconds` counts how long the boat has been
 moored, slow enough, at the harbour it is docking at.
@@ -370,6 +371,7 @@ type alias CourseProgress =
     , finished : Bool
     , shipsSunk : Int
     , treasureFound : List Int
+    , landFound : List Int
     , coins : Int
     , berthSeconds : Float
     }

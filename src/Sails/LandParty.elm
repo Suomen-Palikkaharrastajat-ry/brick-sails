@@ -1,6 +1,7 @@
 module Sails.LandParty exposing
     ( Ground
     , Input
+    , LandTreasure
     , LandingFacts
     , Obstacle
     , Party(..)
@@ -8,13 +9,21 @@ module Sails.LandParty exposing
     , Stage(..)
     , aboard
     , canLand
+    , collectLandTreasure
     , groundOf
+    , landTreasureClearance
+    , landTreasureReach
+    , landTreasures
+    , landXFootprint
+    , landXScale
+    , landXTiles
     , landingPosition
     , landingReach
     , landingSeconds
     , landingShare
     , landingSite
     , nearestIsland
+    , nearestLandTreasure
     , returnSeconds
     , returned
     , shoreEdge
@@ -46,14 +55,24 @@ radius from its centre, stepping round the island's larger dressing items
 (`groundOf`), on the island's ground (`IslandMesh.groundHeight`). It may
 walk once its `landingSeconds` walk up to the landing site is over.
 
+Each island that is not a `Skerry` hides one land treasure, a red X on
+its grass (`landTreasures`), that only the party on foot can dig up
+(`collectLandTreasure`): it pays `Sails.Coins.treasureChest`, as a chest at
+sea, once per run (`CourseProgress.landFound`), and is a bonus, not part of
+`Sails.Coins.courseTarget`.
+
 This module is pure: no rendering, no view.
 
 -}
 
 import Math.Vector3 as Vec3 exposing (Vec3, vec3)
+import Random
+import Sails.Coins as Coins
+import Sails.IslandDressing as Dressing
 import Sails.IslandMesh as IslandMesh
 import Sails.Physics as Physics
-import Sails.Types exposing (Island, IslandRole(..))
+import Sails.Scenery as Scenery
+import Sails.Types exposing (CourseProgress, Island, IslandRole(..))
 
 
 {-| Where the land party is: on board the ship, or ashore on an island.
@@ -517,3 +536,259 @@ clampToIsland isl p =
 
     else
         ( isl.x + dx / d * limit, isl.z + dz / d * limit )
+
+
+
+-- LAND TREASURE
+
+
+{-| A treasure buried on an island, marked with a red X on its grass: its
+`id` (the island's index in `Course.islands`, one X per island), the
+island's index and where the X lies (world metres, Y the grass height).
+-}
+type alias LandTreasure =
+    { id : Int
+    , island : Int
+    , position : Vec3
+    }
+
+
+{-| How near (m, flat) the party on foot must walk to an X to dig it up.
+-}
+landTreasureReach : Float
+landTreasureReach =
+    1.5
+
+
+{-| The tiles of a land treasure's X on the stud lattice (stud steps from
+its centre, LDraw x and z): the centre, then two out along each diagonal.
+`Sails.Render.landX` draws them as 1 x 1 tiles.
+-}
+landXTiles : List ( Int, Int )
+landXTiles =
+    [ ( 0, 0 ), ( 1, 1 ), ( 2, 2 ), ( -1, 1 ), ( -2, 2 ), ( 1, -1 ), ( 2, -2 ), ( -1, -1 ), ( -2, -2 ) ]
+
+
+{-| The scale of a land treasure's X (metres per LDraw unit): half the
+islands' brick scale, so the X (100 LDU, 1.75 m across) fits the narrow
+grass band of a small treasure isle.
+-}
+landXScale : Float
+landXScale =
+    0.5 * Scenery.metersPerLdu
+
+
+{-| The corners of every tile of the drawn X, flat (x, z metres from its
+centre): each 1 x 1 tile is 20 LDU square round its stud.
+-}
+landXFootprint : List ( Float, Float )
+landXFootprint =
+    landXTiles
+        |> List.concatMap
+            (\( i, j ) ->
+                List.map
+                    (\( di, dj ) -> ( landXScale * toFloat (20 * i + di), landXScale * toFloat (20 * j + dj) ))
+                    [ ( -10, -10 ), ( -10, 10 ), ( 10, -10 ), ( 10, 10 ) ]
+            )
+
+
+{-| The true corner reach of the drawn X (m, flat, from its centre): the
+outer corner of a diagonal end tile, 50 LDU out on both axes, so
+`sqrt 2 * 50 * landXScale` (about 1.24 m). An X keeps this clear of every
+dressing item's disc (half its bounding reach, as `groundOf`) and, where the
+grass band is wide enough, of both of the band's edges.
+-}
+landTreasureClearance : Float
+landTreasureClearance =
+    sqrt 2 * 50 * landXScale
+
+
+{-| Seeded spots tried, in turn, for each island's X.
+-}
+landTreasureTries : Int
+landTreasureTries =
+    64
+
+
+{-| The land treasure of a course, one X per island that is not a `Skerry`,
+in `Course.islands` order (the course's island meshes, `IslandMesh.forCourse`).
+
+Each X lies on the island's grass band (`Sails.IslandDressing.grassBand`:
+inland of the beach terrace, outside the hill) with its whole drawn
+footprint (`landXFootprint`) on the flat grass. On a band wide enough, its
+centre is kept `landTreasureClearance` in from both edges, at any bearing;
+on a narrow band (a small treasure isle) its centre lies on the band's
+midpoint and its bearing from the island's centre is squared to the stud
+lattice (a multiple of 90 degrees), so only the X's flat sides, not its
+diagonal arms, face the band's edges. Of `landTreasureTries` spots seeded
+from the island's `x` and `z`, the first whose footprint fits the band and
+keeps `landTreasureClearance` clear of every dressing item's disc wins;
+if none does, the best of them (fitting first, then farthest from the
+dressing). So every seat and every run of a map get the same X.
+
+-}
+landTreasures : IslandMesh.CourseMesh -> List LandTreasure
+landTreasures meshes =
+    meshes
+        |> List.indexedMap Tuple.pair
+        |> List.filterMap
+            (\( i, m ) ->
+                if m.island.role == Skerry then
+                    Nothing
+
+                else
+                    let
+                        ( x, z ) =
+                            landTreasureSpot m
+                    in
+                    Just { id = i, island = i, position = vec3 x (Physics.grassHeight m.island) z }
+            )
+
+
+landTreasureSpot : IslandMesh.IslandMeshes -> ( Float, Float )
+landTreasureSpot m =
+    let
+        isl =
+            m.island
+
+        ( rIn, rOut ) =
+            Dressing.grassBand isl
+
+        narrow =
+            rOut - rIn < 2 * landTreasureClearance
+
+        ( lo, hi ) =
+            if narrow then
+                ( 0.5 * (rIn + rOut), 0.5 * (rIn + rOut) )
+
+            else
+                ( rIn + landTreasureClearance, rOut - landTreasureClearance )
+
+        seed =
+            Random.initialSeed (round (isl.x * 64) * 7919 + round (isl.z * 64) * 104729)
+
+        spotGen =
+            Random.map2
+                (\a u ->
+                    let
+                        r =
+                            sqrt (lo * lo + u * (hi * hi - lo * lo))
+
+                        bearing =
+                            if narrow then
+                                90 * toFloat (round (a / 90))
+
+                            else
+                                a
+                    in
+                    ( isl.x + r * sin (degrees bearing), isl.z + r * cos (degrees bearing) )
+                )
+                (Random.float 0 360)
+                (Random.float 0 1)
+
+        -- The first spot apart, so the pick below never needs a default.
+        ( ( first, rest ), _ ) =
+            Random.step (Random.pair spotGen (Random.list (landTreasureTries - 1) spotGen)) seed
+
+        fits ( x, z ) =
+            List.all
+                (\( dx, dz ) ->
+                    let
+                        r =
+                            sqrt ((x + dx - isl.x) ^ 2 + (z + dz - isl.z) ^ 2)
+                    in
+                    r >= rIn && r <= rOut
+                )
+                landXFootprint
+
+        discs =
+            List.map (\it -> { x = it.spot.x, z = it.spot.z, r = 0.5 * it.reach }) m.items
+
+        clearance ( x, z ) =
+            discs
+                |> List.map (\d -> sqrt ((x - d.x) ^ 2 + (z - d.z) ^ 2) - d.r)
+                |> List.minimum
+                |> Maybe.withDefault 1.0e9
+
+        good p =
+            fits p && clearance p >= landTreasureClearance
+
+        -- Fitting the band ranks above any clearance from the dressing.
+        score p =
+            if fits p then
+                clearance p
+
+            else
+                clearance p - 1.0e12
+
+        best =
+            List.foldl
+                (\p acc ->
+                    if score p > score acc then
+                        p
+
+                    else
+                        acc
+                )
+                first
+                rest
+    in
+    (first :: rest)
+        |> List.filter good
+        |> List.head
+        |> Maybe.withDefault best
+
+
+{-| The land treasure the party digs up now: on foot (not landing, not
+returning, never aboard: the ship's position is never tested), on the X's
+island, within `landTreasureReach` of an X not already in `found`.
+-}
+reachedLandTreasure : Party -> List LandTreasure -> List Int -> List LandTreasure
+reachedLandTreasure party treasures found =
+    case party of
+        Ashore shore ->
+            if shore.stage == OnFoot then
+                List.filter
+                    (\t ->
+                        t.island
+                            == shore.island
+                            && not (List.member t.id found)
+                            && flatDistance shore.position t.position
+                            <= landTreasureReach
+                    )
+                    treasures
+
+            else
+                []
+
+        Aboard ->
+            []
+
+
+{-| The progress after the party's dig this frame (`reachedLandTreasure`):
+each X dug up is added to `landFound` and pays `Coins.treasureChest`; with
+the X marks dug up (for the coin pop, sound and toast).
+-}
+collectLandTreasure : Party -> List LandTreasure -> CourseProgress -> ( CourseProgress, List LandTreasure )
+collectLandTreasure party treasures progress =
+    case reachedLandTreasure party treasures progress.landFound of
+        [] ->
+            ( progress, [] )
+
+        dug ->
+            ( { progress
+                | landFound = progress.landFound ++ List.map .id dug
+                , coins = progress.coins + Coins.treasureChest * List.length dug
+              }
+            , dug
+            )
+
+
+{-| The X not yet dug up (not in `found`) nearest a point, flat.
+-}
+nearestLandTreasure : List LandTreasure -> List Int -> Vec3 -> Maybe LandTreasure
+nearestLandTreasure treasures found point =
+    treasures
+        |> List.filter (\t -> not (List.member t.id found))
+        |> List.sortBy (\t -> flatDistance point t.position)
+        |> List.head

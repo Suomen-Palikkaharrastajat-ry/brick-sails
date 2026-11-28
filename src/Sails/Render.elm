@@ -9,6 +9,8 @@ module Sails.Render exposing
     , crewPlacement
     , crewProp
     , ghostBoat
+    , landX
+    , landXProp
     , propDetailOptions
     , propSources
     , renderShipyard
@@ -23,7 +25,8 @@ the hub island, the harbour piers, the pirate arch
 over the final harbour, the decoration on the water (coral reefs, a wreck,
 sea arches), cannonballs, the towns and the treasure on
 the islands, the toy boats, the land party of three microfigures while it
-is ashore (`crewFigure`), and the weather (spray, rain or snow, and
+is ashore (`crewFigure`), the red X of each land treasure not dug up yet
+(`landX`), and the weather (spray, rain or snow, and
 lightning).
 
 The boats are real brick models (`Sails.ShipMesh`), drawn with the brick
@@ -165,6 +168,7 @@ propSources map =
     , ( "92338-f1.dat", BrickModels.singlePart "92338-f1.dat" )
     ]
         ++ List.indexedMap (\i _ -> ( crewProp i, crewFigure i )) crewHats
+        ++ [ ( landXProp, landX ) ]
         ++ IslandDecor.propSources (IslandDecor.lookFor map).snow
 
 
@@ -256,6 +260,7 @@ renderWorld :
         , structures : Structures.State
         , damageMarks : DamageMarks.Pool
         , landParty : LandParty.Party
+        , landTreasures : List LandParty.LandTreasure
         }
     -> Int
     -> Int
@@ -323,6 +328,7 @@ renderWorld canvasAttributes cam scene width height =
                 ++ List.concatMap (rubbleEntities inView draw) (Structures.rubble scene.structures)
                 ++ treasureEntities inView ctx width height scene.scenery scene.time scene.treasureFound scene.course.treasures
                 ++ landPartyEntities inView draw scene.course scene.landParty
+                ++ List.concatMap (landXEntities inView ctx draw) scene.landTreasures
                 ++ List.concatMap (harbourEntities inView ctx width height scene.scenery draw scene.time scene.nextIndex scene.harbourDamage scene.course) scene.course.waypoints
                 ++ List.concatMap (boatEntities ctx width height draw) visibleBoats
                 ++ List.concatMap (standardAtSeaEntities ctx draw scene.time) scene.standards
@@ -1721,6 +1727,54 @@ landPartyEntities inView draw course party =
 
                 Nothing ->
                     []
+
+
+{-| The prop name of a land treasure's X (`landX`).
+-}
+landXProp : String
+landXProp =
+    "dec:landX"
+
+
+{-| A land treasure's map-style X as LDraw text: nine red 1 x 1 tiles
+(3070b) on the stud lattice in a 5-wide X (`Sails.LandParty.landXTiles`:
+the centre, then two out along each diagonal), drawn at
+`Sails.LandParty.landXScale`, lying on LDraw y = 0, centred on the origin,
+every tile square to the lattice (no rotation, so only quarter turns).
+-}
+landX : String
+landX =
+    let
+        tile ( i, j ) =
+            "1 4 " ++ String.fromInt (20 * i) ++ " -8 " ++ String.fromInt (20 * j) ++ " 1 0 0 0 1 0 0 0 1 3070b.dat"
+    in
+    String.join "\n"
+        ([ "0 FILE dec-landX.ldr"
+         , "0 Name: Brick Sails land treasure X"
+         , "0 Author: Brick Sails"
+         , "0 BFC CERTIFY CCW"
+         ]
+            ++ List.map tile LandParty.landXTiles
+        )
+
+
+{-| A land treasure still to dig up: its X on the grass, drawn only in view
+and within `Sails.IslandDressing.smallPropRange` of the camera (one prop,
+nine tiles).
+-}
+landXEntities : (Vec3 -> Float -> Bool) -> Ctx -> Draw -> LandParty.LandTreasure -> List WebGL.Entity
+landXEntities inView ctx draw t =
+    if Vec3.distance ctx.eye t.position <= IslandDressing.smallPropRange && inView t.position 1.5 then
+        let
+            p =
+                Vec3.toRecord t.position
+        in
+        draw.prop landXProp
+            (Mat4.makeTranslate3 p.x p.y p.z |> Mat4.scale3 LandParty.landXScale LandParty.landXScale LandParty.landXScale)
+            plain
+
+    else
+        []
 
 
 {-| Treasure still to find: the chest, and a gold ring on the water showing

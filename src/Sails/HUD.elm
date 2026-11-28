@@ -79,6 +79,7 @@ type GoalKind
     = HarbourGoal
     | StandardGoal
     | PirateGoal
+    | TreasureGoal
 
 
 {-| A navigation goal indicating direction and distance to an objective.
@@ -381,6 +382,9 @@ viewHudGoal index goal =
                 PirateGoal ->
                     "pirate"
 
+                TreasureGoal ->
+                    "treasure"
+
         ( colorClasses, icon ) =
             case goal.kind of
                 HarbourGoal ->
@@ -396,6 +400,13 @@ viewHudGoal index goal =
                 PirateGoal ->
                     ( "bg-rose-950/85 border-rose-400/80 text-rose-300 shadow-rose-950/60"
                     , FeatherIcons.crosshair
+                    )
+
+                -- The land treasure's X, in the treasure gold of the
+                -- standard's badge.
+                TreasureGoal ->
+                    ( "bg-amber-950/85 border-amber-400/80 text-amber-300 shadow-amber-950/60"
+                    , FeatherIcons.x
                     )
     in
     div

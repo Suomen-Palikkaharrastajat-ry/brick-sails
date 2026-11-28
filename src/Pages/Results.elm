@@ -215,6 +215,7 @@ viewResults { course, progress, boatName, personalBest, ending, crew, language, 
                                 ]
                             , statCard "💥" (T.shipsSunkStat language) (String.fromInt progress.shipsSunk)
                             , statCard "💰" (T.treasureStat language) (String.fromInt (List.length progress.treasureFound))
+                            , statCard "🗺️" (T.landTreasureStat language) (String.fromInt (List.length progress.landFound))
                             ]
                 , if crew /= Nothing then
                     -- A crew's result: no personal record to set or beat.

@@ -85,6 +85,7 @@ module Sails.I18n exposing
     , joinRaceDesc
     , joinRaceTitle
     , landPartyButton
+    , landTreasureStat
     , loadingBricks
     , loadingShips
     , mainMenuButton
@@ -1045,6 +1046,13 @@ treasureStat lang =
     pick lang "Aarteet" "Treasure"
 
 
+{-| Finish screen stat: land treasure dug up by the land party (a bonus).
+-}
+landTreasureStat : Language -> String
+landTreasureStat lang =
+    pick lang "Maa-aarteet" "Land treasure"
+
+
 
 -- TOASTS
 
@@ -1618,6 +1626,7 @@ allPhrases =
     , ( "sailingStat", sailingStat )
     , ( "shipsSunkStat", shipsSunkStat )
     , ( "treasureStat", treasureStat )
+    , ( "landTreasureStat", landTreasureStat )
     , ( "treasureToast", \l -> treasureToast l 25 )
     , ( "finishToast", finishToast )
     , ( "harbourToast", \l -> harbourToast l 1 7 )

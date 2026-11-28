@@ -42,17 +42,26 @@ type alias Ending =
 {-| The ending of a run that has just finished on a course with this coin
 target (`Sails.Coins.courseTarget`), against the personal best (coins) held
 when it started. Only more coins beat it.
+
+The score and the record count every coin, the land treasure's too, but the
+stars count the sea's alone: the coins less `Sails.Coins.treasureChest` for
+each X the land party dug up (`CourseProgress.landFound`), as the land
+treasure is a bonus outside `Sails.Coins.courseTarget`.
+
 -}
 start : { coinTarget : Int, personalBest : Maybe Int } -> CourseProgress -> Ending
 start { coinTarget, personalBest } progress =
     let
         score =
             progress.coins
+
+        seaScore =
+            score - Coins.treasureChest * List.length progress.landFound
     in
     { timer = 0
     , score = score
     , seconds = progress.elapsedSeconds
-    , stars = Coins.starRating coinTarget score
+    , stars = Coins.starRating coinTarget seaScore
     , isNewRecord =
         case personalBest of
             Just best ->
