@@ -20,6 +20,7 @@ import Pages.Sail as Sail exposing (SailModel, SailMsg(..))
 import Sails.Archipelago as Archipelago
 import Sails.Boats as Boats
 import Sails.HUD exposing (Side(..))
+import Sails.I18n as T
 import Sails.LandParty as LandParty exposing (Party(..), Stage(..))
 import Sails.Physics as Physics
 import Sails.Render as Render
@@ -146,6 +147,11 @@ testId id =
     Selector.attribute (Attr.attribute "data-testid" id)
 
 
+ariaLabel : String -> Selector.Selector
+ariaLabel label =
+    Selector.attribute (Attr.attribute "aria-label" label)
+
+
 figureParts : Int -> List Document.Placement
 figureParts i =
     Document.flattenedPlacements (Document.parse (Render.crewFigure i))
@@ -209,6 +215,14 @@ suite =
                         |> Query.count (Expect.equal 0)
             , test "hidden once the party is ashore" <|
                 \_ -> view ashore |> Query.findAll [ testId "land-party-button" ] |> Query.count (Expect.equal 0)
+            , test "is an icon named \"Land party\" by its aria-label, with no visible text" <|
+                \_ ->
+                    view (beside True)
+                        |> Query.find [ testId "land-party-button" ]
+                        |> Expect.all
+                            [ Query.has [ ariaLabel (T.landPartyButton En), Selector.attribute (Attr.title (T.landPartyHint En)), Selector.tag "svg" ]
+                            , Query.hasNot [ Selector.text (T.landPartyButton En) ]
+                            ]
             ]
         , describe "Landing"
             [ test "LandParty puts the party ashore, landing at the nearest island's landing site" <|
@@ -279,6 +293,32 @@ suite =
                         [ \_ -> view ashore |> Query.findAll [ testId "drop-anchor" ] |> Query.count (Expect.equal 0)
                         , \_ -> view ashore |> Query.findAll [ testId "fire-button" ] |> Query.count (Expect.equal 0)
                         , \_ -> view ashore |> Query.findAll [ testId "walk-button" ] |> Query.count (Expect.equal 1)
+                        ]
+                        ()
+            , test "the return and walk buttons are icons named by their aria-labels, with no visible text" <|
+                \_ ->
+                    Expect.all
+                        [ \_ ->
+                            view ashore
+                                |> Query.find [ testId "return-ship-button" ]
+                                |> Expect.all
+                                    [ Query.has [ ariaLabel (T.returnToShipButton En), Selector.attribute (Attr.title (T.returnToShipButton En)), Selector.tag "svg" ]
+                                    , Query.hasNot [ Selector.text (T.returnToShipButton En) ]
+                                    ]
+                        , \_ ->
+                            view ashore
+                                |> Query.find [ testId "walk-button" ]
+                                |> Expect.all
+                                    [ Query.has [ ariaLabel (T.walkButton En), Selector.attribute (Attr.title (T.walkButton En)), Selector.tag "svg" ]
+                                    , Query.hasNot [ Selector.text (T.walkButton En) ]
+                                    ]
+                        ]
+                        ()
+            , test "the anchor icon is named by what it does: drop under way, weigh at anchor" <|
+                \_ ->
+                    Expect.all
+                        [ \_ -> view (beside False) |> Query.find [ testId "drop-anchor" ] |> Query.has [ ariaLabel (T.dropAnchor En), Selector.attribute (Attr.title (T.dropAnchor En)) ]
+                        , \_ -> view (beside True) |> Query.find [ testId "drop-anchor" ] |> Query.has [ ariaLabel (T.weighAnchor En), Selector.attribute (Attr.title (T.weighAnchor En)) ]
                         ]
                         ()
             , test "the steering buttons hide at anchor with the party aboard" <|

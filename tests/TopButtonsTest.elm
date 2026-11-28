@@ -14,6 +14,7 @@ import Json.Encode as Encode
 import Sails.Archipelago as Archipelago
 import Sails.HUD as HUD
 import Sails.Hull as Hull
+import Sails.I18n as T
 import Sails.Physics as Physics
 import Test exposing (Test, describe, test)
 import Test.Html.Event as Event
@@ -143,10 +144,18 @@ suite =
                         |> Query.find [ Selector.tag "button" ]
                         |> Event.simulate Event.click
                         |> Event.expect Help
+            , test "the panel's close button is an icon named by its aria-label" <|
+                \_ ->
+                    helpPart "help-close"
+                        |> Query.has [ Selector.attribute (Attr.attribute "aria-label" "Close"), Selector.attribute (Attr.title "Close"), Selector.tag "svg" ]
             , test "the help lists the land party's buttons" <|
                 \_ ->
                     helpPart "help-land-party"
                         |> Query.has [ Selector.text "At anchor beside an island: Land party sends the crew ashore, Return to ship brings it back" ]
+            , test "the Finnish help quotes the land party's button labels" <|
+                \_ ->
+                    T.landPartyHelp Fi
+                        |> Expect.equal "Ankkurissa saaren vieressä «Maihinnousu» vie miehistön maihin ja «Takaisin laivaan» palauttaa sen laivaan"
             , test "the help lists the walk keys ashore" <|
                 \_ ->
                     helpPart "help-walk-keys"

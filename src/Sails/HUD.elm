@@ -1248,18 +1248,31 @@ shootHint { cannonReady, touchShoot, language } =
 {-| Anchor button for dropping and raising anchor: bottom right on a computer,
 bottom left on a phone (`pointer-coarse`, where the fire button takes the
 bottom right). Pulses with bright yellow ring when inside harbour mooring zone.
+Icon only: its title and aria-label name the action, "Drop anchor" or, at
+anchor, "Weigh anchor".
 -}
 anchorButton :
     { a
         | canAnchor : Bool
         , isAnchored : Bool
+        , language : Language
         , actions : HudActions msg
     }
     -> Html msg
-anchorButton { canAnchor, isAnchored, actions } =
+anchorButton { canAnchor, isAnchored, language, actions } =
+    let
+        label =
+            if isAnchored then
+                T.weighAnchor language
+
+            else
+                T.dropAnchor language
+    in
     button
         [ Attr.type_ "button"
         , Events.onClick actions.onDropAnchor
+        , Attr.title label
+        , Attr.attribute "aria-label" label
         , Attr.attribute "data-testid" "drop-anchor"
         , Attr.attribute "data-no-click-sfx" ""
         , Attr.style "touch-action" "manipulation"
@@ -1286,6 +1299,8 @@ anchorButton { canAnchor, isAnchored, actions } =
 
 {-| The "Land party" button, stacked above the anchor button while the
 party may go ashore (`canLand`): it sends the party to the nearest island.
+Icon only (a flag), as wide as the anchor button under it; "Land party" is
+its aria-label, and its title says what going ashore is for.
 -}
 landPartyButton : { a | language : Language, actions : HudActions msg } -> Html msg
 landPartyButton { language, actions } =
@@ -1298,15 +1313,14 @@ landPartyButton { language, actions } =
         , Attr.style "touch-action" "manipulation"
         , Attr.style "-webkit-user-select" "none"
         , Attr.style "user-select" "none"
-        , Attr.class "px-3 h-12 flex items-center justify-center gap-1.5 rounded-2xl border-2 font-black text-sm shadow-xl backdrop-blur-md transition-all active:scale-95 pointer-events-auto cursor-pointer bg-sky-600/90 border-sky-300 text-white"
+        , Attr.class "w-16 h-12 flex items-center justify-center rounded-2xl border-2 shadow-xl backdrop-blur-md transition-all active:scale-95 pointer-events-auto cursor-pointer bg-sky-600/90 border-sky-300 text-white"
         ]
-        [ FeatherIcons.flag |> FeatherIcons.withSize 20 |> FeatherIcons.toHtml []
-        , span [] [ text (T.landPartyButton language) ]
-        ]
+        [ FeatherIcons.flag |> FeatherIcons.withSize 24 |> FeatherIcons.toHtml [] ]
 
 
 {-| The "Return to ship" button, in the anchor button's place while the land
-party is ashore (the anchor cannot be weighed meanwhile).
+party is ashore (the anchor cannot be weighed meanwhile). Icon only, in the
+anchor button's size; "Return to ship" is its title and aria-label.
 -}
 returnToShipButton : { a | language : Language, actions : HudActions msg } -> Html msg
 returnToShipButton { language, actions } =
@@ -1314,21 +1328,21 @@ returnToShipButton { language, actions } =
         [ Attr.type_ "button"
         , Events.onClick actions.onReturnToShip
         , Attr.title (T.returnToShipButton language)
+        , Attr.attribute "aria-label" (T.returnToShipButton language)
         , Attr.attribute "data-testid" "return-ship-button"
         , Attr.style "touch-action" "manipulation"
         , Attr.style "-webkit-user-select" "none"
         , Attr.style "user-select" "none"
-        , Attr.class "px-3 h-16 flex items-center justify-center gap-1.5 rounded-2xl border-2 font-black text-sm shadow-xl backdrop-blur-md transition-all active:scale-95 pointer-events-auto cursor-pointer bg-amber-500 text-white border-amber-300"
+        , Attr.class "w-16 h-16 flex items-center justify-center rounded-2xl border-2 shadow-xl backdrop-blur-md transition-all active:scale-95 pointer-events-auto cursor-pointer bg-amber-500 text-white border-amber-300"
         ]
-        [ FeatherIcons.cornerDownLeft |> FeatherIcons.withSize 24 |> FeatherIcons.toHtml []
-        , span [] [ text (T.returnToShipButton language) ]
-        ]
+        [ FeatherIcons.cornerDownLeft |> FeatherIcons.withSize 32 |> FeatherIcons.toHtml [] ]
 
 
 {-| The fire button's place while the land party is ashore: the "Walk"
 button, held to walk the party forward (`onWalk True` on press, `onWalk
 False` on release, as the steering buttons). Phones only (`pointer-coarse`),
-as the fire button: a keyboard walks with W / S or Up / Down.
+as the fire button: a keyboard walks with W / S or Up / Down. Icon only, in
+the fire button's size; "Walk" is its title and aria-label.
 -}
 walkButton : { a | language : Language, actions : HudActions msg } -> Html msg
 walkButton { language, actions } =
@@ -1341,13 +1355,11 @@ walkButton { language, actions } =
          , Attr.style "touch-action" "none"
          , Attr.style "-webkit-user-select" "none"
          , Attr.style "user-select" "none"
-         , Attr.class "hidden pointer-coarse:flex w-20 h-20 flex-col items-center justify-center rounded-2xl border-2 shadow-xl backdrop-blur-md pointer-events-auto cursor-pointer bg-sky-600/90 border-sky-300 text-white active:bg-sky-500 font-black text-xs"
+         , Attr.class "hidden pointer-coarse:flex w-20 h-20 items-center justify-center rounded-2xl border-2 shadow-xl backdrop-blur-md pointer-events-auto cursor-pointer bg-sky-600/90 border-sky-300 text-white active:bg-sky-500"
          ]
             ++ holdEvents (actions.onWalk True) (actions.onWalk False)
         )
-        [ FeatherIcons.navigation |> FeatherIcons.withSize 24 |> FeatherIcons.toHtml []
-        , span [] [ text (T.walkButton language) ]
-        ]
+        [ FeatherIcons.navigation |> FeatherIcons.withSize 32 |> FeatherIcons.toHtml [] ]
 
 
 {-| Fire button for phones, bottom right (`pointer-coarse`; hidden elsewhere,
@@ -1424,7 +1436,11 @@ viewHelpModal language isOpen onClose =
                         , text "Controls"
                         ]
                     , button
-                        [ Attr.class "w-8 h-8 rounded-full bg-white/10 flex items-center justify-center active:bg-white/20"
+                        [ Attr.type_ "button"
+                        , Attr.class "w-8 h-8 rounded-full bg-white/10 flex items-center justify-center active:bg-white/20"
+                        , Attr.attribute "data-testid" "help-close"
+                        , Attr.title (T.closeDialog language)
+                        , Attr.attribute "aria-label" (T.closeDialog language)
                         , Events.onClick onClose
                         ]
                         [ FeatherIcons.x |> FeatherIcons.withSize 16 |> FeatherIcons.toHtml [] ]
