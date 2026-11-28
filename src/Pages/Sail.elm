@@ -104,6 +104,12 @@ type alias SailModel =
     , keyRight : Bool
     , touchLeft : Bool
     , touchRight : Bool
+    , -- The land party's walk, held while it is ashore: W / Up and S / Down
+      -- (`keyWalkForward`, `keyWalkBack`) and the HUD's Walk button
+      -- (`touchWalk`).
+      keyWalkForward : Bool
+    , keyWalkBack : Bool
+    , touchWalk : Bool
     , tiltSteer : Float
     , sailLevel : Int
     , weather : Weather
@@ -221,6 +227,7 @@ type SailMsg
     | TiltSteer Float
     | TiltOrientation { available : Bool, gamma : Float, beta : Float }
     | VisibilityChanged Browser.Events.Visibility
+    | WindowBlurred
     | FireCannons
     | PointerFire { x : Float, y : Float, pointerType : String }
     | RaiseSail
@@ -238,6 +245,7 @@ type SailMsg
     | GraphicsRestored
     | LandParty
     | ReturnToShip
+    | Walk Bool
 
 
 {-| Radius (m) the boat bumps off another player's ship or the ghost ship
@@ -477,6 +485,9 @@ initSailWith cachedIslands language boat baseCourse audioMuted pb maybeMulti til
     , keyRight = False
     , touchLeft = False
     , touchRight = False
+    , keyWalkForward = False
+    , keyWalkBack = False
+    , touchWalk = False
     , tiltSteer = 0
     , tiltPitch = TiltPitch.init
     , sailLevel = Physics.defaultSailLevel
@@ -568,7 +579,16 @@ weatherSeed course room run =
 
 releaseControls : SailModel -> SailModel
 releaseControls model =
-    { model | keyLeft = False, keyRight = False, touchLeft = False, touchRight = False, combatTurnTarget = Nothing }
+    { model
+        | keyLeft = False
+        , keyRight = False
+        , touchLeft = False
+        , touchRight = False
+        , keyWalkForward = False
+        , keyWalkBack = False
+        , touchWalk = False
+        , combatTurnTarget = Nothing
+    }
 
 
 {-| Let go of the on-screen steering buttons. The HUD removes them when the
@@ -1057,6 +1077,11 @@ pausedWhileLost msg =
         ReturnToShip ->
             False
 
+        -- As a steering button: held walking waits for the graphics (its
+        -- release goes through `releaseControls` on the loss).
+        Walk _ ->
+            True
+
         KeyDown key ->
             not (List.member key [ "KeyH", "Slash", "KeyM" ])
 
@@ -1070,6 +1095,9 @@ pausedWhileLost msg =
             False
 
         VisibilityChanged _ ->
+            False
+
+        WindowBlurred ->
             False
 
         ToggleMute ->
@@ -1176,6 +1204,10 @@ updateVoyage msg model =
             ( releaseControls model, silenceAudio )
 
         VisibilityChanged Browser.Events.Visible ->
+            ( releaseControls model, Cmd.none )
+
+        WindowBlurred ->
+            -- The key-ups of keys held as the window loses focus go elsewhere.
             ( releaseControls model, Cmd.none )
 
         FireCannons ->
@@ -1334,10 +1366,25 @@ updateVoyage msg model =
                 Ashore shore ->
                     -- Heading back (`Returning`), on board at once for now:
                     -- the walk back to the boat comes with walking.
-                    ( { model | landParty = reboard { shore | stage = Returning } }, Cmd.none )
+                    -- Back aboard at anchor the HUD hides the steering and
+                    -- Walk buttons, so their pointer-up never comes: let go
+                    -- of them and of the walk keys.
+                    ( { model
+                        | landParty = reboard { shore | stage = Returning }
+                        , keyWalkForward = False
+                        , keyWalkBack = False
+                        , touchWalk = False
+                      }
+                        |> releaseSteerButtons
+                    , Cmd.none
+                    )
 
                 Aboard ->
                     ( model, Cmd.none )
+
+        Walk down ->
+            -- The HUD's Walk button, held: only ashore (letting go always).
+            ( { model | touchWalk = down && isAshore model }, Cmd.none )
 
         ToggleMute ->
             ( { model | audioMuted = not model.audioMuted }, GamePorts.setAudioMuted (not model.audioMuted) )
@@ -1381,16 +1428,32 @@ updateVoyage msg model =
                     update FireCannons model
 
                 "ArrowUp" ->
-                    update RaiseSail model
+                    if isAshore model then
+                        ( { model | keyWalkForward = True }, Cmd.none )
+
+                    else
+                        update RaiseSail model
 
                 "ArrowDown" ->
-                    update LowerSail model
+                    if isAshore model then
+                        ( { model | keyWalkBack = True }, Cmd.none )
+
+                    else
+                        update LowerSail model
 
                 "KeyW" ->
-                    update RaiseSail model
+                    if isAshore model then
+                        ( { model | keyWalkForward = True }, Cmd.none )
+
+                    else
+                        update RaiseSail model
 
                 "KeyS" ->
-                    update LowerSail model
+                    if isAshore model then
+                        ( { model | keyWalkBack = True }, Cmd.none )
+
+                    else
+                        update LowerSail model
 
                 "PageUp" ->
                     update RaiseSail model
@@ -1430,6 +1493,18 @@ updateVoyage msg model =
 
                 "KeyD" ->
                     ( { model | keyRight = False }, Cmd.none )
+
+                "ArrowUp" ->
+                    ( { model | keyWalkForward = False }, Cmd.none )
+
+                "KeyW" ->
+                    ( { model | keyWalkForward = False }, Cmd.none )
+
+                "ArrowDown" ->
+                    ( { model | keyWalkBack = False }, Cmd.none )
+
+                "KeyS" ->
+                    ( { model | keyWalkBack = False }, Cmd.none )
 
                 _ ->
                     ( model, Cmd.none )
@@ -1649,6 +1724,34 @@ the landing spot is still to come.
 reboard : LandParty.Shore -> Party
 reboard _ =
     Aboard
+
+
+{-| The land party after `dt` seconds (`LandParty.step`): ashore it walks
+with the held walk keys or Walk button and turns with the steering
+(`steerInput`: keys, steering buttons or tilt) on its island's ground.
+Aboard, nothing changes.
+-}
+walkParty : Float -> SailModel -> Party
+walkParty dt model =
+    case model.landParty of
+        Ashore shore ->
+            case List.head (List.drop shore.island model.islandMeshes) of
+                Just meshes ->
+                    Ashore
+                        (LandParty.step dt
+                            { forward = model.keyWalkForward || model.touchWalk
+                            , back = model.keyWalkBack
+                            , turn = steerInput model
+                            }
+                            (LandParty.groundOf meshes)
+                            shore
+                        )
+
+                Nothing ->
+                    model.landParty
+
+        Aboard ->
+            Aboard
 
 
 tick : Float -> SailModel -> ( SailModel, Cmd SailMsg )
@@ -2479,8 +2582,24 @@ tick dt model =
                     0
                   )
 
+        -- The land party ashore after this frame's walk (`walkParty`);
+        -- back on board when the ship is wrecked.
+        landParty =
+            if justWrecked then
+                Aboard
+
+            else
+                walkParty dt model
+
+        -- Ashore, the camera follows the party instead of the ship.
         follow =
-            CameraRig.stepFollow dt aspect state.position state.heading state.speed next model.follow
+            (case landParty of
+                Ashore shore ->
+                    CameraRig.stepFollow dt aspect shore.position shore.heading shore.speed Nothing model.follow
+
+                Aboard ->
+                    CameraRig.stepFollow dt aspect state.position state.heading state.speed next model.follow
+            )
                 |> CameraRig.jolt shake
 
         audioCmd =
@@ -2679,12 +2798,7 @@ tick dt model =
         , harbourDamage = harbourDamage
         , structures = structures
         , damageMarks = damageMarks
-        , landParty =
-            if justWrecked then
-                Aboard
-
-            else
-                model.landParty
+        , landParty = landParty
         , combatTurnTarget =
             case model.combatTurnTarget of
                 Just targetH ->
@@ -2763,6 +2877,7 @@ subscriptions _ =
         , Browser.Events.onKeyDown (Decode.map KeyDown (Decode.field "code" Decode.string))
         , Browser.Events.onKeyUp (Decode.map KeyUp (Decode.field "code" Decode.string))
         , Browser.Events.onVisibilityChange VisibilityChanged
+        , Ports.windowBlurred (\() -> WindowBlurred)
         , GamePorts.tiltSteer TiltSteer
         , GamePorts.tiltOrientationReceived TiltOrientation
         ]
@@ -3046,6 +3161,7 @@ viewRace model callbacks maybeRoom =
                     , onFire = FireCannons
                     , onLandParty = LandParty
                     , onReturnToShip = ReturnToShip
+                    , onWalk = Walk
                     }
                 }
         , if graphicsGaveUp model.graphics then

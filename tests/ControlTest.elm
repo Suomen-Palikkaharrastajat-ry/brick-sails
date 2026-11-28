@@ -116,6 +116,7 @@ hudConfig visible goals =
         , onFire = ()
         , onLandParty = ()
         , onReturnToShip = ()
+        , onWalk = \_ -> ()
         }
     }
 

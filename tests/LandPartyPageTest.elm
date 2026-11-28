@@ -240,7 +240,7 @@ suite =
                     Expect.all
                         [ \_ -> view ashore |> Query.findAll [ testId "drop-anchor" ] |> Query.count (Expect.equal 0)
                         , \_ -> view ashore |> Query.findAll [ testId "fire-button" ] |> Query.count (Expect.equal 0)
-                        , \_ -> view ashore |> Query.find [ testId "walk-button" ] |> Query.has [ Selector.disabled True ]
+                        , \_ -> view ashore |> Query.findAll [ testId "walk-button" ] |> Query.count (Expect.equal 1)
                         ]
                         ()
             , test "the steering buttons hide at anchor with the party aboard" <|
@@ -270,9 +270,9 @@ suite =
                                 (abs (headingAfter [ Steer Left True ] openSea - headingAfter [] openSea))
                         ]
                         ()
-            , test "the steering buttons stay hidden while the party is ashore" <|
+            , test "the steering buttons show again while the party is ashore, to turn it" <|
                 \_ ->
-                    view ashore |> Query.findAll [ Selector.attribute (Attr.attribute "data-steer" "left") ] |> Query.count (Expect.equal 0)
+                    view ashore |> Query.findAll [ Selector.attribute (Attr.attribute "data-steer" "left") ] |> Query.count (Expect.equal 1)
             ]
         , describe "Crew figures"
             [ test "each figure's stack centre stands at its placement point, at any heading" <|

@@ -1,14 +1,23 @@
 module Sails.LandParty exposing
-    ( LandingFacts
+    ( Ground
+    , Input
+    , LandingFacts
+    , Obstacle
     , Party(..)
     , Shore
     , Stage(..)
     , aboard
     , canLand
+    , groundOf
     , landingReach
+    , landingSeconds
     , landingShare
     , landingSite
     , nearestIsland
+    , step
+    , turnRate
+    , walkShare
+    , walkSpeed
     )
 
 {-| The land party: three microfigures who row ashore from the anchored
@@ -25,11 +34,18 @@ next to an island that is not a `Skerry` (bare rock), with the boat within
 island's side facing the boat, at the same share of the radius as a
 treasure chest (`landingShare`).
 
+On foot (`step`) the party walks forward or back along its heading at
+`walkSpeed` and turns at `turnRate`, within `walkShare` of the island's
+radius from its centre, stepping round the island's larger dressing items
+(`groundOf`), on the island's ground (`IslandMesh.groundHeight`). It may
+walk once it has stood `landingSeconds` at the landing site.
+
 This module is pure: no rendering, no view.
 
 -}
 
 import Math.Vector3 as Vec3 exposing (Vec3, vec3)
+import Sails.IslandMesh as IslandMesh
 import Sails.Physics as Physics
 import Sails.Types exposing (Island, IslandRole(..))
 
@@ -161,3 +177,191 @@ distanceTo isl point =
             p.z - isl.z
     in
     sqrt (dx * dx + dz * dz)
+
+
+{-| What the player asks of the party on foot this frame: walk forward,
+walk back (both held cancel out) and turn, -1 (left) .. 1 (right), as the
+boat's steering.
+-}
+type alias Input =
+    { forward : Bool
+    , back : Bool
+    , turn : Float
+    }
+
+
+{-| A disc on the ground the party walks round (world metres).
+-}
+type alias Obstacle =
+    { x : Float
+    , z : Float
+    , r : Float
+    }
+
+
+{-| The island the party walks on and the discs it steps round.
+-}
+type alias Ground =
+    { island : Island
+    , obstacles : List Obstacle
+    }
+
+
+{-| Walking speed (m/s) forward and back.
+-}
+walkSpeed : Float
+walkSpeed =
+    2.5
+
+
+{-| How fast (degrees a second) the party turns at full turn.
+-}
+turnRate : Float
+turnRate =
+    90
+
+
+{-| Seconds the party stands at the landing site (`Landing`) before it may
+walk (`OnFoot`).
+-}
+landingSeconds : Float
+landingSeconds =
+    1.5
+
+
+{-| The share of the island's radius the party may walk out to from its
+centre: on the beach terrace, short of its outer edge.
+-}
+walkShare : Float
+walkShare =
+    0.95
+
+
+{-| The island of an island's meshes as ground to walk on: its larger
+dressing items (not the small props, not flat path tiles) stand in the way,
+each as a disc of half its bounding reach round its spot.
+-}
+groundOf : IslandMesh.IslandMeshes -> Ground
+groundOf meshes =
+    { island = meshes.island
+    , obstacles =
+        meshes.items
+            |> List.filter (\it -> not it.small && it.height >= 0.5)
+            |> List.map (\it -> { x = it.spot.x, z = it.spot.z, r = 0.5 * it.reach })
+    }
+
+
+{-| The party ashore after `dt` seconds of the player's `Input`. Landing,
+it waits `landingSeconds` and then is `OnFoot`. On foot it turns (turn
+right lowers the heading, as the boat's), walks along its heading (0 along
++X, 90 along -Z), is pushed out of the ground's obstacles, kept within
+`walkShare` of the island's radius and set on the ground's height there.
+Returning, it stays as it is.
+-}
+step : Float -> Input -> Ground -> Shore -> Shore
+step dt input ground shore =
+    let
+        since =
+            shore.sinceLanded + dt
+    in
+    case shore.stage of
+        Landing ->
+            if since >= landingSeconds then
+                { shore | sinceLanded = since, stage = OnFoot }
+
+            else
+                { shore | sinceLanded = since }
+
+        OnFoot ->
+            let
+                isl =
+                    ground.island
+
+                heading =
+                    shore.heading - clamp -1 1 input.turn * turnRate * dt
+
+                speed =
+                    (if input.forward then
+                        walkSpeed
+
+                     else
+                        0
+                    )
+                        - (if input.back then
+                            walkSpeed
+
+                           else
+                            0
+                          )
+
+                rad =
+                    degrees heading
+
+                p =
+                    Vec3.toRecord shore.position
+
+                moved =
+                    { x = p.x + speed * dt * cos rad, z = p.z - speed * dt * sin rad }
+
+                pushed =
+                    List.foldl pushOut moved ground.obstacles
+
+                ( cx, cz ) =
+                    clampToIsland isl pushed
+
+                dist =
+                    sqrt ((cx - isl.x) ^ 2 + (cz - isl.z) ^ 2)
+            in
+            { shore
+                | sinceLanded = since
+                , heading = heading
+                , speed = speed
+                , position = vec3 cx (IslandMesh.groundHeight isl dist) cz
+            }
+
+        Returning ->
+            { shore | sinceLanded = since, speed = 0 }
+
+
+pushOut : Obstacle -> { x : Float, z : Float } -> { x : Float, z : Float }
+pushOut o p =
+    let
+        dx =
+            p.x - o.x
+
+        dz =
+            p.z - o.z
+
+        d =
+            sqrt (dx * dx + dz * dz)
+    in
+    if d >= o.r || o.r <= 0 then
+        p
+
+    else if d < 1.0e-6 then
+        { x = o.x + o.r, z = o.z }
+
+    else
+        { x = o.x + dx / d * o.r, z = o.z + dz / d * o.r }
+
+
+clampToIsland : Island -> { x : Float, z : Float } -> ( Float, Float )
+clampToIsland isl p =
+    let
+        dx =
+            p.x - isl.x
+
+        dz =
+            p.z - isl.z
+
+        d =
+            sqrt (dx * dx + dz * dz)
+
+        limit =
+            walkShare * isl.radius
+    in
+    if d <= limit || d < 1.0e-9 then
+        ( p.x, p.z )
+
+    else
+        ( isl.x + dx / d * limit, isl.z + dz / d * limit )

@@ -43,9 +43,10 @@ anchor button. On a phone (`pointer-coarse`) the anchor moves to the bottom
 left, above which the steering buttons sit, and a fire button takes the
 bottom right. While the land party may go ashore a "Land party" button stacks
 above the anchor; while it is ashore a "Return to ship" button takes the
-anchor's place and a disabled "Walk" placeholder the fire button's. The
-steering buttons hide while the ship lies at anchor (the party aboard or
-ashore), so they do not overlap that stack on a phone. The middle of the screen stays clear for the boat in both
+anchor's place and a held "Walk" button (phones only, as the fire button)
+the fire button's, and the steering buttons turn the party. The steering
+buttons hide while the ship lies at anchor with the party aboard, so they
+do not overlap that stack on a phone. The middle of the screen stays clear for the boat in both
 portrait and landscape. The top left starts with the coin counter
 (`Sails.Coins`). Steering buttons react to pointer down/up so they can be
 held. A boat far off the course gets an arrow back to it.
@@ -101,6 +102,7 @@ type alias HudActions msg =
     , onFire : msg
     , onLandParty : msg
     , onReturnToShip : msg
+    , onWalk : Bool -> msg
     }
 
 
@@ -166,7 +168,7 @@ viewHud cfg =
                 [ Attr.class "absolute bottom-0 left-0 flex flex-col items-start gap-2 pointer-events-auto pointer-coarse:bottom-24"
                 , Attr.attribute "data-testid" "hud-steer-controls"
                 ]
-                [ if showSteerButtons cfg.tilt && not cfg.isAnchored then
+                [ if showSteerButtons cfg.tilt && (cfg.ashore || not cfg.isAnchored) then
                     div [ Attr.class "flex gap-3" ]
                         [ steerButton cfg.language cfg.actions Left
                         , steerButton cfg.language cfg.actions Right
@@ -198,7 +200,7 @@ viewHud cfg =
                     ]
                 )
             , viewHudGoals cfg.hintVisible cfg.goals
-            , viewHelpModal cfg.showHelp cfg.actions.onToggleHelp
+            , viewHelpModal cfg.language cfg.showHelp cfg.actions.onToggleHelp
             ]
         ]
 
@@ -1251,19 +1253,26 @@ returnToShipButton { language, actions } =
         ]
 
 
-{-| The fire button's place while the land party is ashore: a disabled
-"Walk" placeholder (the party cannot walk yet).
+{-| The fire button's place while the land party is ashore: the "Walk"
+button, held to walk the party forward (`onWalk True` on press, `onWalk
+False` on release, as the steering buttons). Phones only (`pointer-coarse`),
+as the fire button: a keyboard walks with W / S or Up / Down.
 -}
-walkButton : { a | language : Language } -> Html msg
-walkButton { language } =
+walkButton : { a | language : Language, actions : HudActions msg } -> Html msg
+walkButton { language, actions } =
     button
-        [ Attr.type_ "button"
-        , Attr.disabled True
-        , Attr.title (T.walkButton language)
-        , Attr.attribute "aria-label" (T.walkButton language)
-        , Attr.attribute "data-testid" "walk-button"
-        , Attr.class "hidden pointer-coarse:flex w-20 h-20 flex-col items-center justify-center rounded-2xl border-2 shadow-xl backdrop-blur-md pointer-events-auto cursor-not-allowed bg-slate-800/80 border-slate-600 text-slate-400 font-black text-xs"
-        ]
+        ([ Attr.type_ "button"
+         , Attr.title (T.walkButton language)
+         , Attr.attribute "aria-label" (T.walkButton language)
+         , Attr.attribute "data-testid" "walk-button"
+         , Attr.attribute "data-no-click-sfx" ""
+         , Attr.style "touch-action" "none"
+         , Attr.style "-webkit-user-select" "none"
+         , Attr.style "user-select" "none"
+         , Attr.class "hidden pointer-coarse:flex w-20 h-20 flex-col items-center justify-center rounded-2xl border-2 shadow-xl backdrop-blur-md pointer-events-auto cursor-pointer bg-sky-600/90 border-sky-300 text-white active:bg-sky-500 font-black text-xs"
+         ]
+            ++ holdEvents (actions.onWalk True) (actions.onWalk False)
+        )
         [ FeatherIcons.navigation |> FeatherIcons.withSize 24 |> FeatherIcons.toHtml []
         , span [] [ text (T.walkButton language) ]
         ]
@@ -1315,8 +1324,8 @@ fireButton { cannonReady, language, actions } =
 
 {-| Graphic icon keybinding help modal toggled by ? or H or the top-right button.
 -}
-viewHelpModal : Bool -> msg -> Html msg
-viewHelpModal isOpen onClose =
+viewHelpModal : Language -> Bool -> msg -> Html msg
+viewHelpModal language isOpen onClose =
     if isOpen then
         div
             [ Attr.class "absolute inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm pointer-events-auto p-4"
@@ -1354,6 +1363,13 @@ viewHelpModal isOpen onClose =
                         [ span [ Attr.class "px-2 py-1 rounded-lg bg-white/15 font-mono text-xs font-bold" ] [ text "Cannon" ]
                         , FeatherIcons.crosshair |> FeatherIcons.withSize 20 |> FeatherIcons.toHtml [ Attr.class "text-red-400" ]
                         ]
+                    ]
+                , div
+                    [ Attr.class "flex items-center gap-2 text-xs text-slate-300 bg-white/5 p-3 rounded-xl border border-white/10"
+                    , Attr.attribute "data-testid" "help-walk-keys"
+                    ]
+                    [ FeatherIcons.flag |> FeatherIcons.withSize 18 |> FeatherIcons.toHtml [ Attr.class "text-sky-300 shrink-0" ]
+                    , span [] [ text (T.walkKeysHelp language) ]
                     ]
                 , div [ Attr.class "flex items-center justify-between text-xs text-slate-300 bg-white/5 p-3 rounded-xl border border-white/10" ]
                     [ div [ Attr.class "flex items-center gap-2" ]

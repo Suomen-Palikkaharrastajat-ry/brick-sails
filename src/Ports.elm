@@ -12,13 +12,14 @@ port module Ports exposing
     , thumbnailLoaded
     , updateAudioState
     , voyageInProgress
+    , windowBlurred
     )
 
 {-| Ports of Brick Sails whose payload is its own: the procedural Web Audio
 telemetry and one-shot sounds `audio.js` plays, the part and model pictures
 of the ship editor, its saved build history, reading a shared build from the
 clipboard, downloading the build as a BrickLink Studio file and marking a
-voyage in progress (`voyage-flag.js`). Every other port the game uses is shared by the Brick
+voyage in progress (`voyage-flag.js`), and the window losing focus. Every other port the game uses is shared by the Brick
 Frame games and lives in `Game.Ports`.
 -}
 
@@ -109,3 +110,9 @@ sessionStorage flag (`voyage-flag.js`), so a page load that finds it still set
 knows the browser killed the tab mid-voyage.
 -}
 port voyageInProgress : Bool -> Cmd msg
+
+
+{-| The window lost focus (`blur` on `window` in `main.js`): the key-ups of
+keys held then go elsewhere, so the voyage lets go of its held controls.
+-}
+port windowBlurred : (() -> msg) -> Sub msg

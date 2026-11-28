@@ -70,6 +70,7 @@ hudConfig showHelp =
         , onFire = Other
         , onLandParty = Other
         , onReturnToShip = Other
+        , onWalk = \_ -> Other
         }
     }
 

@@ -76,6 +76,10 @@ initWebglRelease()
 window.addEventListener('webglcontextlost', () => console.warn('[brick-sails] WebGL context lost'), true)
 window.addEventListener('webglcontextrestored', () => console.warn('[brick-sails] WebGL context restored'), true)
 
+// Keys held when the window loses focus send their key-up elsewhere: the
+// voyage lets go of its held controls on the blur (`Ports.windowBlurred`).
+window.addEventListener('blur', () => ports?.windowBlurred?.send(null))
+
 ports?.storeLanguage?.subscribe((lang) => {
   document.documentElement.lang = lang
 })

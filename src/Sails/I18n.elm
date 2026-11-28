@@ -171,6 +171,7 @@ module Sails.I18n exposing
     , twoPlayerHost
     , twoPlayerHostDesc
     , walkButton
+    , walkKeysHelp
     , weatherName
     , weighAnchor
     , windDirection
@@ -929,11 +930,20 @@ returnToShipButton lang =
     pick lang "Takaisin laivaan" "Return to ship"
 
 
-{-| The land party's walk button (a placeholder until the party can walk).
+{-| The land party's walk button, held to walk forward.
 -}
 walkButton : Language -> String
 walkButton lang =
     pick lang "Kävele" "Walk"
+
+
+{-| The help modal's line on walking the land party ashore.
+-}
+walkKeysHelp : Language -> String
+walkKeysHelp lang =
+    pick lang
+        "Maissa: W / S tai ↑ / ↓ kävele, A / D tai ← / → käänny"
+        "Ashore: W / S or Up / Down to walk, A / D or Left / Right to turn"
 
 
 {-| Toast when the anchor is dropped.
@@ -1574,6 +1584,7 @@ allPhrases =
     , ( "landPartyButton", landPartyButton )
     , ( "returnToShipButton", returnToShipButton )
     , ( "walkButton", walkButton )
+    , ( "walkKeysHelp", walkKeysHelp )
     , ( "graphicsRestoring", graphicsRestoring )
     , ( "graphicsFailed", graphicsFailed )
     , ( "dropAnchorHint", dropAnchorHint )
