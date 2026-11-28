@@ -276,11 +276,16 @@ suite =
                 ++ [ test "a restart after digging up an X ashore forgets it and puts the X back" <|
                         \_ ->
                             let
+                                dug =
+                                    apply [ Tick 20 ] onX
+
                                 restarted =
-                                    apply [ RestartCourse ] (apply [ Tick 20 ] onX)
+                                    apply [ RestartCourse ] dug
                             in
-                            ( restarted.landParty, restarted.progress.landFound, List.member firstX restarted.landTreasures )
-                                |> Expect.equal ( Aboard, [], True )
+                            -- The X is really dug up before the restart, so the
+                            -- empty list after it is the restart's doing.
+                            ( dug.progress.landFound, ( restarted.landParty, restarted.progress.landFound, List.member firstX restarted.landTreasures ) )
+                                |> Expect.equal ( [ firstX.id ], ( Aboard, [], True ) )
                    , test "the new run's walk keys do not walk anyone: the party is aboard" <|
                         \_ -> (apply (KeyDown "KeyW" :: seconds 1) (apply [ RestartCourse ] walking)).landParty |> Expect.equal Aboard
                    ]

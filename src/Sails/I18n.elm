@@ -947,7 +947,7 @@ them): "Land party" at anchor beside an island, "Return to ship" ashore.
 landPartyHelp : Language -> String
 landPartyHelp lang =
     pick lang
-        ("Ankkurissa saaren vieressä: " ++ landPartyButton lang ++ " vie miehistön maihin, " ++ returnToShipButton lang ++ " tuo sen takaisin")
+        ("Ankkurissa saaren vieressä ”" ++ landPartyButton lang ++ "” vie miehistön maihin ja ”" ++ returnToShipButton lang ++ "” palauttaa sen laivaan")
         ("At anchor beside an island: " ++ landPartyButton lang ++ " sends the crew ashore, " ++ returnToShipButton lang ++ " brings it back")
 
 
