@@ -5,6 +5,7 @@ module Pages.Build exposing
     , Msg(..)
     , Outcome(..)
     , ShipCheck(..)
+    , StepSize(..)
     , document
     , history
     , init
@@ -99,10 +100,10 @@ import Sails.I18n as T
 import Sails.Ingest as Ingest
 import Sails.QrShare as QrShare
 import Sails.ShipMesh as ShipMesh
-import Set
+import Set exposing (Set)
 import Studio.Colours as Colours
 import Studio.Core as Core
-import Studio.Shortcuts exposing (TurnDirection(..))
+import Studio.Shortcuts as StudioShortcuts exposing (TurnDirection(..))
 import Svg.Attributes
 import Task
 import Time
@@ -146,6 +147,11 @@ link and its code, made again after each autosave), whether its link was
 copied (`shareCopied`), and the page the link opens (`shareBase`, `Main` sets
 it with `setShareBase`).
 
+The movement mode (`moveMode`): the selection when it opened (`OpenMoveMode`),
+or `Nothing` while the normal toolbar shows. It closes (`CloseMoveMode`) when
+the selection changes or another drawer opens. `stepSize` is the distance its
+moves take (`StepSize`), back to `Stud` whenever the mode closes.
+
 -}
 type alias Model =
     { studio : Core.Model
@@ -178,7 +184,24 @@ type alias Model =
     , shareQr : Maybe ( String, QrShare.QrCode )
     , shareCopied : Bool
     , shareBase : String
+    , moveMode : Maybe (Set Int)
+    , stepSize : StepSize
     }
+
+
+{-| The step of the movement mode's moves, the same control as Brick Play's
+move step (`Step` in Brick Play, with its values):
+
+  - `Stud`: 20 LDU sideways and 24 LDU (one brick) up or down. The default.
+  - `HalfStud`: 10 LDU sideways and 8 LDU (one plate) up or down.
+  - `Bit`: 1 LDU on every axis (`Core.setFineMove`, which body drags follow
+    too while it is chosen).
+
+-}
+type StepSize
+    = Stud
+    | HalfStud
+    | Bit
 
 
 {-| Editor messages.
@@ -229,6 +252,10 @@ type Msg
     | ClipboardFailed String
     | DownloadIo
     | CloseModal
+    | OpenMoveMode
+    | CloseMoveMode
+    | MoveSelected StudioShortcuts.NudgeDirection
+    | SetStepSize StepSize
 
 
 {-| What the editor asks `Main` to do after an update.
@@ -269,7 +296,7 @@ init config base doc =
                         >> Core.setDragMode (Core.DragPartsOrPan Core.OneFingerPans)
                         >> Core.setTwoFingerOrbits True
                         >> Core.setGlueEditable False
-                        >> Core.setNudgeSteps { horizontal = 20, vertical = 8 }
+                        >> Core.setNudgeSteps builderNudgeSteps
                     )
 
         ( fittedStudio, fitCmd ) =
@@ -306,6 +333,8 @@ init config base doc =
             , shareQr = Nothing
             , shareCopied = False
             , shareBase = QrShare.defaultShareBase
+            , moveMode = Nothing
+            , stepSize = Stud
             }
 
         ( sized, sizeCmd ) =
@@ -528,6 +557,18 @@ endsPaletteTap msg =
         FitView ->
             True
 
+        OpenMoveMode ->
+            True
+
+        CloseMoveMode ->
+            True
+
+        MoveSelected _ ->
+            True
+
+        SetStepSize _ ->
+            True
+
         _ ->
             False
 
@@ -559,7 +600,7 @@ update msg model =
                 )
 
         ( saved, saveCmd ) =
-            scheduleAutoSave model next
+            scheduleAutoSave model (keepMoveMode model next)
     in
     if saved.activeTab /= model.activeTab || saved.catalogOpen /= model.catalogOpen || saved.hullsOpen /= model.hullsOpen then
         let
@@ -829,6 +870,30 @@ updateModel msg model =
 
         Redo ->
             stay (runCore Core.redo model)
+
+        OpenMoveMode ->
+            if canMove model then
+                ( { model | moveMode = Just model.studio.selection }, Cmd.none, Stay )
+
+            else
+                ( model, Cmd.none, Stay )
+
+        CloseMoveMode ->
+            ( closeMoveMode model, Cmd.none, Stay )
+
+        MoveSelected direction ->
+            if model.moveMode /= Nothing && canMove model then
+                stay (runCore (withoutLockedBase model (moveSelected model.stepSize direction)) model)
+
+            else
+                ( model, Cmd.none, Stay )
+
+        SetStepSize size ->
+            if model.moveMode /= Nothing then
+                ( { model | stepSize = size, studio = Core.setFineMove (size == Bit) model.studio }, Cmd.none, Stay )
+
+            else
+                ( model, Cmd.none, Stay )
 
         FitView ->
             let
@@ -1307,6 +1372,126 @@ selectPlacements ids model =
                 |> Set.fromList
     in
     runCore (Core.update (Core.Select selection)) model
+
+
+{-| Whether the selection holds a part the movement mode may move: one that is
+not glued and not the locked starter hull.
+-}
+canMove : Model -> Bool
+canMove model =
+    Core.selectionMovable model.studio
+        && (Core.getPlacements model.studio
+                |> List.any (\p -> Set.member p.id model.studio.selection && not (isLockedBase model p))
+           )
+
+
+{-| Close the movement mode: back to the normal toolbar, the `Stud` step, and
+body drags out of fine mode.
+-}
+closeMoveMode : Model -> Model
+closeMoveMode model =
+    { model | moveMode = Nothing, stepSize = Stud, studio = Core.setFineMove False model.studio }
+
+
+{-| After an update, close the movement mode when the selection is no longer
+the one it opened on, or when another drawer opened (`before` is the model
+before the update).
+-}
+keepMoveMode : Model -> Model -> Model
+keepMoveMode before after =
+    case after.moveMode of
+        Just opened ->
+            if after.studio.selection /= opened || (after.activeTab /= before.activeTab && after.activeTab /= BuildBricksTab) then
+                closeMoveMode after
+
+            else
+                after
+
+        Nothing ->
+            after
+
+
+{-| Run `step` on the selection without the locked starter hull, then select
+everything that was selected again, so a movement-mode move leaves the hull
+where it is (the hull is one piece, so `runCore` alone would let it move).
+-}
+withoutLockedBase : Model -> (Core.Model -> ( Core.Model, Cmd Core.Msg, List Core.Event )) -> Core.Model -> ( Core.Model, Cmd Core.Msg, List Core.Event )
+withoutLockedBase model step studio =
+    let
+        selection =
+            studio.selection
+
+        lockedIds =
+            Core.getPlacements studio
+                |> List.filter (isLockedBase model)
+                |> List.map .id
+                |> Set.fromList
+
+        movable =
+            Set.diff selection lockedIds
+    in
+    if movable == selection then
+        step studio
+
+    else
+        let
+            ( narrowed, cmd1, events1 ) =
+                Core.update (Core.Select movable) studio
+
+            ( moved, cmd2, events2 ) =
+                step narrowed
+
+            ( restored, cmd3, events3 ) =
+                Core.update (Core.Select selection) moved
+        in
+        ( restored, Cmd.batch [ cmd1, cmd2, cmd3 ], events1 ++ events2 ++ events3 )
+
+
+{-| The builder's own move steps (keys, Raise, Lower and the drag grid).
+-}
+builderNudgeSteps : { horizontal : Float, vertical : Float }
+builderNudgeSteps =
+    { horizontal = 20, vertical = 8 }
+
+
+{-| The distances of a movement-mode step (Brick Play's `Step.steps`).
+-}
+stepDistances : StepSize -> { horizontal : Float, vertical : Float }
+stepDistances size =
+    case size of
+        Stud ->
+            { horizontal = 20, vertical = 24 }
+
+        HalfStud ->
+            { horizontal = 10, vertical = 8 }
+
+        Bit ->
+            { horizontal = 1, vertical = 1 }
+
+
+{-| Move the selection one `size` step in `direction` (up and down as the Raise
+and Lower buttons do), one history entry. The step is set only for this move,
+so the builder's keys and drags keep `builderNudgeSteps`; `Bit` moves through
+fine mode, which `SetStepSize` switched on.
+-}
+moveSelected : StepSize -> StudioShortcuts.NudgeDirection -> Core.Model -> ( Core.Model, Cmd Core.Msg, List Core.Event )
+moveSelected size direction studio =
+    let
+        move =
+            case direction of
+                StudioShortcuts.Up ->
+                    Core.raiseSelected
+
+                StudioShortcuts.Down ->
+                    Core.lowerSelected
+
+                _ ->
+                    Core.update (Core.NudgeSelection (StudioShortcuts.Nudge { direction = direction, fine = False }))
+
+        ( moved, cmd, events ) =
+            move (Core.setNudgeSteps (stepDistances size) studio)
+    in
+    ( Core.setNudgeSteps builderNudgeSteps moved, cmd, events )
 
 
 {-| Whether `placement` is the locked starter hull.

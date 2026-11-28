@@ -155,7 +155,7 @@ suite =
             , test "the Finnish help quotes the land party's button labels" <|
                 \_ ->
                     T.landPartyHelp Fi
-                        |> Expect.equal "Ankkurissa saaren vieressä «Maihinnousu» vie miehistön maihin ja «Takaisin laivaan» palauttaa sen laivaan"
+                        |> Expect.equal "Ankkurissa saaren vieressä ”Maihinnousu” vie miehistön maihin ja ”Takaisin laivaan” palauttaa sen laivaan"
             , test "the help lists the walk keys ashore" <|
                 \_ ->
                     helpPart "help-walk-keys"
