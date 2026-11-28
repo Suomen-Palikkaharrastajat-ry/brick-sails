@@ -596,10 +596,13 @@ boatEntities ctx width height draw rb =
                 distance =
                     Vec3.distance ctx.eye s.position
 
-                -- Lowered sails fold down onto their foot: the deck or mast foot
-                -- they are attached to (`ShipMesh.sailFoot`).
-                sailModel =
-                    Mat4.mul model (Sails.ShipMesh.sailHoist mesh s.sail)
+                -- Each set of sails is lowered towards what it is attached to:
+                -- up to the yard it hangs from, or down onto the deck, yard or
+                -- mast foot it stands on (`ShipMesh.sailHoist`).
+                sailPasses passes =
+                    List.concatMap
+                        (\set -> passes (Mat4.mul model (Sails.ShipMesh.sailHoist set s.sail)) set.scene)
+                        mesh.sailSets
 
                 hoistedBanner =
                     case s.carriedStandard of
@@ -629,11 +632,11 @@ boatEntities ctx width height draw rb =
             in
             if rb.isGhost then
                 ghostBrickPasses ctx width height distance (vec4 0.18 0.98 0.52 1) model mesh.scene
-                    ++ ghostBrickPasses ctx width height distance (vec4 0.18 0.98 0.52 1) sailModel mesh.sails
+                    ++ sailPasses (ghostBrickPasses ctx width height distance (vec4 0.18 0.98 0.52 1))
 
             else
                 brickPasses ctx width height distance tint model mesh.scene
-                    ++ brickPasses ctx width height distance tint sailModel mesh.sails
+                    ++ sailPasses (brickPasses ctx width height distance tint)
                     ++ hoistedBanner
                     ++ anchorChainEntities ctx draw rb
 

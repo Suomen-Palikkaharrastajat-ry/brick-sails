@@ -1,6 +1,7 @@
 module Sails.ShipMesh exposing
     ( Muzzle
     , PartProgress
+    , SailSet
     , ShipMesh
     , ShipPart
     , build
@@ -49,11 +50,10 @@ import Set exposing (Set)
 
   - `scene`: triangles and edges of the hull, rig and everything but the
     sails, in Y-up LDraw units, bow towards +Z.
-  - `sails`: the sail bricks, in the same units, drawn separately so they
-    can be lowered (see `sailHoist`) and take a player colour.
-  - `sailFoot`: where the sails are attached and come down to when lowered,
-    the deck or mast foot under them (see `sailFootOf`); `sailLow` and
-    `sailTop` are the sails' own lowest and highest points. All Y-up LDU.
+  - `sails`: all the sail bricks, in the same units, in one scene.
+  - `sailSets`: the same sail bricks split into sets of touching sail pieces
+    (see `SailSet`), each drawn separately so it can be lowered towards its
+    own attachment (see `sailHoist`) and take a player colour.
   - `toBoat`: maps the scene into boat space in metres: centred on the hull,
     bow along +Z, waterline at y = 0.
   - `lengthMeters`, `heightMeters`: size on the water, for cameras.
@@ -66,10 +66,7 @@ import Set exposing (Set)
 type alias ShipMesh =
     { scene : Scene
     , sails : Scene
-    , sailFoot : Float
-    , sailLow : Float
-    , sailTop : Float
-    , sailHangs : Bool
+    , sailSets : List SailSet
     , toBoat : Mat4
     , linear : Mat4
     , parts : Array ShipPart
@@ -78,6 +75,26 @@ type alias ShipMesh =
     , heightMeters : Float
     , deckStuds : List Vec3
     , cannons : List Muzzle
+    }
+
+
+{-| One set of touching sail pieces (a stack of sail bricks, a flag), which
+is raised and lowered on its own, towards what it is attached to.
+
+  - `scene`: its geometry, in the ship scene's Y-up LDU.
+  - `foot`: where it comes down to when lowered if it stands on something:
+    the deck, yard or mast foot under it (see `sailFootOf`).
+  - `low`, `top`: its own lowest and highest points.
+  - `hangs`: whether it hangs from a yard above it (see `sailsHangFromAbove`),
+    so it rolls up towards its own top, where the yard holds it.
+
+-}
+type alias SailSet =
+    { scene : Scene
+    , foot : Float
+    , low : Float
+    , top : Float
+    , hangs : Bool
     }
 
 
@@ -242,6 +259,27 @@ build isSail doc rawCache =
 
         docSafe =
             docIsBfcSafe doc
+
+        bodyPieces =
+            List.map (pieceBounds cache) body
+
+        sailSet group =
+            let
+                tris =
+                    List.concatMap (.geom >> .triangles >> List.map markSail) group
+            in
+            { scene =
+                Scene.buildScene
+                    { triangles = tris
+                    , lines = List.concatMap (.geom >> .lines) group
+                    , conditionalLines = []
+                    }
+                    (docSafe && BrickProps.arePartsBfcCertified cache (List.map (.placement >> .part) group))
+            , foot = sailFootOf bodyGeom.triangles tris
+            , low = Vec3.getY (boundsOf tris).min
+            , top = Vec3.getY (boundsOf tris).max
+            , hangs = sailsHangFromAbove bodyPieces tris
+            }
     in
     { scene =
         Scene.buildScene
@@ -257,10 +295,11 @@ build isSail doc rawCache =
             , conditionalLines = []
             }
             (docSafe && BrickProps.arePartsBfcCertified cache (List.map .part sails))
-    , sailFoot = sailFootOf bodyGeom.triangles sailTriangles
-    , sailLow = Vec3.getY (boundsOf sailTriangles).min
-    , sailTop = Vec3.getY (boundsOf sailTriangles).max
-    , sailHangs = sailsHangFromAbove (List.map (pieceBounds cache) body) sailTriangles
+    , sailSets =
+        sails
+            |> List.map (\p -> { placement = p, geom = flatten [ p ] })
+            |> touchingGroups (\piece -> boundsOf piece.geom.triangles)
+            |> List.map sailSet
     , toBoat = toBoat
     , triangleCount = List.length triangles
     , lengthMeters = lengthMeters
@@ -270,6 +309,41 @@ build isSail doc rawCache =
     , linear = linear
     , parts = parts
     }
+
+
+{-| Split pieces into groups of pieces that touch (their bounds overlap or
+meet, within 0.5 LDU), directly or through other pieces of the group. Each
+group keeps its pieces in their original order; groups come in the order of
+their first piece.
+-}
+touchingGroups : (a -> { min : Vec3, max : Vec3 }) -> List a -> List (List a)
+touchingGroups boundsOfPiece pieces =
+    let
+        touches a b =
+            (Vec3.getX a.min <= Vec3.getX b.max + 0.5)
+                && (Vec3.getX b.min <= Vec3.getX a.max + 0.5)
+                && (Vec3.getY a.min <= Vec3.getY b.max + 0.5)
+                && (Vec3.getY b.min <= Vec3.getY a.max + 0.5)
+                && (Vec3.getZ a.min <= Vec3.getZ b.max + 0.5)
+                && (Vec3.getZ b.min <= Vec3.getZ a.max + 0.5)
+
+        -- Groups are kept as (index, piece, bounds) lists, newest first.
+        add ( i, piece ) groups =
+            let
+                b =
+                    boundsOfPiece piece
+
+                ( joined, apart ) =
+                    List.partition (List.any (\( _, _, other ) -> touches b other)) groups
+            in
+            (( i, piece, b ) :: List.concat joined) :: apart
+    in
+    pieces
+        |> List.indexedMap Tuple.pair
+        |> List.foldl add []
+        |> List.map (List.sortBy (\( i, _, _ ) -> i))
+        |> List.sortBy (List.head >> Maybe.map (\( i, _, _ ) -> i) >> Maybe.withDefault 0)
+        |> List.map (List.map (\( _, piece, _ ) -> piece))
 
 
 {-| The height (Y-up LDU) the sails are lowered to: where they are attached,
@@ -324,33 +398,33 @@ sailFootOf body sails =
                 |> Maybe.withDefault lowest
 
 
-{-| How the sails scene is drawn at a sail setting (`SailingState.sail`: 0
-lowered, 1 full; more is drawn as full), in the scene's own units (apply
-before `toBoat`). Lowering brings the sails down to where they are attached,
-`sailFoot`: the lowest sail point comes down to it (all the way when
-lowered) and the top of the sails to 12 % of its height above it, so a flag
-at a mast top or sails hanging from yards come down to the deck, and sails
-standing on the deck fold down onto it. The sails are never stretched.
+{-| How a set of sails (`SailSet`) is drawn at a sail setting
+(`SailingState.sail`: 0 lowered, 1 full; more is drawn as full), in the
+scene's own units (apply before `toBoat`). Each set moves towards its own
+attachment: a set hung from a yard rolls up to its top, where that yard
+holds it; any other set rolls down onto its `foot`, so a flag at a mast top
+or sails standing on a deck or yard fold down onto it. Either way it gathers
+to 12 % of its height and is never stretched.
 -}
-sailHoist : ShipMesh -> Float -> Mat4
-sailHoist mesh sail =
+sailHoist : SailSet -> Float -> Mat4
+sailHoist set sail =
     let
         k =
             0.12 + 0.88 * clamp 0 1 sail
     in
-    if mesh.sailHangs then
+    if set.hangs then
         -- Something above holds the sails: they roll up towards it. The top
         -- stays where the sails hang and the cloth gathers up to it.
-        Mat4.makeTranslate3 0 mesh.sailTop 0
+        Mat4.makeTranslate3 0 set.top 0
             |> Mat4.scale3 1 k 1
-            |> Mat4.translate3 0 -mesh.sailTop 0
+            |> Mat4.translate3 0 -set.top 0
 
     else
         -- Nothing above: the sails roll down, the foot stays on whatever
         -- they stand on, and the top comes down to it.
-        Mat4.makeTranslate3 0 mesh.sailFoot 0
+        Mat4.makeTranslate3 0 set.foot 0
             |> Mat4.scale3 1 k 1
-            |> Mat4.translate3 0 -mesh.sailFoot 0
+            |> Mat4.translate3 0 -set.foot 0
 
 
 {-| Whether the sails hang from a yard: a hull or rig piece (one placed part,
@@ -603,10 +677,7 @@ buildScenery metersPerLdu doc rawCache =
             }
             bfcCertified
     , sails = empty
-    , sailFoot = 0
-    , sailLow = 0
-    , sailTop = 0
-    , sailHangs = False
+    , sailSets = []
     , toBoat = Mat4.makeScale3 metersPerLdu metersPerLdu metersPerLdu
     , triangleCount = List.length geom.triangles
     , lengthMeters = max size.x size.z * metersPerLdu

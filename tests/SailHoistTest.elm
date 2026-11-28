@@ -1,11 +1,11 @@
 module SailHoistTest exposing (suite)
 
-{-| Lowering the sails (`Sails.ShipMesh.sailHoist`): sails hung from
-something above them (`sailHangs`: a yard, or a hull or rig piece over their
-top) roll up, their top staying where they hang; other sails roll down, their
-foot staying on what they stand on. Either way they gather to a stub of 12 %
-of their height and are never stretched. Parts are stand-in boxes so no
-catalog is needed.
+{-| Lowering the sails (`Sails.ShipMesh.sailHoist`), one set of touching
+sail pieces (`SailSet`) at a time: sails hung from something above them
+(`hangs`: a yard, or a hull or rig piece over their top) roll up, their top
+staying where they hang; other sails roll down, their foot staying on what
+they stand on. Either way they gather to a stub of 12 % of their height and
+are never stretched. Parts are stand-in boxes so no catalog is needed.
 -}
 
 import Dict
@@ -22,7 +22,7 @@ import Sails.Archipelago as Archipelago
 import Sails.Boats as Boats
 import Sails.Ingest as Ingest
 import Sails.NpcShips as NpcShips
-import Sails.ShipMesh as ShipMesh exposing (ShipMesh)
+import Sails.ShipMesh as ShipMesh exposing (SailSet, ShipMesh)
 import Test exposing (Test, describe, test)
 
 
@@ -61,6 +61,7 @@ cache =
         , ( "3622.dat", Loaded (box ( -30, 0, -10 ) ( 30, 24, 10 )) )
         , ( "3957a.dat", Loaded (box ( -4, -96, -4 ) ( 4, 0, 4 )) )
         , ( "2335.dat", Loaded (box ( 0, 0, -2 ) ( 40, 32, 2 )) )
+        , ( "3021.dat", Loaded (box ( -30, 0, -20 ) ( 30, 8, 20 )) )
         ]
 
 
@@ -107,18 +108,31 @@ settle m =
     List.foldl (\_ x -> Tuple.first (Sail.update (Tick (1000 / 60)) x)) m (List.range 1 300)
 
 
-{-| Lowest and highest point (Y-up LDU) of the sails as drawn at a sail
+{-| Lowest and highest point (Y-up LDU) of a set of sails as drawn at a sail
 setting.
 -}
-drawnSails : ShipMesh -> Float -> ( Float, Float )
-drawnSails mesh sail =
+drawnSet : SailSet -> Float -> ( Float, Float )
+drawnSet set sail =
     let
         ys =
-            mesh.sails.surface
+            set.scene.surface
                 |> List.concatMap (\( a, b, c ) -> [ a, b, c ])
-                |> List.map (\v -> Vec3.getY (Mat4.transform (ShipMesh.sailHoist mesh sail) v.position))
+                |> List.map (\v -> Vec3.getY (Mat4.transform (ShipMesh.sailHoist set sail) v.position))
     in
     ( List.minimum ys |> Maybe.withDefault 0, List.maximum ys |> Maybe.withDefault 0 )
+
+
+{-| The one set of sails of a rig whose sail pieces all touch (a default
+set that fails the tests when there is not exactly one).
+-}
+onlySet : ShipMesh -> SailSet
+onlySet mesh =
+    case mesh.sailSets of
+        [ set ] ->
+            set
+
+        _ ->
+            { scene = mesh.sails, foot = -1000, low = -1000, top = -1000, hangs = True }
 
 
 deckTop : Float
@@ -136,6 +150,12 @@ rollsDownToFoot name mesh foot =
     test name <|
         \_ ->
             let
+                set =
+                    onlySet mesh
+
+                drawnSails _ =
+                    drawnSet set
+
                 ( fullLow, fullTop ) =
                     drawnSails mesh 1
 
@@ -146,10 +166,11 @@ rollsDownToFoot name mesh foot =
                     drawnSails mesh 0
             in
             Expect.all
-                [ \_ -> Expect.equal False mesh.sailHangs
-                , \_ -> Expect.within (Expect.Absolute 0.01) foot mesh.sailFoot
-                , \_ -> Expect.within (Expect.Absolute 0.01) mesh.sailLow fullLow
-                , \_ -> Expect.within (Expect.Absolute 0.01) mesh.sailTop fullTop
+                [ \_ -> Expect.equal 1 (List.length mesh.sailSets)
+                , \_ -> Expect.equal False set.hangs
+                , \_ -> Expect.within (Expect.Absolute 0.01) foot set.foot
+                , \_ -> Expect.within (Expect.Absolute 0.01) set.low fullLow
+                , \_ -> Expect.within (Expect.Absolute 0.01) set.top fullTop
                 , \_ -> Expect.lessThan fullTop reefTop
                 , \_ -> Expect.lessThan reefTop downTop
                 , \_ -> Expect.atMost fullLow reefLow
@@ -178,8 +199,11 @@ suite =
                     mesh =
                         meshOf (ship [ "1 15 0 -104 0 1 0 0 0 1 0 0 0 1 2335.dat" ])
 
+                    set =
+                        onlySet mesh
+
                     drawnOf m =
-                        drawnSails mesh m.state.sail
+                        drawnSet set m.state.sail
 
                     topOf m =
                         Tuple.second (drawnOf m)
@@ -188,7 +212,7 @@ suite =
                         Tuple.second (drawnOf m) - Tuple.first (drawnOf m)
 
                     fullHeight =
-                        mesh.sailTop - mesh.sailLow
+                        set.top - set.low
 
                     full =
                         settle fresh
@@ -201,19 +225,19 @@ suite =
                 in
                 Expect.all
                     [ \_ -> Expect.equal ( 3, 0, 3 ) ( full.sailLevel, lowered.sailLevel, raised.sailLevel )
-                    , \_ -> Expect.equal False mesh.sailHangs
-                    , \_ -> Expect.within (Expect.Absolute 0.5) mesh.sailTop (topOf full)
+                    , \_ -> Expect.equal False set.hangs
+                    , \_ -> Expect.within (Expect.Absolute 0.5) set.top (topOf full)
                     , \_ -> Expect.within (Expect.Absolute 0.5) fullHeight (heightOf full)
                     , \_ -> Expect.lessThan (topOf full - 20) (topOf lowered)
-                    , \_ -> Expect.atLeast mesh.sailFoot (Tuple.first (drawnOf lowered))
+                    , \_ -> Expect.atLeast set.foot (Tuple.first (drawnOf lowered))
                     , \_ -> Expect.lessThan (heightOf full - 20) (heightOf lowered)
                     , \_ -> Expect.greaterThan (topOf lowered + 20) (topOf raised)
                     , \_ -> Expect.greaterThan (heightOf lowered + 20) (heightOf raised)
-                    , \_ -> Expect.within (Expect.Absolute 0.5) mesh.sailTop (topOf raised)
+                    , \_ -> Expect.within (Expect.Absolute 0.5) set.top (topOf raised)
                     , \_ -> Expect.within (Expect.Absolute 0.5) fullHeight (heightOf raised)
                     ]
                     ()
-        , test "the frigate's sails hanging from yards roll up toward their yards, above the lowest yard" <|
+        , test "the frigate's square sails each roll up to their own yard, not to the mast tops" <|
             \_ ->
                 let
                     doc =
@@ -227,35 +251,80 @@ suite =
                     mesh =
                         ShipMesh.build (Ingest.sailRule (Document.flattenedPlacements doc)) doc boxes
 
-                    -- Yards are the 3021 plates up in the rig (the forecastle's
-                    -- 3021 deck plates, LDraw y -32, are hull, not yards); each
-                    -- stand-in box hangs 24 LDU below its origin (LDraw -Y up),
-                    -- so its bottom (Y-up) is -(y + 24).
-                    originY p =
-                        Vec3.getY (Mat4.transform p.matrix (Vec3.vec3 0 0 0))
+                    -- Five stacks of white sails (fore and main course and
+                    -- topsail, mizzen course), each hung from its own 3021
+                    -- yard, and the three flags at the mast tops.
+                    ( hanging, standing ) =
+                        List.partition .hangs mesh.sailSets
 
-                    lowestYardBottom =
-                        Document.flattenedPlacements doc
-                            |> List.filter (\p -> p.part == "3021.dat" && originY p < -100)
-                            |> List.map (\p -> -(originY p + 24))
-                            |> List.minimum
-                            |> Maybe.withDefault 0
+                    -- The flags' tops, the mast tops (where every sail used to
+                    -- roll up to).
+                    lowestMastTop =
+                        standing |> List.map .top |> List.minimum |> Maybe.withDefault 0
 
-                    ( fullLow, fullTop ) =
-                        drawnSails mesh 1
+                    rollsUpToOwnTop set =
+                        let
+                            ( fullLow, fullTop ) =
+                                drawnSet set 1
 
-                    ( downLow, downTop ) =
-                        drawnSails mesh 0
+                            ( downLow, downTop ) =
+                                drawnSet set 0
+                        in
+                        Expect.all
+                            [ \_ -> Expect.within (Expect.Absolute 0.01) set.low fullLow
+                            , \_ -> Expect.within (Expect.Absolute 0.01) set.top fullTop
+                            , \_ -> Expect.within (Expect.Absolute 0.01) set.top downTop
+                            , \_ -> Expect.within (Expect.Absolute 0.01) (set.top - 0.12 * (set.top - set.low)) downLow
+                            , \_ -> Expect.atLeast (downTop - downLow - 0.01) (fullTop - fullLow)
+                            ]
+                            ()
                 in
                 Expect.all
-                    [ \_ -> Expect.equal True mesh.sailHangs
-                    , \_ -> Expect.lessThan lowestYardBottom mesh.sailLow
-                    , \_ -> Expect.within (Expect.Absolute 0.01) mesh.sailLow fullLow
-                    , \_ -> Expect.within (Expect.Absolute 0.01) mesh.sailTop fullTop
-                    , \_ -> Expect.greaterThan lowestYardBottom downLow
-                    , \_ -> Expect.within (Expect.Absolute 0.01) mesh.sailTop downTop
-                    , \_ -> Expect.within (Expect.Absolute 0.01) (mesh.sailTop - 0.12 * (mesh.sailTop - mesh.sailLow)) downLow
-                    , \_ -> Expect.atLeast (downTop - downLow - 0.01) (fullTop - fullLow)
+                    ([ \_ -> Expect.equal ( 5, 3 ) ( List.length hanging, List.length standing )
+                     , \_ -> Expect.equal 3 (List.length (List.filter (\set -> set.top < lowestMastTop - 80) hanging))
+                     ]
+                        ++ List.map always (List.map rollsUpToOwnTop hanging)
+                    )
+                    ()
+        , test "white sails hung from a brown 2 x 3 plate on the mast roll up to that plate, not to the flag at the mast top" <|
+            \_ ->
+                let
+                    -- The mast (deck top 8 to 104, Y-up) carries a brown 3021
+                    -- plate (104 to 112) on top as a yard; two white 1 x 3
+                    -- bricks hang under the plate beside the mast (56 to 104),
+                    -- and a pole on the plate carries a flag at the masthead
+                    -- (176 to 208).
+                    mesh =
+                        meshOf
+                            (ship
+                                [ "1 70 0 -112 0 1 0 0 0 1 0 0 0 1 3021.dat"
+                                , "1 15 30 -104 20 1 0 0 0 1 0 0 0 1 3622.dat"
+                                , "1 15 30 -80 20 1 0 0 0 1 0 0 0 1 3622.dat"
+                                , "1 0 0 -112 0 1 0 0 0 1 0 0 0 1 3957a.dat"
+                                , "1 4 0 -208 0 1 0 0 0 1 0 0 0 1 2335.dat"
+                                ]
+                            )
+
+                    plateBottom =
+                        104
+
+                    mastTop =
+                        208
+
+                    ( hanging, standing ) =
+                        List.partition .hangs mesh.sailSets
+
+                    downOf sets =
+                        List.map (\set -> drawnSet set 0) sets
+                in
+                Expect.all
+                    [ \_ -> Expect.equal ( 1, 1 ) ( List.length hanging, List.length standing )
+                    , \_ -> List.map (.top >> round) hanging |> Expect.equal [ plateBottom ]
+                    , \_ -> List.map (Tuple.second >> round) (downOf hanging) |> Expect.equal [ plateBottom ]
+                    , \_ -> List.map (Tuple.first >> (\y -> round (y * 100))) (downOf hanging) |> Expect.equal [ round ((plateBottom - 0.12 * (plateBottom - 56)) * 100) ]
+                    , \_ -> List.map (Tuple.second >> round) (downOf hanging) |> List.all (\y -> y < mastTop) |> Expect.equal True
+                    , \_ -> List.map (.top >> round) standing |> Expect.equal [ mastTop ]
+                    , \_ -> List.map (.foot >> round) standing |> Expect.equal [ 112 ]
                     ]
                     ()
         ]
