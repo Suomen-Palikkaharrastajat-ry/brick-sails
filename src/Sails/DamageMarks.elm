@@ -5,17 +5,23 @@ module Sails.DamageMarks exposing
     , colourFor
     , empty
     , entities
+    , fillColour
     , flash
+    , follow
     , fraction
     , hit
+    , hitFlash
+    , isFlashOnly
     , markSeconds
+    , overTop
     , poolSize
     , step
     )
 
-{-| Durability bars over the structures the cannons hit (`Sails.Structures`,
-`Sails.Harbours`): at a glance, how many more hits a struck building or
-pier takes.
+{-| Durability bars over whatever the cannons hit: the structures
+(`Sails.Structures`, `Sails.Harbours`) and the ships (pirates, the ghost
+ship, other players' ships and the player's own boat): at a glance, how many
+more hits a struck building, pier or ship takes.
 
 A hit puts a mark in a small pool (`hit`, at most `poolSize`, the oldest
 dropped first; a structure hit again refreshes its own mark). Each mark is
@@ -24,6 +30,12 @@ backing the full width and a fill as long as the share of its durability
 left (`fraction`), green when whole through yellow to red when nearly
 down (`colourFor`). It fades in on the hit with a white flash (`flash`),
 stays a moment and fades out (`alpha`) after `markSeconds`.
+
+A ship moves while its bar shows, so its bar follows it (`follow`, each
+frame, to the top of its drawn model). A ship whose durability is not known
+here (another player's, whose hull lives in their own game) shows the same
+bar as a hit flash only (`hitFlash`): full, pale, flashing and fading the
+same way, telling nothing about how much it has left.
 
 Each mark is one draw call of one shared mesh (`entities`): the fill's
 length, its colour, the flash and the fade are uniforms, so a mark costs no
@@ -104,6 +116,51 @@ hit key position left total pool =
         |> List.take poolSize
 
 
+{-| A hit on `key` at `position` whose durability is not known here: the
+same bar, full and pale (`isFlashOnly`), as a hit flash.
+-}
+hitFlash : String -> Vec3 -> Pool -> Pool
+hitFlash key position pool =
+    { key = key, position = position, left = 0, total = 0, age = 0 }
+        :: List.filter (\m -> m.key /= key) pool
+        |> List.take poolSize
+
+
+{-| Whether a bar only flashes the hit (`hitFlash`): its durability is not
+known here.
+-}
+isFlashOnly : Mark -> Bool
+isFlashOnly m =
+    m.total <= 0
+
+
+{-| Where a bar shows over something `height` (m) tall standing at
+`position`: a little over its top, as over a structure
+(`Sails.Structures.topPoint`).
+-}
+overTop : Float -> Vec3 -> Vec3
+overTop height position =
+    Vec3.add position (vec3 0 (height + 1.2) 0)
+
+
+{-| Move the bars of the things that move (ships) to where they are now:
+`whereNow` gives a bar's place by its key, or `Nothing` to leave it where
+it is (a structure, or a ship gone under).
+-}
+follow : (String -> Maybe Vec3) -> Pool -> Pool
+follow whereNow pool =
+    List.map
+        (\m ->
+            case whereNow m.key of
+                Just p ->
+                    { m | position = p }
+
+                Nothing ->
+                    m
+        )
+        pool
+
+
 {-| Age the bars; those past `markSeconds` are gone.
 -}
 step : Float -> Pool -> Pool
@@ -119,11 +176,27 @@ step dt pool =
         pool
 
 
-{-| Share (0..1) of the durability left.
+{-| Share (0..1) of the durability left (full for a hit flash).
 -}
 fraction : Mark -> Float
 fraction m =
-    clamp 0 1 (toFloat m.left / toFloat (max 1 m.total))
+    if isFlashOnly m then
+        1
+
+    else
+        clamp 0 1 (toFloat m.left / toFloat (max 1 m.total))
+
+
+{-| Colour of a bar's fill: by the share of durability left (`colourFor`),
+or pale for a hit flash.
+-}
+fillColour : Mark -> Vec3
+fillColour m =
+    if isFlashOnly m then
+        vec3 0.86 0.89 0.93
+
+    else
+        colourFor (fraction m)
 
 
 {-| How opaque a bar is: fading in on the hit, out at the end.
@@ -234,7 +307,7 @@ entity inView ctx m =
                 , u_view = ctx.view
                 , u_perspective = ctx.perspective
                 , u_fraction = fraction m
-                , u_color = colourFor (fraction m)
+                , u_color = fillColour m
                 , u_flash = flash m
                 , u_alpha = alpha m
                 }

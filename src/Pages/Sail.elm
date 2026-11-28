@@ -146,7 +146,8 @@ type alias SailModel =
       -- befallen them (`Sails.Structures`); fresh when the course is sailed
       -- again.
       structures : Structures.State
-    , -- Durability bars over the structures just hit (`Sails.DamageMarks`).
+    , -- Durability bars over the structures and ships just hit
+      -- (`Sails.DamageMarks`).
       damageMarks : DamageMarks.Pool
     , -- The canvas resolution guard (`Sails.FrameGuard`): drawing only, it
       -- lowers the 3D canvas resolution while frames stay slow.
@@ -247,6 +248,127 @@ ghost ship to hit it; pirates have one per kind (`Pirates.hitRadius`).
 shipHitRadius : Float
 shipHitRadius =
     2.6
+
+
+{-| The key of a ship's durability bar (`Sails.DamageMarks`), by its slot:
+a pirate's (`Pirates.shipSlot`), the ghost ship's, another player's or the
+player's own.
+-}
+shipMarkKey : Int -> String
+shipMarkKey slot =
+    "ship:" ++ String.fromInt slot
+
+
+{-| Where a ship's bar shows when it is hit, before the view lifts it to the
+top of the ship's drawn model (`shipMarksFollow`): over a ship about five of
+its hit radii tall (the built-in frigate and sloop stand 13 to 15 m; this is
+also where a sunk pirate's bar stays).
+-}
+shipMarkAt : Float -> Vec3 -> Vec3
+shipMarkAt radius position =
+    DamageMarks.overTop (5 * radius) position
+
+
+{-| A durability bar (`Sails.DamageMarks`) over each ship the cannons hit
+this frame, like those over the docks and buildings: a pirate's hits left of
+`Pirates.hitsToSink`, the ghost ship's none of one (a hit banishes it), the
+player's own hull (`Hull.percent`, after `Physics.checkBoatHits`), and a hit
+flash over another player's ship, whose hull lives in their own game.
+-}
+shipDamageMarks :
+    { pirates : List ( Pirate, SailingState )
+    , pirateHits : Dict Int Int
+    , ghost : GhostShip
+    , remotes : List Multiplayer.RemotePlayer
+    , slotsHit : List Int
+    , ownSlot : Int
+    , ownPosition : Vec3
+    , ownHit : Bool
+    , ownHull : Hull
+    }
+    -> DamageMarks.Pool
+    -> DamageMarks.Pool
+shipDamageMarks args pool0 =
+    let
+        markShip slot pool =
+            case List.filter (\( p, _ ) -> Pirates.shipSlot p.id == slot) args.pirates of
+                ( p, ps ) :: _ ->
+                    DamageMarks.hit (shipMarkKey slot)
+                        (shipMarkAt (Pirates.hitRadius p.kind) ps.position)
+                        (Pirates.hitsToSink - (Dict.get slot args.pirateHits |> Maybe.withDefault 0))
+                        Pirates.hitsToSink
+                        pool
+
+                [] ->
+                    if slot == GhostShip.ghostShipSlot then
+                        if GhostShip.canTarget args.ghost then
+                            DamageMarks.hit (shipMarkKey slot) (shipMarkAt shipHitRadius args.ghost.state.position) 0 1 pool
+
+                        else
+                            pool
+
+                    else
+                        case List.filter (\rp -> rp.slot == slot) args.remotes of
+                            rp :: _ ->
+                                DamageMarks.hitFlash (shipMarkKey slot) (shipMarkAt shipHitRadius rp.position) pool
+
+                            [] ->
+                                pool
+
+        withShips =
+            List.foldl markShip pool0 (dedupeInts args.slotsHit)
+    in
+    if args.ownHit then
+        DamageMarks.hit (shipMarkKey args.ownSlot)
+            (shipMarkAt shipHitRadius args.ownPosition)
+            (if Hull.wrecked args.ownHull then
+                0
+
+             else
+                Hull.percent args.ownHull
+            )
+            100
+            withShips
+
+    else
+        withShips
+
+
+dedupeInts : List Int -> List Int
+dedupeInts xs =
+    List.foldr
+        (\x acc ->
+            if List.member x acc then
+                acc
+
+            else
+                x :: acc
+        )
+        []
+        xs
+
+
+{-| Each frame the ships' bars move with their ships, to the top of the
+ship as drawn (`ShipMesh.heightMeters` at its scale): the boats of the scene
+by slot. A bar whose ship is not drawn (sunk, banished) stays where it was.
+-}
+shipMarksFollow : List ( Int, RenderBoat ) -> DamageMarks.Pool -> DamageMarks.Pool
+shipMarksFollow boats =
+    DamageMarks.follow
+        (\key ->
+            boats
+                |> List.filter (\( slot, _ ) -> shipMarkKey slot == key)
+                |> List.head
+                |> Maybe.map
+                    (\( _, rb ) ->
+                        case rb.mesh of
+                            Just mesh ->
+                                DamageMarks.overTop (rb.scale * mesh.heightMeters) rb.state.position
+
+                            Nothing ->
+                                shipMarkAt shipHitRadius rb.state.position
+                    )
+        )
 
 
 cannonReload : Float
@@ -1657,7 +1779,7 @@ tick dt model =
                 |> List.filter (\s -> s.kind == Structures.TownPier)
                 |> List.concatMap (\s -> Wreck.burst Wreck.HarbourPier (vec3 s.x 0 s.z) 0 0)
 
-        -- A bar over each structure hit shows the hits it has left.
+        -- A bar over each structure or ship hit shows the hits it has left.
         damageMarks =
             List.foldl
                 (\( i, fp ) pool ->
@@ -1681,6 +1803,17 @@ tick dt model =
                             pool
                             standingStructures
                    )
+                |> shipDamageMarks
+                    { pirates = piratesNow
+                    , pirateHits = pirateHitsNow
+                    , ghost = model.ghostShip
+                    , remotes = remotePlayers model
+                    , slotsHit = pirateSlotsHit
+                    , ownSlot = mySlot model
+                    , ownPosition = state.position
+                    , ownHit = boatHitCount > 0
+                    , ownHull = repairedHull
+                    }
 
         -- Each cannon hit adds to a pirate ship's count; it sinks when the
         -- count reaches `Pirates.hitsToSink`.
@@ -2604,11 +2737,16 @@ viewRace model callbacks maybeRoom =
             else
                 []
 
+        -- The boats of the scene by slot, for the ships' durability bars
+        -- to follow (`shipMarksFollow`).
+        slottedBoats =
+            List.map (\b -> ( mySlot model, b )) ownBoat
+                ++ List.map (\rp -> ( rp.slot, remoteBoat model.standards callbacks.remoteShip rp )) (remotePlayers model)
+                ++ List.map (\( p, ps ) -> ( Pirates.shipSlot p.id, pirateBoat model.standards callbacks.meshFor ( p, ps ) )) (afloatPirates model)
+                ++ List.map (\b -> ( GhostShip.ghostShipSlot, b )) ghostBoat
+
         boats =
-            ownBoat
-                ++ List.map (remoteBoat model.standards callbacks.remoteShip) (remotePlayers model)
-                ++ List.map (pirateBoat model.standards callbacks.meshFor) (afloatPirates model)
-                ++ ghostBoat
+            List.map Tuple.second slottedBoats
 
         loadingShips =
             remotePlayers model
@@ -2669,7 +2807,7 @@ viewRace model callbacks maybeRoom =
             , standards = model.standards
             , harbourDamage = model.harbourDamage
             , structures = model.structures
-            , damageMarks = model.damageMarks
+            , damageMarks = shipMarksFollow slottedBoats model.damageMarks
             }
     in
     div

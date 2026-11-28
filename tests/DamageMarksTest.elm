@@ -54,6 +54,39 @@ suite =
                     , \_ -> Expect.equal (vec3 0.92 0.18 0.12) (DamageMarks.colourFor 0)
                     ]
                     ()
+        , test "a hit flash (durability not known) is the same bar, full and pale, sharing the pool" <|
+            \_ ->
+                DamageMarks.empty
+                    |> DamageMarks.hit "a" (at 0) 1 4
+                    |> DamageMarks.hitFlash "b" (at 1)
+                    |> Expect.all
+                        [ \pool -> Expect.equal [ ( "b", True, 1 ), ( "a", False, 0.25 ) ] (List.map (\m -> ( m.key, DamageMarks.isFlashOnly m, DamageMarks.fraction m )) pool)
+                        , \pool -> Expect.equal [ False, True ] (List.map (\m -> DamageMarks.fillColour m == DamageMarks.colourFor (DamageMarks.fraction m)) pool)
+                        , \pool -> Expect.equal [] (DamageMarks.step DamageMarks.markSeconds pool)
+                        ]
+        , test "hit flashes are capped with the other bars" <|
+            \_ ->
+                List.foldl (\i pool -> DamageMarks.hitFlash (String.fromInt i) (at (toFloat i)) pool) DamageMarks.empty (List.range 1 (DamageMarks.poolSize + 3))
+                    |> List.length
+                    |> Expect.equal DamageMarks.poolSize
+        , test "a moving thing's bar follows it; others stay put" <|
+            \_ ->
+                DamageMarks.empty
+                    |> DamageMarks.hit "ship" (at 0) 1 3
+                    |> DamageMarks.hit "pier" (at 5) 1 3
+                    |> DamageMarks.follow
+                        (\key ->
+                            if key == "ship" then
+                                Just (vec3 9 9 9)
+
+                            else
+                                Nothing
+                        )
+                    |> List.map (\m -> ( m.key, m.position ))
+                    |> Expect.equal [ ( "pier", at 5 ), ( "ship", vec3 9 9 9 ) ]
+        , test "a bar shows a little over the top of what it is over" <|
+            \_ ->
+                Expect.equal (vec3 1 9.2 3) (DamageMarks.overTop 6 (vec3 1 2 3))
         , test "a bar fades in on the hit, flashes, and fades out at the end" <|
             \_ ->
                 let
