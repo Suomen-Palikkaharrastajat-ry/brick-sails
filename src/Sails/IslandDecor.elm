@@ -269,8 +269,8 @@ pickFrom pick fallback colours =
 
 
 {-| The trees of the islands: short and tall palms (`Game.BrickModels`'
-palm), the leafy tree, the oval tree (3470) on a round 2 x 2 trunk, the
-birch (3470) on a white trunk, the pine (3471) and the tall pine on a round
+palm), the leafy tree, the oval tree (a single 3470 standing on the
+ground), the birch (3470) on a white trunk, the pine (3471) and the tall pine on a round
 trunk.
 -}
 type TreeKind
@@ -420,9 +420,7 @@ treeBricks snow kind =
             fromLDraw (BrickModels.leafyTreeIn { leaves = 16 })
 
         Oval ->
-            [ put 70 ( 0, -24, 0 ) "3941.dat"
-            , put 16 ( 0, -32, 0 ) "3470.dat"
-            ]
+            [ put 16 ( 0, 0, 0 ) "3470.dat" ]
 
         Birch ->
             [ put 15 ( 0, -24, 0 ) "3062b.dat"
