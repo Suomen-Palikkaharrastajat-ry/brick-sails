@@ -9,11 +9,16 @@ module Sails.LandParty exposing
     , aboard
     , canLand
     , groundOf
+    , landingPosition
     , landingReach
     , landingSeconds
     , landingShare
     , landingSite
     , nearestIsland
+    , returnSeconds
+    , returned
+    , shoreEdge
+    , startReturn
     , step
     , turnRate
     , walkShare
@@ -24,9 +29,10 @@ module Sails.LandParty exposing
 ship to explore an island on foot, and row back.
 
 The party is either `Aboard` the ship or `Ashore` on one island (`Shore`),
-where it goes through three stages: `Landing` (stepping out at the
-`landingSite`), `OnFoot` (walking about the island) and `Returning` (back to
-the landing spot and on board).
+where it goes through three stages: `Landing` (walking up from the ship's
+side at the `shoreEdge` to the `landingSite` in `landingSeconds`),
+`OnFoot` (walking about the island) and `Returning` (walking back to the
+ship's side at `walkSpeed`, `returnSeconds`, then on board: `returned`).
 
 A party may land (`canLand`) only while racing, anchored and not wrecked,
 next to an island that is not a `Skerry` (bare rock), with the boat within
@@ -38,7 +44,7 @@ On foot (`step`) the party walks forward or back along its heading at
 `walkSpeed` and turns at `turnRate`, within `walkShare` of the island's
 radius from its centre, stepping round the island's larger dressing items
 (`groundOf`), on the island's ground (`IslandMesh.groundHeight`). It may
-walk once it has stood `landingSeconds` at the landing site.
+walk once its `landingSeconds` walk up to the landing site is over.
 
 This module is pure: no rendering, no view.
 
@@ -69,7 +75,9 @@ type Stage
 {-| The party ashore: the island's index in `Course.islands`, its stage,
 where it is (world metres, Y the ground under it), the compass heading it
 walks in (degrees, as the boat's), its walking speed (m/s), the spot it
-landed at (and returns to) and the seconds since it landed.
+landed at, the seconds since it landed, the ship's side it stepped off at
+(`landFrom`, the start of the landing walk) and the ship's side it walks
+back to (`returnTo`, set by `startReturn`).
 -}
 type alias Shore =
     { island : Int
@@ -79,6 +87,8 @@ type alias Shore =
     , speed : Float
     , landingSpot : Vec3
     , sinceLanded : Float
+    , landFrom : Vec3
+    , returnTo : Vec3
     }
 
 
@@ -154,6 +164,96 @@ landingSite isl boat =
     vec3 (Vec3.getX spot) (Physics.beachHeight isl) (Vec3.getZ spot)
 
 
+{-| The ship's side on an island's shore: the point of the island's shore
+edge (its `radius` out from its centre) nearest a point (the boat), on the
+island's ground there (`IslandMesh.groundHeight`).
+-}
+shoreEdge : Island -> Vec3 -> Vec3
+shoreEdge isl point =
+    let
+        p =
+            Vec3.toRecord point
+
+        dx =
+            p.x - isl.x
+
+        dz =
+            p.z - isl.z
+
+        d =
+            sqrt (dx * dx + dz * dz)
+
+        ( ux, uz ) =
+            if d < 1.0e-9 then
+                ( 1, 0 )
+
+            else
+                ( dx / d, dz / d )
+    in
+    vec3 (isl.x + ux * isl.radius) (IslandMesh.groundHeight isl isl.radius) (isl.z + uz * isl.radius)
+
+
+{-| Where the landing party is `sinceLanded` seconds into its landing
+walk: on the straight line from `landFrom` to `landingSpot`, the share
+`sinceLanded / landingSeconds` (clamped to 0 .. 1) of the way along, at a
+steady pace, on the island's ground (`IslandMesh.groundHeight`) there.
+-}
+landingPosition : Island -> Shore -> Vec3
+landingPosition isl shore =
+    let
+        t =
+            clamp 0 1 (shore.sinceLanded / landingSeconds)
+
+        a =
+            Vec3.toRecord shore.landFrom
+
+        b =
+            Vec3.toRecord shore.landingSpot
+
+        ( x, z ) =
+            if t >= 1 then
+                ( b.x, b.z )
+
+            else
+                ( a.x + (b.x - a.x) * t, a.z + (b.z - a.z) * t )
+    in
+    vec3 x (IslandMesh.groundHeight isl (sqrt ((x - isl.x) ^ 2 + (z - isl.z) ^ 2))) z
+
+
+{-| The party on foot heading back to the ship: `Returning`, to the ship's
+side nearest the boat (`shoreEdge`). Only a party `OnFoot` sets off; one
+still landing or already returning is left as it is.
+-}
+startReturn : Island -> Vec3 -> Shore -> Shore
+startReturn isl boat shore =
+    case shore.stage of
+        OnFoot ->
+            { shore | stage = Returning, returnTo = shoreEdge isl boat, speed = 0 }
+
+        _ ->
+            shore
+
+
+{-| Seconds the returning party still has to walk to the ship's side:
+its flat distance to `returnTo` over `walkSpeed`.
+-}
+returnSeconds : Shore -> Float
+returnSeconds shore =
+    flatDistance shore.position shore.returnTo / walkSpeed
+
+
+{-| Whether the returning party has reached the ship's side (and so boards).
+-}
+returned : Shore -> Bool
+returned shore =
+    shore.stage == Returning && flatDistance shore.position shore.returnTo <= 1.0e-6
+
+
+flatDistance : Vec3 -> Vec3 -> Float
+flatDistance a b =
+    sqrt ((Vec3.getX a - Vec3.getX b) ^ 2 + (Vec3.getZ a - Vec3.getZ b) ^ 2)
+
+
 {-| The island whose shore is nearest a point, with its index in the list.
 -}
 nearestIsland : List Island -> Vec3 -> Maybe ( Int, Island )
@@ -221,8 +321,8 @@ turnRate =
     90
 
 
-{-| Seconds the party stands at the landing site (`Landing`) before it may
-walk (`OnFoot`).
+{-| Seconds the party takes to walk from the ship's side up to the landing
+site (`Landing`, `landingPosition`) before it may walk (`OnFoot`).
 -}
 landingSeconds : Float
 landingSeconds =
@@ -252,11 +352,13 @@ groundOf meshes =
 
 
 {-| The party ashore after `dt` seconds of the player's `Input`. Landing,
-it waits `landingSeconds` and then is `OnFoot`. On foot it turns (turn
+it walks up to the landing site (`landingPosition`, input ignored) and after
+`landingSeconds` is `OnFoot` there. On foot it turns (turn
 right lowers the heading, as the boat's), walks along its heading (0 along
 +X, 90 along -Z), is pushed out of the ground's obstacles, kept within
 `walkShare` of the island's radius and set on the ground's height there.
-Returning, it stays as it is.
+Returning, it walks straight to `returnTo` at `walkSpeed` (input ignored),
+facing it, on the ground's height, and stops there (`returned`).
 -}
 step : Float -> Input -> Ground -> Shore -> Shore
 step dt input ground shore =
@@ -266,11 +368,20 @@ step dt input ground shore =
     in
     case shore.stage of
         Landing ->
-            if since >= landingSeconds then
-                { shore | sinceLanded = since, stage = OnFoot }
+            let
+                walked =
+                    { shore | sinceLanded = since }
+            in
+            { walked
+                | position = landingPosition ground.island walked
+                , speed = 0
+                , stage =
+                    if since >= landingSeconds then
+                        OnFoot
 
-            else
-                { shore | sinceLanded = since }
+                    else
+                        Landing
+            }
 
         OnFoot ->
             let
@@ -320,7 +431,48 @@ step dt input ground shore =
             }
 
         Returning ->
-            { shore | sinceLanded = since, speed = 0 }
+            let
+                isl =
+                    ground.island
+
+                p =
+                    Vec3.toRecord shore.position
+
+                q =
+                    Vec3.toRecord shore.returnTo
+
+                left =
+                    sqrt ((q.x - p.x) ^ 2 + (q.z - p.z) ^ 2)
+
+                stride =
+                    walkSpeed * dt
+
+                ( x, z ) =
+                    if left <= stride then
+                        ( q.x, q.z )
+
+                    else
+                        ( p.x + (q.x - p.x) / left * stride, p.z + (q.z - p.z) / left * stride )
+
+                heading =
+                    if left < 1.0e-9 then
+                        shore.heading
+
+                    else
+                        -- 0 along +X, 90 along -Z.
+                        atan2 (p.z - q.z) (q.x - p.x) * 180 / pi
+            in
+            { shore
+                | sinceLanded = since
+                , heading = heading
+                , speed =
+                    if left < 1.0e-9 then
+                        0
+
+                    else
+                        walkSpeed
+                , position = vec3 x (IslandMesh.groundHeight isl (sqrt ((x - isl.x) ^ 2 + (z - isl.z) ^ 2))) z
+            }
 
 
 pushOut : Obstacle -> { x : Float, z : Float } -> { x : Float, z : Float }

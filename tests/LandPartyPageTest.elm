@@ -86,6 +86,38 @@ ashore =
     apply [ LandParty ] (beside True)
 
 
+{-| `s` seconds of 20 ms frames.
+-}
+seconds : Float -> List SailMsg
+seconds s =
+    List.repeat (round (s * 50)) (Tick 20)
+
+
+{-| The party ashore, its landing walk over: on foot.
+-}
+onFoot : SailModel
+onFoot =
+    apply (seconds 1.6) ashore
+
+
+{-| The party called back from on foot and walked back on board (the walk
+from the landing site to the ship's side is well under 10 s).
+-}
+backAboard : SailModel
+backAboard =
+    apply (ReturnToShip :: seconds 10) onFoot
+
+
+shoreOf : SailModel -> Maybe LandParty.Shore
+shoreOf m =
+    case m.landParty of
+        Ashore shore ->
+            Just shore
+
+        Aboard ->
+            Nothing
+
+
 isAshore : SailModel -> Bool
 isAshore m =
     case m.landParty of
@@ -187,7 +219,7 @@ suite =
                                 |> Expect.equal
                                     { island = Tuple.first landable
                                     , stage = Landing
-                                    , position = LandParty.landingSite (Tuple.second landable) (besideIsland (Tuple.second landable))
+                                    , position = LandParty.shoreEdge (Tuple.second landable) (besideIsland (Tuple.second landable))
                                     , spot = LandParty.landingSite (Tuple.second landable) (besideIsland (Tuple.second landable))
                                     }
 
@@ -199,10 +231,16 @@ suite =
                 \_ -> (apply [ GraphicsLost, LandParty ] (beside True)).landParty |> Expect.equal Aboard
             ]
         , describe "Returning"
-            [ test "ReturnToShip brings the party back aboard" <|
-                \_ -> (apply [ ReturnToShip ] ashore).landParty |> Expect.equal Aboard
-            , test "ReturnToShip works while the graphics are lost" <|
-                \_ -> (apply [ GraphicsLost, ReturnToShip ] ashore).landParty |> Expect.equal Aboard
+            [ test "ReturnToShip brings the party back aboard after its walk" <|
+                \_ -> backAboard.landParty |> Expect.equal Aboard
+            , test "ReturnToShip works while the graphics are lost, the walk waiting for them" <|
+                \_ ->
+                    let
+                        lost =
+                            apply (GraphicsLost :: ReturnToShip :: seconds 3) onFoot
+                    in
+                    ( Maybe.map .stage (shoreOf lost), (apply (GraphicsRestored :: seconds 10) lost).landParty )
+                        |> Expect.equal ( Just Returning, Aboard )
             , test "a restart brings the party back aboard" <|
                 \_ -> (apply [ RestartCourse ] ashore).landParty |> Expect.equal Aboard
             ]
@@ -224,7 +262,7 @@ suite =
             , test "the sails do not change" <|
                 \_ -> (apply [ RaiseSail, RaiseSail, LowerSail ] ashore).sailLevel |> Expect.equal ashore.sailLevel
             , test "back aboard the anchor can be weighed again" <|
-                \_ -> (apply [ ReturnToShip, DropAnchor ] ashore).anchored |> Expect.equal False
+                \_ -> (apply [ DropAnchor ] backAboard).anchored |> Expect.equal False
             ]
         , describe "HUD while ashore"
             [ test "the return button shows only while ashore" <|
@@ -232,7 +270,7 @@ suite =
                     Expect.all
                         [ \_ -> view ashore |> Query.findAll [ testId "return-ship-button" ] |> Query.count (Expect.equal 1)
                         , \_ -> view (beside True) |> Query.findAll [ testId "return-ship-button" ] |> Query.count (Expect.equal 0)
-                        , \_ -> view (apply [ ReturnToShip ] ashore) |> Query.findAll [ testId "return-ship-button" ] |> Query.count (Expect.equal 0)
+                        , \_ -> view backAboard |> Query.findAll [ testId "return-ship-button" ] |> Query.count (Expect.equal 0)
                         ]
                         ()
             , test "ashore the return button takes the anchor's place and Walk the fire button's" <|

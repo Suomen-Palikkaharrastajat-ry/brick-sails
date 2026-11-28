@@ -172,6 +172,8 @@ landingShore =
             , speed = 0
             , landingSpot = vec3 island.x 0 island.z
             , sinceLanded = 0
+            , landFrom = vec3 island.x 0 island.z
+            , returnTo = vec3 island.x 0 island.z
             }
 
 
@@ -192,14 +194,14 @@ suite =
                     , (LandParty.step 1.0 still ground (LandParty.step 1.0 still ground landing)).stage
                     )
                         |> Expect.equal ( Landing, OnFoot )
-            , test "the party does not walk while still landing" <|
+            , test "the walk keys do not steer the party while still landing" <|
                 \_ ->
                     let
                         landing =
                             { landingShore | stage = Landing, sinceLanded = 0 }
                     in
-                    (LandParty.step 0.5 { forward = True, back = False, turn = 0 } ground landing).position
-                        |> Expect.equal landing.position
+                    LandParty.step 0.5 { forward = True, back = False, turn = 1 } ground landing
+                        |> Expect.equal (LandParty.step 0.5 { forward = False, back = False, turn = 0 } ground landing)
             , test "forward walks at the walking speed along the heading" <|
                 \_ ->
                     let
@@ -378,7 +380,7 @@ suite =
                 \_ ->
                     let
                         aboard =
-                            apply [ ReturnToShip, Walk True ] onFoot
+                            apply (ReturnToShip :: seconds 10 ++ [ Walk True ]) onFoot
                     in
                     ( aboard.touchWalk, aboard.keyWalkForward ) |> Expect.equal ( False, False )
             , test "losing the graphics lets go of the walk" <|
@@ -421,12 +423,12 @@ suite =
             , test "the Walk button is hidden on a computer, as the fire button" <|
                 \_ -> view onFoot |> Query.find [ testId "walk-button" ] |> Query.has [ Selector.classes [ "hidden", "pointer-coarse:flex" ] ]
             , test "the Walk button is not there aboard" <|
-                \_ -> view (apply [ ReturnToShip ] onFoot) |> Query.findAll [ testId "walk-button" ] |> Query.count (Expect.equal 0)
+                \_ -> view (apply (ReturnToShip :: seconds 10) onFoot) |> Query.findAll [ testId "walk-button" ] |> Query.count (Expect.equal 0)
             , test "the steering buttons show ashore and hide back aboard at anchor" <|
                 \_ ->
                     Expect.all
                         [ \_ -> view onFoot |> Query.findAll [ Selector.attribute (Attr.attribute "data-steer" "right") ] |> Query.count (Expect.equal 1)
-                        , \_ -> view (apply [ ReturnToShip ] onFoot) |> Query.findAll [ Selector.attribute (Attr.attribute "data-steer" "right") ] |> Query.count (Expect.equal 0)
+                        , \_ -> view (apply (ReturnToShip :: seconds 10) onFoot) |> Query.findAll [ Selector.attribute (Attr.attribute "data-steer" "right") ] |> Query.count (Expect.equal 0)
                         ]
                         ()
             , test "back aboard a held steering button is let go" <|

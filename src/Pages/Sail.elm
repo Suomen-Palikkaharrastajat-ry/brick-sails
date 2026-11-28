@@ -1011,7 +1011,9 @@ partyCanLand model =
 
 
 {-| The party stepping out on the island nearest the boat (its index in the
-course's islands): at its `LandParty.landingSite`, facing inland.
+course's islands): at the ship's side (`LandParty.shoreEdge` nearest the
+boat), facing inland, to walk up to its `LandParty.landingSite` while
+`Landing` (`LandParty.landingPosition`).
 -}
 landOn : Int -> Sails.Types.Island -> Vec3 -> LandParty.Shore
 landOn index isl boat =
@@ -1019,17 +1021,22 @@ landOn index isl boat =
         site =
             LandParty.landingSite isl boat
 
+        side =
+            LandParty.shoreEdge isl boat
+
         -- The boat's heading convention: 0 along +X, 90 along -Z.
         inland =
             atan2 (Vec3.getZ site - isl.z) (isl.x - Vec3.getX site) * 180 / pi
     in
     { island = index
     , stage = Landing
-    , position = site
+    , position = side
     , heading = inland
     , speed = 0
     , landingSpot = site
     , sinceLanded = 0
+    , landFrom = side
+    , returnTo = side
     }
 
 
@@ -1364,20 +1371,26 @@ updateVoyage msg model =
         ReturnToShip ->
             case model.landParty of
                 Ashore shore ->
-                    -- Heading back (`Returning`), on board at once for now:
-                    -- the walk back to the boat comes with walking.
-                    -- Back aboard at anchor the HUD hides the steering and
-                    -- Walk buttons, so their pointer-up never comes: let go
-                    -- of them and of the walk keys.
-                    ( { model
-                        | landParty = reboard { shore | stage = Returning }
-                        , keyWalkForward = False
-                        , keyWalkBack = False
-                        , touchWalk = False
-                      }
-                        |> releaseSteerButtons
-                    , Cmd.none
-                    )
+                    case ( shore.stage, List.head (List.drop shore.island model.course.islands) ) of
+                        ( OnFoot, Just isl ) ->
+                            -- Heading back (`Returning`): the party walks to
+                            -- the ship's side (`walkParty`) and then boards
+                            -- (`reboard`). It walks on its own: let go of the
+                            -- walk keys and the steering and Walk buttons.
+                            ( { model
+                                | landParty = Ashore (LandParty.startReturn isl model.state.position shore)
+                                , keyWalkForward = False
+                                , keyWalkBack = False
+                                , touchWalk = False
+                              }
+                                |> releaseSteerButtons
+                            , Cmd.none
+                            )
+
+                        _ ->
+                            -- Still walking up from the boat (`Landing`) or
+                            -- already on the way back: nothing to do.
+                            ( model, Cmd.none )
 
                 Aboard ->
                     ( model, Cmd.none )
@@ -1718,32 +1731,47 @@ fireShotWith cannon shoot aimDir m =
         ( m, Cmd.none )
 
 
-{-| The returning party back on board. It boards at once: the walk back to
-the landing spot is still to come.
+{-| The party ashore, on board once it has walked back to the ship's side
+(`LandParty.returned`).
 -}
 reboard : LandParty.Shore -> Party
-reboard _ =
-    Aboard
+reboard shore =
+    if LandParty.returned shore then
+        Aboard
+
+    else
+        Ashore shore
 
 
 {-| The land party after `dt` seconds (`LandParty.step`): ashore it walks
 with the held walk keys or Walk button and turns with the steering
-(`steerInput`: keys, steering buttons or tilt) on its island's ground.
-Aboard, nothing changes.
+(`steerInput`: keys, steering buttons or tilt) on its island's ground,
+walks up from the boat while landing and back to it while returning, and
+boards once back (`reboard`). Aboard, nothing changes.
 -}
 walkParty : Float -> SailModel -> Party
 walkParty dt model =
     case model.landParty of
         Ashore shore ->
-            case List.head (List.drop shore.island model.islandMeshes) of
-                Just meshes ->
-                    Ashore
+            let
+                ground =
+                    case List.head (List.drop shore.island model.islandMeshes) of
+                        Just meshes ->
+                            Just (LandParty.groundOf meshes)
+
+                        Nothing ->
+                            List.head (List.drop shore.island model.course.islands)
+                                |> Maybe.map (\isl -> { island = isl, obstacles = [] })
+            in
+            case ground of
+                Just g ->
+                    reboard
                         (LandParty.step dt
                             { forward = model.keyWalkForward || model.touchWalk
                             , back = model.keyWalkBack
                             , turn = steerInput model
                             }
-                            (LandParty.groundOf meshes)
+                            g
                             shore
                         )
 
@@ -2583,13 +2611,19 @@ tick dt model =
                   )
 
         -- The land party ashore after this frame's walk (`walkParty`);
-        -- back on board when the ship is wrecked.
+        -- back on board at once when the ship is wrecked (also mid-way
+        -- through the walk there or back).
         landParty =
-            if justWrecked then
+            if Hull.wrecked hull then
                 Aboard
 
             else
                 walkParty dt model
+
+        -- Back on board this frame: the HUD hides the steering and Walk
+        -- buttons at anchor, so their pointer-up never comes.
+        boarded =
+            isAshore model && landParty == Aboard
 
         -- Ashore, the camera follows the party instead of the ship.
         follow =
@@ -2799,6 +2833,9 @@ tick dt model =
         , structures = structures
         , damageMarks = damageMarks
         , landParty = landParty
+        , touchLeft = model.touchLeft && not boarded
+        , touchRight = model.touchRight && not boarded
+        , touchWalk = model.touchWalk && not boarded
         , combatTurnTarget =
             case model.combatTurnTarget of
                 Just targetH ->
