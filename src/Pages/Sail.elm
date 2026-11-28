@@ -703,10 +703,19 @@ buildHudGoals model =
                 |> List.head
                 |> Maybe.andThen (\( _, spos ) -> calcGoal HUD.StandardGoal spos)
 
-        -- 3. Nearest pirate ship afloat (within 250m)
+        -- 3. Nearest pirate ship afloat, or the ghost ship while it can be
+        -- fought (within 250m)
+        ghostPositions =
+            if GhostShip.canTarget model.ghostShip then
+                [ model.ghostShip.state.position ]
+
+            else
+                []
+
         pirateGoal =
-            afloatPirates model
-                |> List.map (\( _, pstate ) -> ( Physics.horizontalDistance shipPos pstate.position, pstate.position ))
+            (afloatPirates model |> List.map (\( _, pstate ) -> pstate.position))
+                ++ ghostPositions
+                |> List.map (\ppos -> ( Physics.horizontalDistance shipPos ppos, ppos ))
                 |> List.filter (\( d, _ ) -> d < 250 && d > 6)
                 |> List.sortBy Tuple.first
                 |> List.head

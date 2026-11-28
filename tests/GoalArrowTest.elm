@@ -221,6 +221,36 @@ suite =
                             { fresh | progress = { progress | finished = True } }
                     in
                     Expect.equal ( Nothing, Nothing ) ( harbourGoal onIt, harbourGoal done )
+             , test "the ghost ship, while it can be fought, gets a pirate badge" <|
+                \_ ->
+                    let
+                        ship =
+                            Vec3.toRecord fresh.state.position
+
+                        ghost =
+                            fresh.ghostShip
+
+                        ghostState =
+                            ghost.state
+
+                        near =
+                            { fresh
+                                | pirates = []
+                                , ghostShip =
+                                    { ghost
+                                        | active = True
+                                        , banished = False
+                                        , state = { ghostState | position = vec3 (ship.x + 40) ship.y ship.z }
+                                    }
+                            }
+
+                        pirateBadge m =
+                            Sail.buildHudGoals m |> List.filter (\g -> g.kind == PirateGoal) |> List.map .distanceM
+                    in
+                    Expect.equal ( [ 40 ], [] )
+                        ( pirateBadge near
+                        , pirateBadge { near | ghostShip = { ghost | active = False } }
+                        )
              , test "the goals come closest first" <|
                 \_ ->
                     let
