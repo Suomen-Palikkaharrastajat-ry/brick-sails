@@ -1,0 +1,115 @@
+module TopButtonsTest exposing (suite)
+
+{-| The HUD's top-right mute and help buttons toggle once per tap: on
+`click` only, with no `pointerdown` handler that would send the toggle a
+second time (mute flipped straight back, help shut by its own tap).
+-}
+
+import Expect
+import Html.Attributes as Attr
+import I18n exposing (Language(..))
+import Json.Encode as Encode
+import Sails.Archipelago as Archipelago
+import Sails.HUD as HUD
+import Sails.Hull as Hull
+import Sails.Physics as Physics
+import Test exposing (Test, describe, test)
+import Test.Html.Event as Event
+import Test.Html.Query as Query
+import Test.Html.Selector as Selector
+
+
+type Msg
+    = Mute
+    | Help
+    | Other
+
+
+hudConfig : Bool -> HUD.HudConfig Msg
+hudConfig showHelp =
+    let
+        course =
+            Archipelago.defaultCourse
+    in
+    { progress = Physics.initProgress course
+    , course = course
+    , state = Physics.initSailingState course
+    , cameraYaw = 0
+    , cannonReady = True
+    , touchShoot = False
+    , audioMuted = False
+    , tilt = { available = False, enabled = False }
+    , countdown = Nothing
+    , toast = Nothing
+    , sailLevel = Physics.defaultSailLevel
+    , wind = course.wind
+    , weather = Nothing
+    , flash = 0
+    , hull = Hull.fresh
+    , hazards = { rocks = False, pounding = False }
+    , stopped = False
+    , nextHarbourDistance = Nothing
+    , courseBearing = Nothing
+    , language = En
+    , canAnchor = False
+    , isAnchored = False
+    , showHelp = showHelp
+    , goals = []
+    , hintVisible = True
+    , actions =
+        { onSteer = \_ _ -> Other
+        , onRaiseSail = Other
+        , onLowerSail = Other
+        , onToggleMute = Mute
+        , onToggleHelp = Help
+        , onRestart = Other
+        , onExit = Other
+        , onDropAnchor = Other
+        , onFire = Other
+        }
+    }
+
+
+button : String -> Query.Single Msg
+button id =
+    Query.fromHtml (HUD.viewHud (hudConfig False))
+        |> Query.find [ Selector.attribute (Attr.attribute "data-testid" id) ]
+
+
+pointerDown : ( String, Encode.Value )
+pointerDown =
+    Event.custom "pointerdown"
+        (Encode.object
+            [ ( "clientX", Encode.float 10 )
+            , ( "clientY", Encode.float 10 )
+            , ( "pointerType", Encode.string "touch" )
+            ]
+        )
+
+
+suite : Test
+suite =
+    describe "HUD top-right buttons"
+        [ test "mute toggles on click" <|
+            \_ ->
+                button "hud-mute"
+                    |> Event.simulate Event.click
+                    |> Event.expect Mute
+        , test "mute has no pointerdown toggle to undo the click" <|
+            \_ ->
+                button "hud-mute"
+                    |> Event.simulate pointerDown
+                    |> Event.toResult
+                    |> Expect.err
+        , test "help toggles on click" <|
+            \_ ->
+                button "hud-help"
+                    |> Event.simulate Event.click
+                    |> Event.expect Help
+        , test "help has no pointerdown toggle to undo the click" <|
+            \_ ->
+                button "hud-help"
+                    |> Event.simulate pointerDown
+                    |> Event.toResult
+                    |> Expect.err
+        ]

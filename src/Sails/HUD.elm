@@ -803,6 +803,13 @@ levelBars testId lit =
 
 
 {-| Top right: mute toggle and keyboard/touch control help (? / H).
+
+Both toggle on `click` only. A `pointerdown` handler as well would send the
+toggle twice on one tap (pointerdown, then the click that follows it): the
+mute flipped back at once, and the help modal opened on pointerdown was shut
+by the click landing on its backdrop. `touch-action: manipulation` (in
+`iconButton`) keeps the click quick on phones.
+
 -}
 viewTopRightButtons :
     { a
@@ -815,7 +822,7 @@ viewTopRightButtons { audioMuted, language, actions } =
     div [ Attr.class "flex items-center gap-1.5 pointer-events-auto shrink-0", Attr.attribute "data-testid" "hud-top-right" ]
         [ iconButton
             [ Events.onClick actions.onToggleMute
-            , Events.on "pointerdown" (Decode.succeed actions.onToggleMute)
+            , Attr.attribute "data-testid" "hud-mute"
             ]
             (T.muteLabel language audioMuted)
             (if audioMuted then
@@ -826,7 +833,7 @@ viewTopRightButtons { audioMuted, language, actions } =
             )
         , iconButton
             [ Events.onClick actions.onToggleHelp
-            , Events.on "pointerdown" (Decode.succeed actions.onToggleHelp)
+            , Attr.attribute "data-testid" "hud-help"
             ]
             "Controls (? / H)"
             FeatherIcons.helpCircle
