@@ -44,6 +44,7 @@ type alias ShipyardActions msg =
     , onStartHostMultiplayer : SessionMode -> msg
     , onJoinMultiplayer : String -> msg
     , onRoomCodeChanged : String -> msg
+    , onScanRoomCode : msg
     , onToggleMute : msg
     , onStartBuild : String -> msg
     , onEditShip : msg
@@ -483,7 +484,8 @@ enterKey msg =
 
 
 {-| Online play as icon buttons: host a room of two or of eight, or type a
-room code (or paste a link) and join it.
+room code (or paste a link, or scan a room QR code with the camera) and join
+it.
 -}
 viewCrew : Language -> String -> ShipyardActions msg -> Html msg
 viewCrew language roomCode actions =
@@ -530,6 +532,7 @@ viewCrew language roomCode actions =
                         , Attr.class "flex-1 min-w-0 min-h-[44px] px-3 rounded-lg bg-slate-900/80 border border-slate-400/30 text-xs font-mono text-white placeholder:text-slate-500"
                         ]
                         []
+                    , scanRoomButton language actions.onScanRoomCode
                     , iconButton (actions.onJoinMultiplayer roomCode) (T.joinRace language) FeatherIcons.logIn
                     ]
                 ]
@@ -602,6 +605,23 @@ iconButton msg label icon =
         , Attr.class "w-11 h-11 shrink-0 flex items-center justify-center rounded-lg bg-brand-yellow text-brand cursor-pointer active:brightness-110"
         ]
         [ icon |> FeatherIcons.withSize 20 |> FeatherIcons.toHtml [ Attr.attribute "aria-hidden" "true" ] ]
+
+
+{-| The camera button next to the room field: it opens the shared QR scanner
+(the ship editor's scan button, with its camera icon and dark style), and the
+scanned room code fills the field.
+-}
+scanRoomButton : Language -> msg -> Html msg
+scanRoomButton language msg =
+    button
+        [ Attr.type_ "button"
+        , onClick msg
+        , Attr.title (T.qrScanButton language)
+        , Attr.attribute "aria-label" (T.qrScanButton language)
+        , Attr.attribute "data-testid" "crew-scan-qr"
+        , Attr.class "w-11 h-11 shrink-0 flex items-center justify-center rounded-lg bg-slate-900/80 border border-slate-400/30 text-white cursor-pointer active:brightness-110"
+        ]
+        [ FeatherIcons.camera |> FeatherIcons.withSize 18 |> FeatherIcons.toHtml [ Attr.attribute "aria-hidden" "true" ] ]
 
 
 {-| A small bar of a boat's stat, with its icon; the stat's name is its

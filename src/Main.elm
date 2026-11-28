@@ -1,4 +1,4 @@
-module Main exposing (Flags, Model, Msg, main)
+module Main exposing (Flags, Model, Msg(..), init, main, update)
 
 {-| Top-level Elm Architecture entry point for Brick Sails (`brick-sails`).
 Deployed to <https://ohoi.palikkaharrastajat.fi>.
@@ -37,6 +37,15 @@ A build moves to another device by QR code: the editor shows the build link
 as a QR code, and its scan button opens the camera of the shared runtime
 (`GamePorts.openQrScanner`). The scanned text comes back here through
 `GamePorts.qrCodeScanned` and goes to the open editor (`Build.ScannedCode`).
+The shipyard's room field has the same camera button (`ScanRoomCode`): with
+no editor open, a scanned room link or bare room code fills the field
+(`Sails.Room.scannedRoomCode`), and the player joins with the join button.
+
+The room field is emptied whenever the player comes back to the shipyard
+from a voyage (`ReturnToShipyard`), so an old room code is not left to join
+by mistake. It starts empty: a room link opened from outside
+(`#room=CODE`) is joined straight away by the shared runtime, not through the
+field. `init`, `update` and the messages are exposed for the tests.
 
 In a multiplayer room every player shares their ship once: a built-in boat by
 name, a loaded build as a `#b/...` build link. Room updates only name it by
@@ -80,6 +89,7 @@ import Sails.Hull as Hull
 import Sails.I18n as SailsI18n
 import Sails.Ingest as Ingest
 import Sails.NpcShips as NpcShips
+import Sails.QrShare as QrShare
 import Sails.Records as Records
 import Sails.Render as Render
 import Sails.Room as SailsRoom
@@ -165,6 +175,7 @@ type Msg
     | HashChanged String
     | QrCodeScanned String
     | QrScannerError String
+    | ScanRoomCode
     | StartBuild String
     | EditShip
     | BuildMsg Build.Msg
@@ -504,7 +515,11 @@ update msg model =
                     ( next, Cmd.batch [ cmd, GamePorts.setUrlHash (mapLink next) ] )
 
                 Nothing ->
-                    ( model, Cmd.none )
+                    if model.viewMode == ViewShipyard then
+                        scanIntoRoomField scanned model
+
+                    else
+                        ( model, Cmd.none )
 
         QrScannerError err ->
             case model.builder of
@@ -513,6 +528,9 @@ update msg model =
 
                 Nothing ->
                     ( model, Cmd.none )
+
+        ScanRoomCode ->
+            ( { model | loadError = Nothing }, GamePorts.openQrScanner () )
 
         PickBiome pick ->
             applySelection (\sel -> { sel | biome = pick }) model
@@ -720,7 +738,7 @@ update msg model =
                         ( { model | remoteShips = Dict.insert vehicle.id RemoteUnusable model.remoteShips }, Cmd.none )
 
         ReturnToShipyard ->
-            ( { model | viewMode = ViewShipyard, sailModel = Nothing }
+            ( { model | viewMode = ViewShipyard, sailModel = Nothing, roomCodeInput = "" }
             , Cmd.batch [ GamePorts.leaveMultiplayerRoom (), silenceAudio ]
             )
 
@@ -875,6 +893,26 @@ update msg model =
 
                 Nothing ->
                     ( model, Cmd.none )
+
+
+{-| A code scanned from the shipyard's room field: a room link or bare room
+code fills the field. A ship build link is left to the shared boot code, which
+puts it in the page URL and so loads it as "Your ship" (`HashChanged`); any
+other code says that it holds no room.
+-}
+scanIntoRoomField : String -> Model -> ( Model, Cmd Msg )
+scanIntoRoomField scanned model =
+    case SailsRoom.scannedRoomCode scanned of
+        Just code ->
+            ( { model | roomCodeInput = code, loadError = Nothing }, Cmd.none )
+
+        Nothing ->
+            case QrShare.parseScanned scanned of
+                Ok _ ->
+                    ( model, Cmd.none )
+
+                Err _ ->
+                    ( { model | loadError = Just (SailsI18n.qrScanNotARoom model.language) }, Cmd.none )
 
 
 {-| What this player shares as their ship in a room: a built-in boat by name,
@@ -1294,6 +1332,7 @@ view model =
                     , onStartHostMultiplayer = StartHostMultiplayer
                     , onJoinMultiplayer = JoinMultiplayer
                     , onRoomCodeChanged = RoomCodeChanged
+                    , onScanRoomCode = ScanRoomCode
                     , onToggleMute = ToggleMute
                     , onStartBuild = StartBuild
                     , onEditShip = EditShip

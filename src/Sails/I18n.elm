@@ -117,6 +117,7 @@ module Sails.I18n exposing
     , qrCameraFailed
     , qrScanButton
     , qrScanNotABuild
+    , qrScanNotARoom
     , qrScanNotAShip
     , qrScanOpened
     , qrScanPlayLink
@@ -1751,6 +1752,7 @@ allPhrases =
     , ( "qrScanRacerLink", qrScanRacerLink )
     , ( "qrScanPlayLink", qrScanPlayLink )
     , ( "qrScanRoomLink", qrScanRoomLink )
+    , ( "qrScanNotARoom", qrScanNotARoom )
     , ( "qrScanNotABuild", qrScanNotABuild )
     , ( "qrScanNotAShip", qrScanNotAShip )
     , ( "qrCameraFailed", qrCameraFailed )
@@ -2028,6 +2030,14 @@ qrScanPlayLink lang =
 qrScanRoomLink : Language -> String
 qrScanRoomLink lang =
     pick lang "Tämä QR-koodi on huoneen kutsu, ei laiva. Liity huoneeseen satamasta." "This QR code is a room invitation, not a ship. Join rooms from the shipyard."
+
+
+{-| A code scanned for the shipyard's room field holds no room code of this
+game.
+-}
+qrScanNotARoom : Language -> String
+qrScanNotARoom lang =
+    pick lang "Tässä QR-koodissa ei ole huoneen koodia. Skannaa kaverin huoneen QR-koodi." "This QR code holds no room code. Scan a friend's room QR code."
 
 
 {-| A scanned code holds no build link.
