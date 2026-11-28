@@ -51,6 +51,7 @@ import Sails.Harbours as Harbours
 import Sails.Hull as Hull exposing (Hull)
 import Sails.I18n as T
 import Sails.IslandMesh as IslandMesh
+import Sails.NpcShips as NpcShips
 import Sails.Physics as Physics
 import Sails.Pirates as Pirates exposing (Pirate)
 import Sails.Render as Render exposing (RenderBoat)
@@ -2540,7 +2541,7 @@ viewRace model callbacks maybeRoom =
 
         ghostBoat =
             if model.ghostShip.active then
-                [ Render.ghostBoat (callbacks.meshFor "Schooner") model.ghostShip.state ]
+                [ Render.ghostBoat (callbacks.meshFor NpcShips.frigateName) model.ghostShip.state ]
 
             else
                 []
@@ -2581,7 +2582,7 @@ viewRace model callbacks maybeRoom =
                     (callbacks.remoteShip vehicleId).mesh
 
                 Wreck.GhostShip ->
-                    callbacks.meshFor "Schooner"
+                    callbacks.meshFor NpcShips.frigateName
 
                 Wreck.HarbourPier ->
                     callbacks.meshFor (Scenery.key Scenery.pier)
