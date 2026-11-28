@@ -99,6 +99,8 @@ hudConfig visible goals =
     , language = En
     , canAnchor = False
     , isAnchored = False
+    , canLand = False
+    , ashore = False
     , showHelp = False
     , goals = goals
     , hintVisible = visible
@@ -112,6 +114,8 @@ hudConfig visible goals =
         , onExit = ()
         , onDropAnchor = ()
         , onFire = ()
+        , onLandParty = ()
+        , onReturnToShip = ()
         }
     }
 

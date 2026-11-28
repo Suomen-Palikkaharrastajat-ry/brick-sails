@@ -4,6 +4,10 @@ module Sails.Render exposing
     , RenderBoat
     , anchorChainEntities
     , ballEntity
+    , crewFigure
+    , crewHats
+    , crewPlacement
+    , crewProp
     , ghostBoat
     , propDetailOptions
     , propSources
@@ -18,7 +22,8 @@ rocks, farms; `Sails.IslandDressing`) with the fort, lighthouse or cairn on
 the hub island, the harbour piers, the pirate arch
 over the final harbour, the decoration on the water (coral reefs, a wreck,
 sea arches), cannonballs, the towns and the treasure on
-the islands, the toy boats, and the weather (spray, rain or snow, and
+the islands, the toy boats, the land party of three microfigures while it
+is ashore (`crewFigure`), and the weather (spray, rain or snow, and
 lightning).
 
 The boats are real brick models (`Sails.ShipMesh`), drawn with the brick
@@ -64,6 +69,7 @@ import Sails.Harbours as Harbours
 import Sails.IslandDecor as IslandDecor
 import Sails.IslandDressing as IslandDressing
 import Sails.IslandMesh as IslandMesh
+import Sails.LandParty as LandParty
 import Sails.OceanShader as Ocean exposing (Ctx, PropVertex)
 import Sails.Physics as Physics
 import Sails.Scenery as Scenery
@@ -158,6 +164,7 @@ propSources map =
     , ( "3003.dat", BrickModels.singlePart "3003.dat" )
     , ( "92338-f1.dat", BrickModels.singlePart "92338-f1.dat" )
     ]
+        ++ List.indexedMap (\i _ -> ( crewProp i, crewFigure i )) crewHats
         ++ IslandDecor.propSources (IslandDecor.lookFor map).snow
 
 
@@ -248,6 +255,7 @@ renderWorld :
         , harbourDamage : Harbours.Damage
         , structures : Structures.State
         , damageMarks : DamageMarks.Pool
+        , landParty : LandParty.Party
         }
     -> Int
     -> Int
@@ -314,6 +322,7 @@ renderWorld canvasAttributes cam scene width height =
                 ++ townEntities inView ctx width height scene.scenery draw scene.standards (Structures.townPiersDown scene.structures) scene.course.towns
                 ++ List.concatMap (rubbleEntities inView draw) (Structures.rubble scene.structures)
                 ++ treasureEntities inView ctx width height scene.scenery scene.time scene.treasureFound scene.course.treasures
+                ++ landPartyEntities inView draw scene.course scene.landParty
                 ++ List.concatMap (harbourEntities inView ctx width height scene.scenery draw scene.time scene.nextIndex scene.harbourDamage scene.course) scene.course.waypoints
                 ++ List.concatMap (boatEntities ctx width height draw) visibleBoats
                 ++ List.concatMap (standardAtSeaEntities ctx draw scene.time) scene.standards
@@ -1577,6 +1586,141 @@ standardAtSeaEntities ctx draw time std =
 
         _ ->
             []
+
+
+{-| The land party's crew hats, one LDraw colour per member: red, black and
+green (`crewFigure`).
+-}
+crewHats : List Int
+crewHats =
+    [ 4, 0, 2 ]
+
+
+{-| LDraw colour of every crew member's body: blue.
+-}
+crewBody : Int
+crewBody =
+    1
+
+
+{-| The prop name of the crew member `i` (0 to 2) of the land party.
+-}
+crewProp : Int -> String
+crewProp i =
+    "dec:crew-" ++ String.fromInt i
+
+
+{-| A land party microfigure as LDraw text, standing on LDraw y = 0 at
+x = z = 10 (a 1 x 1 stack on the stud lattice, `crewCentre`): a
+1 x 1 brick body (3005) in `crewBody`, a yellow 1 x 1 round brick head
+(3062b) and a 1 x 1 cone hat (4589) in the member's colour from `crewHats`
+(`i` from 0).
+-}
+crewFigure : Int -> String
+crewFigure i =
+    let
+        hat =
+            List.drop i crewHats |> List.head |> Maybe.withDefault 4
+
+        line colour y file =
+            "1 " ++ String.fromInt colour ++ " 10 " ++ String.fromInt y ++ " 10 1 0 0 0 1 0 0 0 1 " ++ file
+    in
+    String.join "\n"
+        [ "0 FILE dec-crew-" ++ String.fromInt i ++ ".ldr"
+        , "0 Name: Brick Sails land party crew " ++ String.fromInt i
+        , "0 Author: Brick Sails"
+        , "0 BFC CERTIFY CCW"
+        , line crewBody -24 "3005.dat"
+        , line 14 -48 "3062b.dat"
+        , line hat -72 "4589.dat"
+        ]
+
+
+{-| Where a crew figure's stack stands in its own LDraw X and Z: half a
+stud off the origin, on the stud lattice of a 1 x 1 part.
+-}
+crewCentre : Float
+crewCentre =
+    10
+
+
+{-| The draw transform of one land party figure standing at world `x y z`
+facing `heading` (radians): the islands' one brick scale
+(`Scenery.metersPerLdu`) and a shift that brings the figure's stack centre
+onto that point.
+
+The `dec:*` props are built with `flipYZ = True` (`propDetailOptions`), which
+negates LDraw Y and Z, so the stack centre at LDraw (`crewCentre`, y,
+`crewCentre`) sits at mesh (`crewCentre`, -y, -`crewCentre`). The shift is
+therefore -`crewCentre` in X but +`crewCentre` in Z.
+
+-}
+crewPlacement : Float -> Float -> Float -> Float -> Mat4
+crewPlacement x y z heading =
+    let
+        s =
+            Scenery.metersPerLdu
+    in
+    Mat4.makeTranslate3 x y z
+        |> rotY heading
+        |> Mat4.scale3 s s s
+        |> Mat4.translate3 -crewCentre 0 crewCentre
+
+
+{-| Metres between the land party's figures, side by side.
+-}
+crewSpacing : Float
+crewSpacing =
+    0.9
+
+
+{-| The land party ashore: its three microfigures side by side across its
+heading at its position, each at the islands' one brick scale
+(`Scenery.metersPerLdu`) on the island's ground (`IslandMesh.groundHeight`
+at the figure's distance from the island's centre). Nothing while aboard.
+-}
+landPartyEntities : (Vec3 -> Float -> Bool) -> Draw -> Course -> LandParty.Party -> List WebGL.Entity
+landPartyEntities inView draw course party =
+    case party of
+        LandParty.Aboard ->
+            []
+
+        LandParty.Ashore shore ->
+            case List.head (List.drop shore.island course.islands) of
+                Just isl ->
+                    let
+                        p =
+                            Vec3.toRecord shore.position
+
+                        rad =
+                            degrees shore.heading
+
+                        figure i _ =
+                            let
+                                off =
+                                    toFloat (i - 1) * crewSpacing
+
+                                x =
+                                    p.x + off * sin rad
+
+                                z =
+                                    p.z + off * cos rad
+
+                                y =
+                                    IslandMesh.groundHeight isl (sqrt ((x - isl.x) ^ 2 + (z - isl.z) ^ 2))
+                            in
+                            if inView (vec3 x (y + 1.3) z) 1.5 then
+                                draw.prop (crewProp i)
+                                    (crewPlacement x y z rad)
+                                    plain
+
+                            else
+                                []
+                    in
+                    List.concat (List.indexedMap figure crewHats)
+
+                Nothing ->
+                    []
 
 
 {-| Treasure still to find: the chest, and a gold ring on the water showing

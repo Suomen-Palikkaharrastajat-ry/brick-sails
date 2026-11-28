@@ -41,7 +41,11 @@ tilt steering is off (no sensor, permission refused, or not a phone), big
 left/right steering buttons; phones always steer by tilt. Bottom right: the
 anchor button. On a phone (`pointer-coarse`) the anchor moves to the bottom
 left, above which the steering buttons sit, and a fire button takes the
-bottom right. The middle of the screen stays clear for the boat in both
+bottom right. While the land party may go ashore a "Land party" button stacks
+above the anchor; while it is ashore a "Return to ship" button takes the
+anchor's place and a disabled "Walk" placeholder the fire button's. The
+steering buttons hide while the ship lies at anchor (the party aboard or
+ashore), so they do not overlap that stack on a phone. The middle of the screen stays clear for the boat in both
 portrait and landscape. The top left starts with the coin counter
 (`Sails.Coins`). Steering buttons react to pointer down/up so they can be
 held. A boat far off the course gets an arrow back to it.
@@ -95,12 +99,15 @@ type alias HudActions msg =
     , onExit : msg
     , onDropAnchor : msg
     , onFire : msg
+    , onLandParty : msg
+    , onReturnToShip : msg
     }
 
 
 {-| Everything the race HUD shows (`viewHud`): the run, the boat, the
 wind and weather, the controls' state, the goal hints round the boat and
-whether they show (`hintVisible`, see the function of that name), and the
+whether they show (`hintVisible`, see the function of that name), whether
+the land party may go ashore (`canLand`) or is ashore (`ashore`), and the
 messages its buttons send.
 -}
 type alias HudConfig msg =
@@ -126,6 +133,8 @@ type alias HudConfig msg =
     , language : Language
     , canAnchor : Bool
     , isAnchored : Bool
+    , canLand : Bool
+    , ashore : Bool
     , showHelp : Bool
     , goals : List HudGoal
     , hintVisible : Bool
@@ -157,7 +166,7 @@ viewHud cfg =
                 [ Attr.class "absolute bottom-0 left-0 flex flex-col items-start gap-2 pointer-events-auto pointer-coarse:bottom-24"
                 , Attr.attribute "data-testid" "hud-steer-controls"
                 ]
-                [ if showSteerButtons cfg.tilt then
+                [ if showSteerButtons cfg.tilt && not cfg.isAnchored then
                     div [ Attr.class "flex gap-3" ]
                         [ steerButton cfg.language cfg.actions Left
                         , steerButton cfg.language cfg.actions Right
@@ -170,9 +179,24 @@ viewHud cfg =
                 [ Attr.class "absolute inset-x-0 bottom-0 flex items-end justify-end gap-2 pointer-events-none pointer-coarse:justify-between"
                 , Attr.attribute "data-testid" "hud-action-container"
                 ]
-                [ anchorButton cfg
-                , fireButton cfg
-                ]
+                (if cfg.ashore then
+                    [ returnToShipButton cfg
+                    , walkButton cfg
+                    ]
+
+                 else if cfg.canLand then
+                    [ div [ Attr.class "flex flex-col items-center gap-2 pointer-events-none" ]
+                        [ landPartyButton cfg
+                        , anchorButton cfg
+                        ]
+                    , fireButton cfg
+                    ]
+
+                 else
+                    [ anchorButton cfg
+                    , fireButton cfg
+                    ]
+                )
             , viewHudGoals cfg.hintVisible cfg.goals
             , viewHelpModal cfg.showHelp cfg.actions.onToggleHelp
             ]
@@ -1184,6 +1208,64 @@ anchorButton { canAnchor, isAnchored, actions } =
         [ FeatherIcons.anchor
             |> FeatherIcons.withSize 32
             |> FeatherIcons.toHtml []
+        ]
+
+
+{-| The "Land party" button, stacked above the anchor button while the
+party may go ashore (`canLand`): it sends the party to the nearest island.
+-}
+landPartyButton : { a | language : Language, actions : HudActions msg } -> Html msg
+landPartyButton { language, actions } =
+    button
+        [ Attr.type_ "button"
+        , Events.onClick actions.onLandParty
+        , Attr.title (T.landPartyButton language)
+        , Attr.attribute "data-testid" "land-party-button"
+        , Attr.style "touch-action" "manipulation"
+        , Attr.style "-webkit-user-select" "none"
+        , Attr.style "user-select" "none"
+        , Attr.class "px-3 h-12 flex items-center justify-center gap-1.5 rounded-2xl border-2 font-black text-sm shadow-xl backdrop-blur-md transition-all active:scale-95 pointer-events-auto cursor-pointer bg-sky-600/90 border-sky-300 text-white"
+        ]
+        [ FeatherIcons.flag |> FeatherIcons.withSize 20 |> FeatherIcons.toHtml []
+        , span [] [ text (T.landPartyButton language) ]
+        ]
+
+
+{-| The "Return to ship" button, in the anchor button's place while the land
+party is ashore (the anchor cannot be weighed meanwhile).
+-}
+returnToShipButton : { a | language : Language, actions : HudActions msg } -> Html msg
+returnToShipButton { language, actions } =
+    button
+        [ Attr.type_ "button"
+        , Events.onClick actions.onReturnToShip
+        , Attr.title (T.returnToShipButton language)
+        , Attr.attribute "data-testid" "return-ship-button"
+        , Attr.style "touch-action" "manipulation"
+        , Attr.style "-webkit-user-select" "none"
+        , Attr.style "user-select" "none"
+        , Attr.class "px-3 h-16 flex items-center justify-center gap-1.5 rounded-2xl border-2 font-black text-sm shadow-xl backdrop-blur-md transition-all active:scale-95 pointer-events-auto cursor-pointer bg-amber-500 text-white border-amber-300"
+        ]
+        [ FeatherIcons.cornerDownLeft |> FeatherIcons.withSize 24 |> FeatherIcons.toHtml []
+        , span [] [ text (T.returnToShipButton language) ]
+        ]
+
+
+{-| The fire button's place while the land party is ashore: a disabled
+"Walk" placeholder (the party cannot walk yet).
+-}
+walkButton : { a | language : Language } -> Html msg
+walkButton { language } =
+    button
+        [ Attr.type_ "button"
+        , Attr.disabled True
+        , Attr.title (T.walkButton language)
+        , Attr.attribute "aria-label" (T.walkButton language)
+        , Attr.attribute "data-testid" "walk-button"
+        , Attr.class "hidden pointer-coarse:flex w-20 h-20 flex-col items-center justify-center rounded-2xl border-2 shadow-xl backdrop-blur-md pointer-events-auto cursor-not-allowed bg-slate-800/80 border-slate-600 text-slate-400 font-black text-xs"
+        ]
+        [ FeatherIcons.navigation |> FeatherIcons.withSize 24 |> FeatherIcons.toHtml []
+        , span [] [ text (T.walkButton language) ]
         ]
 
 

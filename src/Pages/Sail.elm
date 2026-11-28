@@ -52,6 +52,7 @@ import Sails.Harbours as Harbours
 import Sails.Hull as Hull exposing (Hull)
 import Sails.I18n as T
 import Sails.IslandMesh as IslandMesh
+import Sails.LandParty as LandParty exposing (Party(..), Stage(..))
 import Sails.NpcShips as NpcShips
 import Sails.Physics as Physics
 import Sails.Pirates as Pirates exposing (Pirate)
@@ -160,6 +161,10 @@ type alias SailModel =
       -- recreated (`generation`) up to `graphicsMaxRetries` times (`retries`),
       -- then the player is offered the way out (`graphicsGaveUp`).
       graphics : Graphics
+    , -- The land party (`Sails.LandParty`): on board, or ashore on an
+      -- island while the ship lies at anchor; back on board for every new
+      -- start and when the ship is wrecked.
+      landParty : Party
     }
 
 
@@ -231,6 +236,8 @@ type SailMsg
     | DropAnchor
     | GraphicsLost
     | GraphicsRestored
+    | LandParty
+    | ReturnToShip
 
 
 {-| Radius (m) the boat bumps off another player's ship or the ghost ship
@@ -512,6 +519,7 @@ initSailWith cachedIslands language boat baseCourse audioMuted pb maybeMulti til
     , damageMarks = DamageMarks.empty
     , frameGuard = FrameGuard.init
     , graphics = { lost = False, generation = 0, lostMs = 0, retries = 0 }
+    , landParty = LandParty.aboard
     }
 
 
@@ -561,6 +569,16 @@ weatherSeed course room run =
 releaseControls : SailModel -> SailModel
 releaseControls model =
     { model | keyLeft = False, keyRight = False, touchLeft = False, touchRight = False, combatTurnTarget = Nothing }
+
+
+{-| Let go of the on-screen steering buttons. The HUD removes them when the
+ship anchors, so their pointer-up never arrives: a held button would stay
+down and turn the boat once the anchor is weighed. The keyboard keys are left
+alone, since their key-up still comes.
+-}
+releaseSteerButtons : SailModel -> SailModel
+releaseSteerButtons model =
+    { model | touchLeft = False, touchRight = False }
 
 
 silenceAudio : Cmd msg
@@ -904,8 +922,95 @@ update msg model =
         -- does nothing): the player's inputs wait for it too.
         ( model, Cmd.none )
 
+    else if isAshore model && blockedAshore msg then
+        -- The crew is ashore: no one aboard to weigh anchor, fire the guns
+        -- or set the sails.
+        ( model, Cmd.none )
+
     else
         updateVoyage msg model
+
+
+{-| Whether the land party is ashore.
+-}
+isAshore : SailModel -> Bool
+isAshore model =
+    case model.landParty of
+        Ashore _ ->
+            True
+
+        Aboard ->
+            False
+
+
+{-| The inputs ignored while the land party is ashore: weighing anchor (the
+ship stays at anchor until the party is back), the cannons and the sails.
+-}
+blockedAshore : SailMsg -> Bool
+blockedAshore msg =
+    case msg of
+        DropAnchor ->
+            True
+
+        FireCannons ->
+            True
+
+        PointerFire _ ->
+            True
+
+        RaiseSail ->
+            True
+
+        LowerSail ->
+            True
+
+        _ ->
+            False
+
+
+{-| What `LandParty.canLand` needs to know of the voyage now: the race on
+(not waiting for the room, not finished), the anchor, the wreck, the boat
+and the island nearest it.
+-}
+landingFacts : SailModel -> LandParty.LandingFacts
+landingFacts model =
+    { racing = model.phase == Racing && not model.progress.finished
+    , anchored = model.anchored
+    , wrecked = Hull.wrecked model.hull
+    , boat = model.state.position
+    , island = LandParty.nearestIsland model.course.islands model.state.position |> Maybe.map Tuple.second
+    }
+
+
+{-| Whether the land party, on board, may go ashore now (the HUD's "Land
+party" button).
+-}
+partyCanLand : SailModel -> Bool
+partyCanLand model =
+    model.landParty == Aboard && LandParty.canLand (landingFacts model)
+
+
+{-| The party stepping out on the island nearest the boat (its index in the
+course's islands): at its `LandParty.landingSite`, facing inland.
+-}
+landOn : Int -> Sails.Types.Island -> Vec3 -> LandParty.Shore
+landOn index isl boat =
+    let
+        site =
+            LandParty.landingSite isl boat
+
+        -- The boat's heading convention: 0 along +X, 90 along -Z.
+        inland =
+            atan2 (Vec3.getZ site - isl.z) (isl.x - Vec3.getX site) * 180 / pi
+    in
+    { island = index
+    , stage = Landing
+    , position = site
+    , heading = inland
+    , speed = 0
+    , landingSpot = site
+    , sinceLanded = 0
+    }
 
 
 {-| The player's inputs that act on the voyage (steering, tilt, sail
@@ -943,6 +1048,14 @@ pausedWhileLost msg =
 
         RestartCourse ->
             True
+
+        LandParty ->
+            True
+
+        -- Calling the party back is always allowed, as leaving for the
+        -- boats is: it only puts the crew back on board.
+        ReturnToShip ->
+            False
 
         KeyDown key ->
             not (List.member key [ "KeyH", "Slash", "KeyM" ])
@@ -1170,6 +1283,7 @@ updateVoyage msg model =
                     , ending = ending
                     , anchored = True
                   }
+                    |> releaseSteerButtons
                 , Cmd.batch
                     (sfx Sound.AnchorDrop
                         :: (case passed of
@@ -1199,8 +1313,31 @@ updateVoyage msg model =
                     , state = { state | speed = 0 }
                     , toast = Just ( T.anchorDroppedToast model.language, 1.5 )
                   }
+                    |> releaseSteerButtons
                 , sfx Sound.AnchorDrop
                 )
+
+        LandParty ->
+            case ( model.landParty, LandParty.nearestIsland model.course.islands model.state.position ) of
+                ( Aboard, Just ( index, isl ) ) ->
+                    if LandParty.canLand (landingFacts model) then
+                        ( { model | landParty = Ashore (landOn index isl model.state.position) }, Cmd.none )
+
+                    else
+                        ( model, Cmd.none )
+
+                _ ->
+                    ( model, Cmd.none )
+
+        ReturnToShip ->
+            case model.landParty of
+                Ashore shore ->
+                    -- Heading back (`Returning`), on board at once for now:
+                    -- the walk back to the boat comes with walking.
+                    ( { model | landParty = reboard { shore | stage = Returning } }, Cmd.none )
+
+                Aboard ->
+                    ( model, Cmd.none )
 
         ToggleMute ->
             ( { model | audioMuted = not model.audioMuted }, GamePorts.setAudioMuted (not model.audioMuted) )
@@ -1504,6 +1641,14 @@ fireShotWith cannon shoot aimDir m =
 
     else
         ( m, Cmd.none )
+
+
+{-| The returning party back on board. It boards at once: the walk back to
+the landing spot is still to come.
+-}
+reboard : LandParty.Shore -> Party
+reboard _ =
+    Aboard
 
 
 tick : Float -> SailModel -> ( SailModel, Cmd SailMsg )
@@ -2534,6 +2679,12 @@ tick dt model =
         , harbourDamage = harbourDamage
         , structures = structures
         , damageMarks = damageMarks
+        , landParty =
+            if justWrecked then
+                Aboard
+
+            else
+                model.landParty
         , combatTurnTarget =
             case model.combatTurnTarget of
                 Just targetH ->
@@ -2808,6 +2959,7 @@ viewRace model callbacks maybeRoom =
             , harbourDamage = model.harbourDamage
             , structures = model.structures
             , damageMarks = shipMarksFollow slottedBoats model.damageMarks
+            , landParty = model.landParty
             }
     in
     div
@@ -2877,6 +3029,8 @@ viewRace model callbacks maybeRoom =
                 , language = model.language
                 , canAnchor = Physics.canDropAnchor model.course.waypoints model.progress model.state
                 , isAnchored = model.anchored
+                , canLand = partyCanLand model
+                , ashore = isAshore model
                 , showHelp = model.showHelp
                 , goals = buildHudGoals model
                 , hintVisible = HUD.hintVisible { sinceShot = model.sinceShot, anchored = model.anchored }
@@ -2890,6 +3044,8 @@ viewRace model callbacks maybeRoom =
                     , onExit = callbacks.onReturnToShipyard
                     , onDropAnchor = DropAnchor
                     , onFire = FireCannons
+                    , onLandParty = LandParty
+                    , onReturnToShip = ReturnToShip
                     }
                 }
         , if graphicsGaveUp model.graphics then

@@ -53,6 +53,8 @@ hudConfig showHelp =
     , language = En
     , canAnchor = False
     , isAnchored = False
+    , canLand = False
+    , ashore = False
     , showHelp = showHelp
     , goals = []
     , hintVisible = True
@@ -66,6 +68,8 @@ hudConfig showHelp =
         , onExit = Other
         , onDropAnchor = Other
         , onFire = Other
+        , onLandParty = Other
+        , onReturnToShip = Other
         }
     }
 

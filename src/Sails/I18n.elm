@@ -84,6 +84,7 @@ module Sails.I18n exposing
     , joinRace
     , joinRaceDesc
     , joinRaceTitle
+    , landPartyButton
     , loadingBricks
     , loadingShips
     , mainMenuButton
@@ -126,6 +127,7 @@ module Sails.I18n exposing
     , removeBuildLabel
     , restartRace
     , restoreBuildLabel
+    , returnToShipButton
     , rollWorld
     , roomCodeLabel
     , roomCodePlaceholder
@@ -168,6 +170,7 @@ module Sails.I18n exposing
     , turnLabel
     , twoPlayerHost
     , twoPlayerHostDesc
+    , walkButton
     , weatherName
     , weighAnchor
     , windDirection
@@ -912,6 +915,27 @@ weighAnchor lang =
     pick lang "Nosta ankkuri" "Weigh anchor"
 
 
+{-| The button that sends the land party ashore from the anchored ship.
+-}
+landPartyButton : Language -> String
+landPartyButton lang =
+    pick lang "Maihinnousu" "Land party"
+
+
+{-| The button that calls the land party back on board.
+-}
+returnToShipButton : Language -> String
+returnToShipButton lang =
+    pick lang "Takaisin laivaan" "Return to ship"
+
+
+{-| The land party's walk button (a placeholder until the party can walk).
+-}
+walkButton : Language -> String
+walkButton lang =
+    pick lang "Kävele" "Walk"
+
+
 {-| Toast when the anchor is dropped.
 -}
 anchorDroppedToast : Language -> String
@@ -1547,6 +1571,9 @@ allPhrases =
     , ( "weighAnchor", weighAnchor )
     , ( "anchorDroppedToast", anchorDroppedToast )
     , ( "anchorWeighedToast", anchorWeighedToast )
+    , ( "landPartyButton", landPartyButton )
+    , ( "returnToShipButton", returnToShipButton )
+    , ( "walkButton", walkButton )
     , ( "graphicsRestoring", graphicsRestoring )
     , ( "graphicsFailed", graphicsFailed )
     , ( "dropAnchorHint", dropAnchorHint )
