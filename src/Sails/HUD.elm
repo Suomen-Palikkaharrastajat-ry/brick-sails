@@ -4,6 +4,7 @@ module Sails.HUD exposing
     , HudConfig
     , HudGoal
     , PointOfSail(..)
+    , RoomShare
     , Side(..)
     , formatCounter
     , goalBearing
@@ -51,6 +52,12 @@ portrait and landscape. The top left starts with the coin counter
 (`Sails.Coins`). Steering buttons react to pointer down/up so they can be
 held. A boat far off the course gets an arrow back to it.
 
+In an online room (`room`) the HUD is the same minimal one, with one more
+icon button at the top right, before the sound toggle: the room's QR code
+(`viewRoomQrModal`), the room link with the readable room code printed large
+under it, for the other players to scan. The room code is shown nowhere else
+in the HUD.
+
 -}
 
 import FeatherIcons
@@ -60,9 +67,11 @@ import Html.Attributes as Attr
 import Html.Events as Events
 import I18n exposing (Language)
 import Json.Decode as Decode
+import QRCode
 import Sails.Hull as Hull exposing (Hull)
 import Sails.I18n as T
 import Sails.Physics as Physics
+import Sails.QrShare as QrShare
 import Sails.Types exposing (Course, CourseProgress, SailingState, Wind)
 import Svg
 import Svg.Attributes as SA
@@ -141,7 +150,22 @@ type alias HudConfig msg =
     , showHelp : Bool
     , goals : List HudGoal
     , hintVisible : Bool
+    , room : Maybe (RoomShare msg)
     , actions : HudActions msg
+    }
+
+
+{-| The online room of a room game, for the HUD's room QR button and its
+dialog: the room code, the room link (`#room=<code>` on the page, as the
+copy-link button shares it), whether the QR dialog is open and the messages
+that open or close it and copy the link.
+-}
+type alias RoomShare msg =
+    { code : String
+    , link : String
+    , showQr : Bool
+    , onToggleQr : msg
+    , onCopyLink : msg
     }
 
 
@@ -202,6 +226,12 @@ viewHud cfg =
                 )
             , viewHudGoals cfg.hintVisible cfg.goals
             , viewHelpModal cfg.language cfg.showHelp cfg.actions.onToggleHelp
+            , case cfg.room of
+                Just room ->
+                    viewRoomQrModal cfg.language room
+
+                Nothing ->
+                    text ""
             ]
         ]
 
@@ -839,7 +869,8 @@ levelBars testId lit =
         )
 
 
-{-| Top right: mute toggle and keyboard/touch control help (? / H).
+{-| Top right: in a room game the room QR button, then the mute toggle and
+keyboard/touch control help (? / H).
 
 Both toggle on `click` only. A `pointerdown` handler as well would send the
 toggle twice on one tap (pointerdown, then the click that follows it): the
@@ -852,12 +883,24 @@ viewTopRightButtons :
     { a
         | audioMuted : Bool
         , language : Language
+        , room : Maybe (RoomShare msg)
         , actions : HudActions msg
     }
     -> Html msg
-viewTopRightButtons { audioMuted, language, actions } =
+viewTopRightButtons { audioMuted, language, room, actions } =
     div [ Attr.class "flex items-center gap-1.5 pointer-events-auto shrink-0", Attr.attribute "data-testid" "hud-top-right" ]
-        [ iconButton
+        [ case room of
+            Just r ->
+                iconButton
+                    [ Events.onClick r.onToggleQr
+                    , Attr.attribute "data-testid" "hud-room-qr"
+                    ]
+                    (T.roomQrButton language)
+                    qrIcon
+
+            Nothing ->
+                text ""
+        , iconButton
             [ Events.onClick actions.onToggleMute
             , Attr.attribute "data-testid" "hud-mute"
             ]
@@ -874,6 +917,23 @@ viewTopRightButtons { audioMuted, language, actions } =
             ]
             "Controls (? / H)"
             FeatherIcons.helpCircle
+        ]
+
+
+{-| A QR code in Feather's line style (Feather has no QR code icon): the
+three finder squares with their centres, and a few data modules in the
+fourth corner.
+-}
+qrIcon : FeatherIcons.Icon
+qrIcon =
+    FeatherIcons.customIcon
+        [ Svg.rect [ SA.x "3", SA.y "3", SA.width "7", SA.height "7", SA.rx "1" ] []
+        , Svg.rect [ SA.x "14", SA.y "3", SA.width "7", SA.height "7", SA.rx "1" ] []
+        , Svg.rect [ SA.x "3", SA.y "14", SA.width "7", SA.height "7", SA.rx "1" ] []
+        , Svg.line [ SA.x1 "6.5", SA.y1 "6.5", SA.x2 "6.51", SA.y2 "6.5" ] []
+        , Svg.line [ SA.x1 "17.5", SA.y1 "6.5", SA.x2 "17.51", SA.y2 "6.5" ] []
+        , Svg.line [ SA.x1 "6.5", SA.y1 "17.5", SA.x2 "6.51", SA.y2 "17.5" ] []
+        , Svg.path [ SA.d "M14 14h3v3h-3z M21 14v.01 M14 21h.01 M17.5 17.5v3.5h3.5v-3.5" ] []
         ]
 
 
@@ -1407,6 +1467,93 @@ viewHelpModal language isOpen onClose =
                         , FeatherIcons.rotateCw |> FeatherIcons.withSize 16 |> FeatherIcons.toHtml [ Attr.class "text-slate-400" ]
                         ]
                     , FeatherIcons.anchor |> FeatherIcons.withSize 18 |> FeatherIcons.toHtml [ Attr.class "text-amber-300" ]
+                    ]
+                ]
+            ]
+
+    else
+        text ""
+
+
+{-| The room QR dialog, opened by the room game HUD's QR button: the QR code
+of the room link (`Sails.QrShare.qrCode`, drawn with `QRCode.toSvg` on white
+as the ship editor's share dialog draws a build's) with the readable room code
+printed large under it, and a copy-link button. As in the help modal, the
+backdrop (`room-qr-backdrop`) is the panel's sibling: a tap on it closes the
+dialog, a tap inside the panel (`room-qr-panel`) does not, as only the
+panel's close button (`room-qr-close`) does. The panel scrolls when it is
+taller than the screen, and its QR code is smaller in landscape, so a
+landscape phone keeps the title row, the close and the copy button on
+screen. A room link too long for a QR code (it never is) shows only the
+code.
+-}
+viewRoomQrModal : Language -> RoomShare msg -> Html msg
+viewRoomQrModal language room =
+    if room.showQr then
+        div
+            [ Attr.class "absolute inset-0 z-50 flex items-center justify-center pointer-events-auto p-4"
+            , Attr.attribute "data-testid" "room-qr-modal"
+            ]
+            [ div
+                [ Attr.class "absolute inset-0 bg-black/60 backdrop-blur-sm"
+                , Attr.attribute "data-testid" "room-qr-backdrop"
+                , Events.onClick room.onToggleQr
+                ]
+                []
+            , div
+                [ Attr.class "relative max-w-sm w-full max-h-full overflow-y-auto bg-slate-900/95 border border-white/15 rounded-3xl p-5 shadow-2xl text-white flex flex-col items-center gap-3"
+                , Attr.attribute "data-testid" "room-qr-panel"
+                , Attr.attribute "role" "dialog"
+                , Attr.attribute "aria-label" (T.roomQrTitle language)
+                , Attr.style "box-shadow" "0 25px 50px -12px rgba(0, 0, 0, 0.7)"
+                ]
+                [ div [ Attr.class "w-full flex items-center justify-between border-b border-white/10 pb-3" ]
+                    [ span [ Attr.class "text-lg font-black tracking-wide flex items-center gap-2" ]
+                        [ qrIcon |> FeatherIcons.withSize 20 |> FeatherIcons.toHtml []
+                        , text (T.roomQrTitle language)
+                        ]
+                    , button
+                        [ Attr.type_ "button"
+                        , Attr.class "w-8 h-8 rounded-full bg-white/10 flex items-center justify-center active:bg-white/20"
+                        , Attr.attribute "data-testid" "room-qr-close"
+                        , Attr.title (T.closeDialog language)
+                        , Attr.attribute "aria-label" (T.closeDialog language)
+                        , Events.onClick room.onToggleQr
+                        ]
+                        [ FeatherIcons.x |> FeatherIcons.withSize 16 |> FeatherIcons.toHtml [] ]
+                    ]
+                , case QrShare.qrCode room.link of
+                    QrShare.QrReady qr ->
+                        div
+                            [ Attr.attribute "data-testid" "room-qr-code"
+
+                            -- Smaller on a landscape phone, so the whole panel
+                            -- fits the short screen.
+                            , Attr.class "shrink-0 w-[min(260px,70vw,50vh)] landscape:w-[min(260px,70vw,30vh)]"
+                            , Attr.style "aspect-ratio" "1 / 1"
+                            , Attr.style "box-sizing" "border-box"
+                            , Attr.style "padding" "8px"
+                            , Attr.style "border-radius" "12px"
+                            , Attr.style "background" "#ffffff"
+                            ]
+                            [ QRCode.toSvg [ SA.width "100%", SA.height "100%" ] qr ]
+
+                    QrShare.TooLong _ ->
+                        text ""
+                , span [ Attr.class "text-xs text-slate-300 text-center" ] [ text (T.roomQrCaption language) ]
+                , span
+                    [ Attr.class "font-mono font-black text-4xl tracking-widest text-sky-300 select-all"
+                    , Attr.attribute "data-testid" "room-qr-room-code"
+                    ]
+                    [ text room.code ]
+                , button
+                    [ Attr.type_ "button"
+                    , Events.onClick room.onCopyLink
+                    , Attr.attribute "data-testid" "room-qr-copy"
+                    , Attr.class "flex items-center gap-2 text-sm font-bold px-4 h-11 rounded-xl bg-slate-800 active:bg-slate-700 text-slate-200 border border-white/10"
+                    ]
+                    [ FeatherIcons.share2 |> FeatherIcons.withSize 16 |> FeatherIcons.toHtml []
+                    , text (T.copyRoomLink language)
                     ]
                 ]
             ]

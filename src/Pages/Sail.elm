@@ -5,6 +5,7 @@ module Pages.Sail exposing
     , graphicsGaveUp
     , initSail
     , multiplayerTelemetry
+    , setShareBase
     , subscriptions
     , update
     , viewSail
@@ -30,11 +31,19 @@ itself, its pirate band or its X marks. The room's telemetry
 keeps sending the anchored ship; and the land treasure and pirates sunk
 are already counted per player, so nothing of a landing needs sharing.
 
+In a room the race shows the same minimal HUD as alone (`Sails.HUD`), with
+one more icon button that shows the room's QR code: the room link
+(`#room=<code>` on `shareBase`, the page address without its query string, so the
+copy-link button's link differs only by a `?lang=` style query) with
+the room code printed large under it. The room code is shown nowhere else.
+Besides it, only the host's start button (in the lobby and once the whole
+crew is in port) and the lobby's seat roster (while the room waits) show,
+and neither while the QR dialog is open.
+
 -}
 
 import Browser.Events
 import Dict exposing (Dict)
-import FeatherIcons
 import Game.Multiplayer as Multiplayer exposing (Role(..), RoomState, RoomStatus(..))
 import Game.Ports as GamePorts
 import Html exposing (Html, button, div, span, text)
@@ -64,6 +73,7 @@ import Sails.LandParty as LandParty exposing (Party(..), Stage(..))
 import Sails.NpcShips as NpcShips
 import Sails.Physics as Physics
 import Sails.Pirates as Pirates exposing (Pirate)
+import Sails.QrShare as QrShare
 import Sails.Render as Render exposing (RenderBoat)
 import Sails.Scenery as Scenery
 import Sails.ShipMesh exposing (Muzzle, ShipMesh)
@@ -148,6 +158,10 @@ type alias SailModel =
     , ghostShip : GhostShip
     , anchored : Bool
     , showHelp : Bool
+    , -- The room QR dialog of the HUD is open (`ToggleRoomQr`).
+      showRoomQr : Bool
+    , -- The page the room link opens (`setShareBase`).
+      shareBase : String
     , combatTurnTarget : Maybe Float
     , -- Seconds since the boat last fired, 0 on every shot, running while
       -- racing; the HUD's goal hints hide under 3 s (`HUD.hintVisible`).
@@ -251,6 +265,7 @@ type SailMsg
     | LowerSail
     | ToggleMute
     | ToggleHelp
+    | ToggleRoomQr
     | ReturnToShipyard
     | RestartCourse
     | NewMap
@@ -538,6 +553,8 @@ initSailWith cachedIslands language boat baseCourse audioMuted pb maybeMulti til
     , ghostShip = GhostShip.init course
     , anchored = False
     , showHelp = False
+    , showRoomQr = False
+    , shareBase = QrShare.defaultShareBase
     , combatTurnTarget = Nothing
     , sinceShot = HUD.hintReturnSeconds
     , islandMeshes = islandMeshes
@@ -559,6 +576,22 @@ starts it.
 waitingForRoom : SailModel -> Bool
 waitingForRoom model =
     model.phase == WaitingForRoom
+
+
+{-| The page the room link of the HUD's room QR code opens (`Main` sets the
+page's own address; any hash of it is dropped, see `Sails.QrShare.shareUrl`).
+-}
+setShareBase : String -> SailModel -> SailModel
+setShareBase base model =
+    { model | shareBase = base }
+
+
+{-| The hash of a room's invitation link, as the copy-link button shares it
+and `runtime/game-runtime.js` joins it.
+-}
+roomHash : String -> String
+roomHash code =
+    "#room=" ++ code
 
 
 {-| The course with this player's harbour order (`Archipelago.courseFor`
@@ -1207,6 +1240,9 @@ pausedWhileLost msg =
         ToggleHelp ->
             False
 
+        ToggleRoomQr ->
+            False
+
         ReturnToShipyard ->
             False
 
@@ -1497,7 +1533,10 @@ updateVoyage msg model =
             ( { model | audioMuted = not model.audioMuted }, GamePorts.setAudioMuted (not model.audioMuted) )
 
         ToggleHelp ->
-            ( { model | showHelp = not model.showHelp }, Cmd.none )
+            ( { model | showHelp = not model.showHelp, showRoomQr = False }, Cmd.none )
+
+        ToggleRoomQr ->
+            ( { model | showRoomQr = model.multiplayer /= Nothing && not model.showRoomQr, showHelp = False }, Cmd.none )
 
         KeyDown key ->
             case key of
@@ -1630,6 +1669,7 @@ updateVoyage msg model =
                 , pirates = Pirates.fleet (pirateSeed model.course model.multiplayer (model.run + 1)) model.course
                 , sailLevel = model.sailLevel
                 , tiltPitch = TiltPitch.calibrate model.tiltPitch
+                , shareBase = model.shareBase
 
                 -- Back to the start line alone: the crew's voyage goes on.
                 , crewClock = model.crewClock
@@ -1642,7 +1682,7 @@ updateVoyage msg model =
         CopyShareUrl ->
             ( model
             , GamePorts.copyShareUrl
-                (model.multiplayer |> Maybe.map (\r -> "#room=" ++ r.roomId) |> Maybe.withDefault "")
+                (model.multiplayer |> Maybe.map (\r -> roomHash r.roomId) |> Maybe.withDefault "")
             )
 
         StartMultiplayerCountdown ->
@@ -1691,7 +1731,7 @@ updateVoyage msg model =
                             fresh =
                                 initSailWith (Just model.islandMeshes) model.language model.boat model.course model.audioMuted model.personalBest (Just room) model.tilt model.viewportWidth model.viewportHeight
                         in
-                        ( { fresh | phase = WaitingForRoom, tiltPitch = TiltPitch.calibrate model.tiltPitch, frameGuard = model.frameGuard, graphics = model.graphics }, GamePorts.calibrateTilt () )
+                        ( { fresh | phase = WaitingForRoom, shareBase = model.shareBase, tiltPitch = TiltPitch.calibrate model.tiltPitch, frameGuard = model.frameGuard, graphics = model.graphics }, GamePorts.calibrateTilt () )
 
                 InRace ->
                     if model.phase == WaitingForRoom then
@@ -3230,10 +3270,6 @@ viewRace model callbacks maybeRoom =
         boats =
             List.map Tuple.second slottedBoats
 
-        loadingShips =
-            remotePlayers model
-                |> List.filter (\p -> (callbacks.remoteShip p.vehicleId).loading)
-
         countdown =
             case model.phase of
                 WaitingForRoom ->
@@ -3367,6 +3403,17 @@ viewRace model callbacks maybeRoom =
                 , showHelp = model.showHelp
                 , goals = buildHudGoals model
                 , hintVisible = HUD.hintVisible { sinceShot = model.sinceShot, anchored = model.anchored }
+                , room =
+                    maybeRoom
+                        |> Maybe.map
+                            (\room ->
+                                { code = room.roomId
+                                , link = QrShare.shareUrl model.shareBase (roomHash room.roomId)
+                                , showQr = model.showRoomQr
+                                , onToggleQr = ToggleRoomQr
+                                , onCopyLink = CopyShareUrl
+                                }
+                            )
                 , actions =
                     { onSteer = Steer
                     , onRaiseSail = RaiseSail
@@ -3394,26 +3441,20 @@ viewRace model callbacks maybeRoom =
 
           else
             text ""
-        , hostHeader model.language (crewDone model) maybeRoom
-        , lobbyRoster model.language maybeRoom
-        , case maybeRoom of
-            Just room ->
-                -- In portrait the pill sits above the steering and sail
-                -- buttons, which it would cover lower down. Once the race starts
-                -- the other players' name tags stack above it.
-                div [ Attr.class "absolute bottom-[152px] landscape:bottom-24 left-2 z-20 flex flex-col items-start gap-1.5 pointer-events-none" ]
-                    ((if room.status == Lobby then
-                        -- The lobby roster names everyone while the room waits.
-                        []
 
-                      else
-                        List.map (playerBadge model.language) (List.sortBy .slot (remotePlayers model))
-                     )
-                        ++ [ roomPill model.language loadingShips room ]
-                    )
+        -- Hidden under the open room QR dialog, which sits in the HUD's
+        -- lower layer: the start button would take a tap meant for the
+        -- dialog, and the roster would cover its QR code.
+        , if model.showRoomQr then
+            text ""
 
-            Nothing ->
-                text ""
+          else
+            hostStart model.language (crewDone model) maybeRoom
+        , if model.showRoomQr then
+            text ""
+
+          else
+            lobbyRoster model.language maybeRoom
         , case ( model.progress.finished, model.ending ) of
             ( True, Just ending ) ->
                 Results.viewResults
@@ -3474,31 +3515,6 @@ onShownCanvas msg =
             )
 
 
-{-| The room pill: this player's slot, the room code, the ships still
-loading and the copy-link button.
--}
-roomPill : Language -> List Multiplayer.RemotePlayer -> RoomState -> Html SailMsg
-roomPill language loadingShips room =
-    div [ Attr.class "flex items-center gap-2 px-3 py-1.5 rounded-2xl bg-brand/80 border border-white/10 pointer-events-auto" ]
-        [ span [ Attr.class ("px-2 py-0.5 rounded-lg text-xs font-black uppercase " ++ Multiplayer.slotBadgeClass room.mySlot) ]
-            [ text ("P" ++ String.fromInt room.mySlot) ]
-        , span [ Attr.class "text-xs font-mono font-bold text-sky-300" ] [ text room.roomId ]
-        , if List.isEmpty loadingShips then
-            text ""
-
-          else
-            span [ Attr.class "text-xs font-bold text-brand-yellow", Attr.attribute "data-testid" "loading-ships" ]
-                [ text (T.loadingShips language (List.map .slot loadingShips)) ]
-        , button
-            [ onClick CopyShareUrl
-            , Attr.title (T.copyRoomLink language)
-            , Attr.attribute "aria-label" (T.copyRoomLink language)
-            , Attr.class "w-11 h-11 flex items-center justify-center rounded-lg bg-slate-800 text-slate-300"
-            ]
-            [ FeatherIcons.share2 |> FeatherIcons.withSize 16 |> FeatherIcons.toHtml [] ]
-        ]
-
-
 {-| The whole crew of the room is in port: its voyage is complete.
 -}
 crewDone : SailModel -> Bool
@@ -3506,56 +3522,43 @@ crewDone model =
     model.crewTime /= Nothing
 
 
-{-| Host controls (room code, player count, copy link, start) for the host
-of a room. Once the whole crew is in port (`done`) the host can start the
-crew's next voyage. In portrait it sits below the HUD's status panel and the
+{-| The host's start button, the only host control of the room game HUD: in
+the room's lobby, and once the whole crew is in port (`done`, marked
+`crew-done`) for the crew's next voyage. Nothing while the voyage is under
+way or counting down (the HUD shows the countdown itself), and nothing for a
+joined player. In portrait it sits below the HUD's top bar and the
 countdown, which share the top of a narrow screen.
 -}
-hostHeader : Language -> Bool -> Maybe RoomState -> Html SailMsg
-hostHeader language done maybeRoom =
+hostStart : Language -> Bool -> Maybe RoomState -> Html SailMsg
+hostStart language done maybeRoom =
     case maybeRoom of
         Just room ->
-            case room.role of
-                HostCommentator ->
-                    div
-                        [ Attr.class "absolute top-[200px] landscape:top-3 inset-x-0 mx-auto w-fit max-w-[calc(100%-16px)] z-40 flex flex-wrap justify-center items-center gap-2 landscape:gap-3 px-3 landscape:px-4 py-2 rounded-2xl bg-brand/90 backdrop-blur-md border border-white/10 shadow-2xl pointer-events-auto"
-                        , Attr.attribute "data-testid" "host-header"
-                        ]
-                        [ span [ Attr.class "font-mono font-extrabold text-sky-400 text-xs px-2.5 py-1 rounded-lg bg-sky-500/10 border border-sky-500/30 whitespace-nowrap" ]
-                            [ text (T.roomLabel language room.roomId) ]
-                        , span [ Attr.class "text-xs font-bold text-slate-300 tabular-nums whitespace-nowrap" ]
-                            [ text (T.playerCount language (List.length room.players) room.maxPlayers) ]
-                        , button
-                            [ Attr.type_ "button"
-                            , onClick CopyShareUrl
-                            , Attr.class "text-xs font-bold px-2.5 py-1 rounded-xl bg-slate-800 hover:bg-slate-700 active:scale-95 text-slate-200 whitespace-nowrap border border-white/10"
-                            ]
-                            [ text (T.copyLink language) ]
-                        , case ( room.status, done ) of
-                            ( Lobby, _ ) ->
-                                startButton language
+            case ( room.role, room.status, done ) of
+                ( HostCommentator, Lobby, _ ) ->
+                    hostStartBar [] language
 
-                            ( Multiplayer.Countdown n, _ ) ->
-                                statusChip "text-amber-400 bg-amber-500/10 border-amber-500/20"
-                                    (T.raceStatus language { countdown = Just n, finished = False })
+                ( HostCommentator, Multiplayer.Countdown _, _ ) ->
+                    text ""
 
-                            ( _, True ) ->
-                                span [ Attr.class "contents", Attr.attribute "data-testid" "crew-done" ]
-                                    [ statusChip "text-purple-400 bg-purple-500/10 border-purple-500/20"
-                                        (T.raceStatus language { countdown = Nothing, finished = True })
-                                    , startButton language
-                                    ]
+                ( HostCommentator, _, True ) ->
+                    hostStartBar [ Attr.attribute "data-testid" "crew-done" ] language
 
-                            ( _, False ) ->
-                                statusChip "text-emerald-400 bg-emerald-500/10 border-emerald-500/20"
-                                    (T.raceStatus language { countdown = Nothing, finished = False })
-                        ]
-
-                JoinedPlayer ->
+                _ ->
                     text ""
 
         Nothing ->
             text ""
+
+
+hostStartBar : List (Html.Attribute SailMsg) -> Language -> Html SailMsg
+hostStartBar attrs language =
+    div
+        ([ Attr.class "absolute top-[200px] landscape:top-3 inset-x-0 mx-auto w-fit z-40 pointer-events-auto"
+         , Attr.attribute "data-testid" "host-start"
+         ]
+            ++ attrs
+        )
+        [ startButton language ]
 
 
 startButton : Language -> Html SailMsg
@@ -3568,16 +3571,9 @@ startButton language =
         [ text (T.startRace language) ]
 
 
-statusChip : String -> String -> Html msg
-statusChip colours label =
-    span [ Attr.class ("text-xs font-extrabold uppercase tracking-wider px-2.5 py-1 rounded-lg border whitespace-nowrap " ++ colours) ]
-        [ text label ]
-
-
 {-| Who is in the room, while it waits in its lobby: every seat, with the
 name of the player in it or an open seat. It sits above the start hint, and
-in landscape between the steering and the sail buttons; in portrait above
-the room pill too.
+in landscape between the steering and the sail buttons.
 -}
 lobbyRoster : Language -> Maybe RoomState -> Html SailMsg
 lobbyRoster language maybeRoom =
@@ -3623,24 +3619,3 @@ rosterSeat language room slot =
                 , Attr.title (T.slotLabel language slot)
                 ]
                 [ text (T.slotOpen language slot) ]
-
-
-{-| Name tag of another player in the room: slot, name, speed and whether
-they finished.
--}
-playerBadge : Language -> Multiplayer.RemotePlayer -> Html msg
-playerBadge language p =
-    div
-        [ Attr.class "flex items-center gap-2 px-2.5 py-1 rounded-xl bg-slate-900/80 backdrop-blur-md border border-white/10 shadow-lg"
-        , Attr.attribute "data-testid" "player-badge"
-        ]
-        [ span [ Attr.class ("px-1.5 py-0.5 rounded text-[10px] font-black uppercase " ++ Multiplayer.slotBadgeClass p.slot) ]
-            [ text ("P" ++ String.fromInt p.slot) ]
-        , span [ Attr.class "text-xs font-bold text-white truncate max-w-[110px]" ] [ text p.name ]
-        , span [ Attr.class "text-xs font-mono font-bold text-sky-400" ] [ text (String.fromInt (round (p.speed * 1.94)) ++ " kn") ]
-        , if p.finished then
-            span [ Attr.class "text-xs font-black text-emerald-400" ] [ text (T.finishedBadge language) ]
-
-          else
-            text ""
-        ]

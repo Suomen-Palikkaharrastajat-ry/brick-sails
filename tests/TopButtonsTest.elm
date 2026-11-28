@@ -60,6 +60,7 @@ hudConfig showHelp =
     , showHelp = showHelp
     , goals = []
     , hintVisible = True
+    , room = Nothing
     , actions =
         { onSteer = \_ _ -> Other
         , onRaiseSail = Other

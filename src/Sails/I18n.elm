@@ -138,6 +138,9 @@ module Sails.I18n exposing
     , roomCodeLabel
     , roomCodePlaceholder
     , roomLabel
+    , roomQrButton
+    , roomQrCaption
+    , roomQrTitle
     , sailAgain
     , sailLevelName
     , sailLevelTitle
@@ -1771,6 +1774,9 @@ allPhrases =
     , ( "shareCopied", shareCopied )
     , ( "shareDownloadIo", shareDownloadIo )
     , ( "closeDialog", closeDialog )
+    , ( "roomQrButton", roomQrButton )
+    , ( "roomQrTitle", roomQrTitle )
+    , ( "roomQrCaption", roomQrCaption )
     ]
 
 
@@ -2176,3 +2182,24 @@ shareDownloadIo lang =
 closeDialog : Language -> String
 closeDialog lang =
     pick lang "Sulje" "Close"
+
+
+{-| Label of the room game HUD's icon button that shows the room's QR code.
+-}
+roomQrButton : Language -> String
+roomQrButton lang =
+    pick lang "Näytä huoneen QR-koodi" "Show the room QR code"
+
+
+{-| Title of the room QR code dialog.
+-}
+roomQrTitle : Language -> String
+roomQrTitle lang =
+    pick lang "Kutsu mukaan" "Invite players"
+
+
+{-| Caption under the room QR code, above the room code printed large.
+-}
+roomQrCaption : Language -> String
+roomQrCaption lang =
+    pick lang "Skannaa koodi puhelimella tai syötä huoneen koodi:" "Scan the code with a phone, or enter the room code:"

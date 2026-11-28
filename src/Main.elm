@@ -417,6 +417,7 @@ personalBest model =
 newSail : Maybe Multiplayer.RoomState -> Model -> Sail.SailModel
 newSail room model =
     Sail.initSail model.language model.boat model.course model.audioMuted (personalBest model) room model.tilt model.viewportWidth model.viewportHeight
+        |> Sail.setShareBase model.baseUrl
 
 
 silenceAudio : Cmd msg

@@ -104,6 +104,7 @@ hudConfig visible goals =
     , showHelp = False
     , goals = goals
     , hintVisible = visible
+    , room = Nothing
     , actions =
         { onSteer = \_ _ -> ()
         , onRaiseSail = ()
