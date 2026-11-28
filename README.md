@@ -1,6 +1,6 @@
-# Vaarallisilla vesillä (Brick Sails)
+# Maata näkyvissä! (Brick Sails)
 
-Vaarallisilla vesillä (Brick Sails) is a toy boat sea adventure by Suomen Palikkaharrastajat ry: ride the trade winds in a little brick-built ship past reefs and palm coves, hunt for treasure and fight the pirate fleet.
+Maata näkyvissä! (Brick Sails) is a toy boat sea adventure by Suomen Palikkaharrastajat ry: ride the trade winds in a little brick-built ship past reefs and palm coves, hunt for treasure and fight the pirate fleet.
 
 It runs on the shared Brick Frame game layer of `brick-studio` (git submodule
 `vendor/brick-studio`), which also brings in the family branding from

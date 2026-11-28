@@ -248,7 +248,7 @@ pick lang fi en =
 title : Language -> String
 title lang =
     -- The game name is the same in both languages, so it is not a translated phrase.
-    pick lang "Vaarallisilla vesillä" "Vaarallisilla vesillä"
+    pick lang "Maata näkyvissä!" "Maata näkyvissä!"
 
 
 subtitle : Language -> String
@@ -1908,14 +1908,14 @@ qrScanOpened lang =
 -}
 qrScanRacerLink : Language -> String
 qrScanRacerLink lang =
-    pick lang "Tämä QR-koodi on Pienajojen linkki, ei laiva. Skannaa Vaarallisilla vesillä -pelin laivan koodi." "This QR code is a Brick Racer link, not a ship. Scan a ship shared from Brick Sails."
+    pick lang "Tämä QR-koodi on Pienajojen linkki, ei laiva. Skannaa Maata näkyvissä! -pelin laivan koodi." "This QR code is a Brick Racer link, not a ship. Scan a ship shared from Brick Sails."
 
 
 {-| A scanned code is a Brick Play link.
 -}
 qrScanPlayLink : Language -> String
 qrScanPlayLink lang =
-    pick lang "Tämä QR-koodi on Rakenna-sovelluksen linkki, ei laiva. Skannaa Vaarallisilla vesillä -pelin laivan koodi." "This QR code is a Brick Play link, not a ship. Scan a ship shared from Brick Sails."
+    pick lang "Tämä QR-koodi on Rakenna-sovelluksen linkki, ei laiva. Skannaa Maata näkyvissä! -pelin laivan koodi." "This QR code is a Brick Play link, not a ship. Scan a ship shared from Brick Sails."
 
 
 {-| A scanned code is a room invitation, not a build.
