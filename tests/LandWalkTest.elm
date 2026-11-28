@@ -339,7 +339,9 @@ suite =
                     let
                         -- Turned to face away from the island's centre
                         -- (heading 0 along +X, 90 along -Z) and walked
-                        -- forward far beyond the rim.
+                        -- forward far beyond the rim. No ships about, so no
+                        -- pirate band lands to catch the party in those 30 s
+                        -- (`LandPirateTest`).
                         outward =
                             case onFoot.landParty of
                                 Ashore shore ->
@@ -347,7 +349,7 @@ suite =
                                         p =
                                             partyAt onFoot
                                     in
-                                    { onFoot | landParty = Ashore { shore | heading = atan2 (island.z - p.z) (p.x - island.x) * 180 / pi } }
+                                    { onFoot | pirates = [], landParty = Ashore { shore | heading = atan2 (island.z - p.z) (p.x - island.x) * 180 / pi } }
 
                                 Aboard ->
                                     onFoot

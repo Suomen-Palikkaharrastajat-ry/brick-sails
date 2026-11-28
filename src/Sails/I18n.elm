@@ -5,6 +5,7 @@ module Sails.I18n exposing
     , anchorWeighedToast
     , backToBoats
     , backToCourse
+    , bandLandedToast
     , bestLine
     , biomeName
     , blueCoatsName
@@ -100,6 +101,7 @@ module Sails.I18n exposing
     , nextHarbourTitle
     , openPasted
     , overpoweredTitle
+    , partyCaughtToast
     , pasteFromClipboard
     , pastePlaceholder
     , personalBestLine
@@ -1084,6 +1086,35 @@ factionBoardingToast faction lang =
             pick lang "Punitakit kimppuun!" "RedCoats boarded!"
 
 
+{-| A faction ship put a band of pirates ashore after the land party.
+-}
+bandLandedToast : Faction -> Lang -> String
+bandLandedToast faction lang =
+    case faction of
+        Pirates ->
+            pick lang "Merirosvot rantautuvat! Juokse!" "Pirates landing! Run!"
+
+        BlueCoats ->
+            pick lang "Sinitakit rantautuvat! Juokse!" "BlueCoats landing! Run!"
+
+        RedCoats ->
+            pick lang "Punitakit rantautuvat! Juokse!" "RedCoats landing! Run!"
+
+
+{-| The pirate band caught the land party and took it back to the ship,
+with the coins it took (none shown when the purse was empty).
+-}
+partyCaughtToast : Lang -> Int -> String
+partyCaughtToast lang coins =
+    pick lang "Maihinnousuryhmä kiinni!" "Land party caught!"
+        ++ (if coins > 0 then
+                " -" ++ coinCount lang coins
+
+            else
+                ""
+           )
+
+
 {-| A cannon ball sank a faction patrol ship.
 -}
 factionSunkToast : Faction -> Lang -> String
@@ -1607,6 +1638,10 @@ allPhrases =
     , ( "factionBoardingToast Pirates", factionBoardingToast Pirates )
     , ( "factionBoardingToast BlueCoats", factionBoardingToast BlueCoats )
     , ( "factionBoardingToast RedCoats", factionBoardingToast RedCoats )
+    , ( "bandLandedToast Pirates", bandLandedToast Pirates )
+    , ( "bandLandedToast BlueCoats", bandLandedToast BlueCoats )
+    , ( "bandLandedToast RedCoats", bandLandedToast RedCoats )
+    , ( "partyCaughtToast", \l -> partyCaughtToast l 15 )
     , ( "factionSunkToast Pirates", factionSunkToast Pirates )
     , ( "factionSunkToast BlueCoats", factionSunkToast BlueCoats )
     , ( "factionSunkToast RedCoats", factionSunkToast RedCoats )

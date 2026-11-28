@@ -174,6 +174,11 @@ type alias SailModel =
     , -- The X marks of the land treasure (`LandParty.landTreasures`), one
       -- per island that is not a skerry, the same on every seat and run.
       landTreasures : List LandParty.LandTreasure
+    , -- The pirate band after the land party (`LandParty.Band`): a fresh
+      -- one (its clock at 0, nobody ashore) on every landing, `Nothing`
+      -- while the party is aboard, so it goes on every new start, wreck
+      -- and boarding, and at most one band lands per visit.
+      band : Maybe LandParty.Band
     }
 
 
@@ -535,6 +540,7 @@ initSailWith cachedIslands language boat baseCourse audioMuted pb maybeMulti til
     , graphics = { lost = False, generation = 0, lostMs = 0, retries = 0 }
     , landParty = LandParty.aboard
     , landTreasures = LandParty.landTreasures islandMeshes
+    , band = Nothing
     }
 
 
@@ -947,6 +953,29 @@ buildHudGoals model =
                 Aboard ->
                     Nothing
 
+        -- 5. Ashore with a pirate band landed: the nearest of its pirates,
+        -- from the party, as a pirate ship's badge.
+        bandGoal =
+            case ( model.landParty, model.band ) of
+                ( Ashore shore, Just band ) ->
+                    band.pirates
+                        |> List.sortBy (Physics.horizontalDistance shore.position)
+                        |> List.head
+                        |> Maybe.andThen
+                            (\pos ->
+                                HUD.goalBearing (Vec3.toRecord shore.position) (Vec3.toRecord pos)
+                                    |> Maybe.map
+                                        (\worldBearing ->
+                                            { kind = HUD.PirateGoal
+                                            , angleDeg = HUD.goalScreenAngle camBearing worldBearing
+                                            , distanceM = Physics.horizontalDistance shore.position pos
+                                            }
+                                        )
+                            )
+
+                _ ->
+                    Nothing
+
         pirateGoal =
             (afloatPirates model |> List.map (\( _, pstate ) -> pstate.position))
                 ++ ghostPositions
@@ -957,7 +986,7 @@ buildHudGoals model =
                 |> Maybe.andThen (\( _, ppos ) -> calcGoal HUD.PirateGoal ppos)
     in
     -- Closest first; HUD.shownGoals drops those the boat is on.
-    HUD.shownGoals (List.filterMap identity [ harbourGoal, standardGoal, pirateGoal, landTreasureGoal ])
+    HUD.shownGoals (List.filterMap identity [ harbourGoal, standardGoal, pirateGoal, landTreasureGoal, bandGoal ])
 
 
 update : SailMsg -> SailModel -> ( SailModel, Cmd SailMsg )
@@ -1385,7 +1414,7 @@ updateVoyage msg model =
             case ( model.landParty, LandParty.nearestIsland model.course.islands model.state.position ) of
                 ( Aboard, Just ( index, isl ) ) ->
                     if LandParty.canLand (landingFacts model) then
-                        ( { model | landParty = Ashore (landOn index isl model.state.position) }, Cmd.none )
+                        ( { model | landParty = Ashore (landOn index isl model.state.position), band = Just LandParty.newBand }, Cmd.none )
 
                     else
                         ( model, Cmd.none )
@@ -2372,12 +2401,24 @@ tick dt model =
 
         -- The land party on foot digs up an X it walks onto: the party's
         -- position counts, never the boat's (`LandParty.collectLandTreasure`).
-        ( scored, landDug ) =
+        ( landScored, landDug ) =
             if racing then
-                LandParty.collectLandTreasure landParty model.landTreasures seaScored
+                LandParty.collectLandTreasure walked model.landTreasures seaScored
 
             else
                 ( seaScored, [] )
+
+        -- Caught by the pirate band: they take `Coins.pirateBoarded` of
+        -- the coins, never below 0; treasure already dug up stays.
+        scored =
+            if caught then
+                { landScored | coins = max 0 (landScored.coins - Coins.pirateBoarded) }
+
+            else
+                landScored
+
+        caughtCoins =
+            landScored.coins - scored.coins
 
         landCoins =
             Coins.treasureChest * List.length landDug
@@ -2495,8 +2536,22 @@ tick dt model =
             else
                 Nothing
 
+        -- The pirate band coming ashore, by the faction of its ship, and
+        -- the party caught.
+        bandToast =
+            case bandLanding of
+                Just l ->
+                    Just ( T.bandLandedToast l.faction model.language, 2.2 )
+
+                Nothing ->
+                    if caught then
+                        Just ( T.partyCaughtToast model.language caughtCoins, 2.2 )
+
+                    else
+                        Nothing
+
         toast =
-            case List.filterMap identity [ ghostToast, reefToast, regalia.toast, hullToast, passToast, harbourToast, treasureToast, hitToast ] of
+            case List.filterMap identity [ bandToast, ghostToast, reefToast, regalia.toast, hullToast, passToast, harbourToast, treasureToast, hitToast ] of
                 t :: _ ->
                     Just t
 
@@ -2651,12 +2706,65 @@ tick dt model =
         -- The land party ashore after this frame's walk (`walkParty`);
         -- back on board at once when the ship is wrecked (also mid-way
         -- through the walk there or back).
-        landParty =
+        walked =
             if Hull.wrecked hull then
                 Aboard
 
             else
                 walkParty dt model
+
+        -- The pirate band (`LandParty.Band`) after this frame, while the
+        -- race is on: its clock runs while the party is on foot; when due
+        -- (`LandParty.bandDue`) the nearest hostile ship afloat lands it
+        -- (`bandLanding`, none if no hostile ship is afloat); landed, it
+        -- walks at the party, and catches it (`caught`) from the next frame.
+        ( steppedBand, bandLanding, caught ) =
+            case ( walked, model.band ) of
+                ( Ashore shore, Just b ) ->
+                    case ( racing, List.head (List.drop shore.island model.course.islands) ) of
+                        ( True, Just isl ) ->
+                            let
+                                stepped =
+                                    LandParty.pirateStep dt isl shore b
+
+                                landing =
+                                    if LandParty.bandDue shore stepped then
+                                        LandParty.pirateLanding model.playerFaction
+                                            isl
+                                            shore.position
+                                            (List.map (\( p, ps ) -> ( p.faction, ps.position )) piratesNow)
+
+                                    else
+                                        Nothing
+                            in
+                            case landing of
+                                Just l ->
+                                    ( Just (LandParty.landBand isl shore.position l stepped), landing, False )
+
+                                Nothing ->
+                                    ( Just stepped, Nothing, LandParty.captured shore stepped )
+
+                        _ ->
+                            ( Just b, Nothing, False )
+
+                _ ->
+                    ( model.band, Nothing, False )
+
+        -- Caught, the party is taken back to the ship at once.
+        landParty =
+            if caught then
+                Aboard
+
+            else
+                walked
+
+        -- No band while the party is aboard: the next landing starts afresh.
+        band =
+            if landParty == Aboard then
+                Nothing
+
+            else
+                steppedBand
 
         -- Back on board this frame: the HUD hides the steering and Walk
         -- buttons at anchor, so their pointer-up never comes.
@@ -2871,6 +2979,9 @@ tick dt model =
         , structures = structures
         , damageMarks = damageMarks
         , landParty = landParty
+        , band = band
+        , keyWalkForward = model.keyWalkForward && not boarded
+        , keyWalkBack = model.keyWalkBack && not boarded
         , touchLeft = model.touchLeft && not boarded
         , touchRight = model.touchRight && not boarded
         , touchWalk = model.touchWalk && not boarded
@@ -3151,6 +3262,7 @@ viewRace model callbacks maybeRoom =
             , structures = model.structures
             , damageMarks = shipMarksFollow slottedBoats model.damageMarks
             , landParty = model.landParty
+            , band = model.band
             }
     in
     div

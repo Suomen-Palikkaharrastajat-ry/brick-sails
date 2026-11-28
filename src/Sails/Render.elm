@@ -4,6 +4,8 @@ module Sails.Render exposing
     , RenderBoat
     , anchorChainEntities
     , ballEntity
+    , bandFigure
+    , bandProp
     , crewFigure
     , crewHats
     , crewPlacement
@@ -25,7 +27,8 @@ the hub island, the harbour piers, the pirate arch
 over the final harbour, the decoration on the water (coral reefs, a wreck,
 sea arches), cannonballs, the towns and the treasure on
 the islands, the toy boats, the land party of three microfigures while it
-is ashore (`crewFigure`), the red X of each land treasure not dug up yet
+is ashore (`crewFigure`), the pirate band after it once landed
+(`bandFigure`), the red X of each land treasure not dug up yet
 (`landX`), and the weather (spray, rain or snow, and
 lightning).
 
@@ -168,6 +171,7 @@ propSources map =
     , ( "92338-f1.dat", BrickModels.singlePart "92338-f1.dat" )
     ]
         ++ List.indexedMap (\i _ -> ( crewProp i, crewFigure i )) crewHats
+        ++ List.map (\i -> ( bandProp i, bandFigure i )) (List.range 0 (LandParty.bandSize - 1))
         ++ [ ( landXProp, landX ) ]
         ++ IslandDecor.propSources (IslandDecor.lookFor map).snow
 
@@ -260,6 +264,7 @@ renderWorld :
         , structures : Structures.State
         , damageMarks : DamageMarks.Pool
         , landParty : LandParty.Party
+        , band : Maybe LandParty.Band
         , landTreasures : List LandParty.LandTreasure
         }
     -> Int
@@ -328,6 +333,7 @@ renderWorld canvasAttributes cam scene width height =
                 ++ List.concatMap (rubbleEntities inView draw) (Structures.rubble scene.structures)
                 ++ treasureEntities inView ctx width height scene.scenery scene.time scene.treasureFound scene.course.treasures
                 ++ landPartyEntities inView draw scene.course scene.landParty
+                ++ bandEntities inView draw scene.band
                 ++ List.concatMap (landXEntities inView ctx draw) scene.landTreasures
                 ++ List.concatMap (harbourEntities inView ctx width height scene.scenery draw scene.time scene.nextIndex scene.harbourDamage scene.course) scene.course.waypoints
                 ++ List.concatMap (boatEntities ctx width height draw) visibleBoats
@@ -1727,6 +1733,76 @@ landPartyEntities inView draw course party =
 
                 Nothing ->
                     []
+
+
+{-| The prop name of the pirate `i` (0 to `LandParty.bandSize` - 1) of
+the band after the land party.
+-}
+bandProp : Int -> String
+bandProp i =
+    "dec:pirate-" ++ String.fromInt i
+
+
+{-| LDraw colours of a band pirate: a red body and a black hat.
+-}
+bandBody : Int
+bandBody =
+    4
+
+
+bandHat : Int
+bandHat =
+    0
+
+
+{-| A band pirate microfigure as LDraw text, built as a crew figure
+(`crewFigure`: body 3005, yellow head 3062b, cone hat 4589 on a 1 x 1 stack
+at x = z = `crewCentre`), in `bandBody` red with a `bandHat` black hat.
+-}
+bandFigure : Int -> String
+bandFigure i =
+    let
+        line colour y file =
+            "1 " ++ String.fromInt colour ++ " 10 " ++ String.fromInt y ++ " 10 1 0 0 0 1 0 0 0 1 " ++ file
+    in
+    String.join "\n"
+        [ "0 FILE dec-pirate-" ++ String.fromInt i ++ ".ldr"
+        , "0 Name: Brick Sails pirate band " ++ String.fromInt i
+        , "0 Author: Brick Sails"
+        , "0 BFC CERTIFY CCW"
+        , line bandBody -24 "3005.dat"
+        , line 14 -48 "3062b.dat"
+        , line bandHat -72 "4589.dat"
+        ]
+
+
+{-| The pirate band ashore once landed: one figure per pirate at its
+position (already on the island's ground), facing the band's heading, each
+drawn only when in view. Nothing before it lands or with no band.
+-}
+bandEntities : (Vec3 -> Float -> Bool) -> Draw -> Maybe LandParty.Band -> List WebGL.Entity
+bandEntities inView draw band =
+    case band of
+        Just b ->
+            let
+                rad =
+                    degrees b.heading
+
+                figure i pos =
+                    let
+                        p =
+                            Vec3.toRecord pos
+                    in
+                    if inView (vec3 p.x (p.y + 1.3) p.z) 1.5 then
+                        draw.prop (bandProp i) (crewPlacement p.x p.y p.z rad) plain
+
+                    else
+                        []
+            in
+            List.concat (List.indexedMap figure b.pirates)
+
+        Nothing ->
+            []
 
 
 {-| The prop name of a land treasure's X (`landX`).
