@@ -7,6 +7,7 @@ module Sails.IslandMesh exposing
     , build
     , farMeshes
     , forCourse
+    , groundHeight
     , isLandmark
     , proxyTriangles
     , splitFar
@@ -397,42 +398,31 @@ triangles palette isl =
         r =
             isl.radius
 
-        beachH =
-            Physics.beachHeight isl
-
-        grassH =
-            Physics.grassHeight isl
-
-        shoreH =
-            0.5 * (beachH + grassH)
-
         hillH =
-            -0.6 + 0.94 * isl.height
+            summitHeight isl
 
-        seabedY =
-            min -1.8 (beachH - 1.5)
-
-        beachCol =
-            BrickLook.colour palette.beach
-
-        shoreCol =
-            BrickLook.colour palette.shore
-
-        grassCol =
-            BrickLook.colour palette.grass
+        bands =
+            List.map2
+                (\band color ->
+                    { outerRadius = band.outerRadius
+                    , outerY = band.outerY
+                    , innerRadius = band.innerRadius
+                    , innerY = band.innerY
+                    , color = color
+                    }
+                )
+                (heightBands isl)
+                [ BrickLook.colour palette.beach
+                , BrickLook.colour palette.beach
+                , BrickLook.colour palette.shore
+                , BrickLook.colour palette.shore
+                , BrickLook.colour palette.grass
+                , BrickLook.colour palette.grass
+                , BrickLook.colour palette.hill
+                ]
 
         hillCol =
             BrickLook.colour palette.hill
-
-        bands =
-            [ { outerRadius = prof.seabedShare * r, outerY = seabedY, innerRadius = prof.beachOuterShare * r, innerY = beachH, color = beachCol }
-            , { outerRadius = prof.beachOuterShare * r, outerY = beachH, innerRadius = prof.beachInnerShare * r, innerY = beachH, color = beachCol }
-            , { outerRadius = prof.beachInnerShare * r, outerY = beachH, innerRadius = prof.shoreStepShare * r, innerY = shoreH, color = shoreCol }
-            , { outerRadius = prof.shoreStepShare * r, outerY = shoreH, innerRadius = prof.shoreInnerShare * r, innerY = shoreH, color = shoreCol }
-            , { outerRadius = prof.shoreInnerShare * r, outerY = shoreH, innerRadius = prof.grassOuterShare * r, innerY = grassH, color = grassCol }
-            , { outerRadius = prof.grassOuterShare * r, outerY = grassH, innerRadius = prof.grassInnerShare * r, innerY = grassH, color = grassCol }
-            , { outerRadius = prof.grassInnerShare * r, outerY = grassH, innerRadius = prof.hillTopShare * r, innerY = hillH, color = hillCol }
-            ]
 
         n =
             prof.sectors
@@ -507,6 +497,94 @@ triangles palette isl =
     in
     List.concatMap (\band -> List.concatMap (stripTris band) sectors) bands
         ++ List.map capTri sectors
+
+
+{-| The radial height profile of an island's shell, outermost band first:
+the sloped beach foundation, the beach terrace, the shore riser and terrace,
+the grass riser and plateau, and the hill slope up to the summit cap.
+-}
+heightBands : Island -> List { outerRadius : Float, outerY : Float, innerRadius : Float, innerY : Float }
+heightBands isl =
+    let
+        prof =
+            profileFor isl.role
+
+        r =
+            isl.radius
+
+        beachH =
+            Physics.beachHeight isl
+
+        grassH =
+            Physics.grassHeight isl
+
+        shoreH =
+            0.5 * (beachH + grassH)
+
+        hillH =
+            summitHeight isl
+
+        seabedY =
+            min -1.8 (beachH - 1.5)
+    in
+    [ { outerRadius = prof.seabedShare * r, outerY = seabedY, innerRadius = prof.beachOuterShare * r, innerY = beachH }
+    , { outerRadius = prof.beachOuterShare * r, outerY = beachH, innerRadius = prof.beachInnerShare * r, innerY = beachH }
+    , { outerRadius = prof.beachInnerShare * r, outerY = beachH, innerRadius = prof.shoreStepShare * r, innerY = shoreH }
+    , { outerRadius = prof.shoreStepShare * r, outerY = shoreH, innerRadius = prof.shoreInnerShare * r, innerY = shoreH }
+    , { outerRadius = prof.shoreInnerShare * r, outerY = shoreH, innerRadius = prof.grassOuterShare * r, innerY = grassH }
+    , { outerRadius = prof.grassOuterShare * r, outerY = grassH, innerRadius = prof.grassInnerShare * r, innerY = grassH }
+    , { outerRadius = prof.grassInnerShare * r, outerY = grassH, innerRadius = prof.hillTopShare * r, innerY = hillH }
+    ]
+
+
+summitHeight : Island -> Float
+summitHeight isl =
+    -0.6 + 0.94 * isl.height
+
+
+{-| Height (m, world Y) of an island's shell at a radial distance (m) from
+its centre, interpolating linearly across each band of the stepped profile
+(`triangles`): the summit cap inside the hill top, the bands' heights at
+their edges, and the seabed beyond the foot of the beach. It follows the
+shell's vertices, which lie exactly on each band's radius; between two
+vertices the polygon's edge runs up to `1 - cos (pi / sectors)` (under 4 %)
+closer in.
+-}
+groundHeight : Island -> Float -> Float
+groundHeight isl distance =
+    let
+        bands =
+            heightBands isl
+
+        inBand band =
+            distance >= band.innerRadius && distance <= band.outerRadius
+
+        lerp band =
+            let
+                span =
+                    band.outerRadius - band.innerRadius
+            in
+            if span <= 1.0e-9 then
+                band.innerY
+
+            else
+                band.innerY + (band.outerY - band.innerY) * (distance - band.innerRadius) / span
+    in
+    case List.filter inBand (List.reverse bands) |> List.head of
+        Just band ->
+            lerp band
+
+        Nothing ->
+            case List.head bands of
+                Just foot ->
+                    if distance > foot.outerRadius then
+                        foot.outerY
+
+                    else
+                        summitHeight isl
+
+                Nothing ->
+                    summitHeight isl
 
 
 profileFor : IslandRole -> Profile
