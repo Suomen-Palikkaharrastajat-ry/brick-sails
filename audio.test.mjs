@@ -137,7 +137,7 @@ FakeContext.created = 0
 
 globalThis.window = { AudioContext: FakeContext }
 
-const { createAudioEngine, resolveSound, SOUNDS, SFX_LIMITS, MUSIC_LIMITS } = await import('./audio.js')
+const { createAudioEngine, resolveSound, SOUNDS, AMBIENCE_VOICES, SFX_LIMITS, MUSIC_LIMITS } = await import('./audio.js')
 
 const sailing = {
   active: true,
@@ -191,6 +191,45 @@ test('every sound plays and then frees all of its nodes', () => {
     assert.equal(ctx.liveNodes(), baseline, `${kind} left nodes connected`)
     assert.equal(engine.sfxPool.size, 0, `${kind} kept its voice`)
   }
+})
+
+test('every gust, wave and creak plays and then frees all of its nodes', () => {
+  const { engine, ctx } = unlocked()
+  const baseline = ctx.liveNodes()
+  for (const kind of Object.keys(AMBIENCE_VOICES)) {
+    for (const strength of [0.2, 1]) {
+      const created = ctx.created
+      engine.playAmbience({ kind, dur: 2, strength, hz: 500 })
+      assert.ok(ctx.created > created, `${kind} made no nodes`)
+      ctx.advance(4)
+      assert.equal(ctx.liveNodes(), baseline, `${kind} left nodes connected`)
+      assert.equal(engine.sfxPool.size, 0, `${kind} kept its voice`)
+    }
+  }
+  engine.playAmbience({ kind: 'nope', dur: 1, strength: 1, hz: 400 })
+  assert.equal(engine.sfxPool.size, 0)
+})
+
+test('no constant wind or sea: the fixed graph has no looping sources', () => {
+  const { engine, ctx } = unlocked()
+  engine.updateContinuous(sailing)
+  assert.equal(ctx.sources.filter((s) => s.loop || s.stopAt === Infinity).length, 0)
+})
+
+test('while sailing, wind and waves come and go as single events', () => {
+  const { engine, ctx } = unlocked()
+  const kinds = []
+  const play = engine.playAmbience
+  engine.playAmbience = (event) => {
+    kinds.push(event.kind)
+    play(event)
+  }
+  for (let frame = 0; frame < 60 * 120; frame++) {
+    engine.updateContinuous(sailing)
+    ctx.advance(1 / 60)
+  }
+  assert.ok(kinds.includes('gust') && kinds.includes('swell'), kinds.join(','))
+  assert.ok(kinds.length < 60, `${kinds.length} events in two minutes`)
 })
 
 test('muted, nothing is made; unmuted again, sounds play', () => {

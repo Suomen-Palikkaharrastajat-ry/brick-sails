@@ -1,21 +1,32 @@
 /**
- * The sailing music of Brick Sails: a gentle, endless 6/8 sea-shanty lilt,
- * composed bar by bar from a seed. Pure (no Web Audio): `audio.js` asks for
- * the notes of each bar just ahead of time and plays them on three small
- * synth voices. Tested in `audio-music.test.mjs`.
+ * The sailing music of Brick Sails: a bright, playful pirate jig led by a
+ * glockenspiel. Pure (no Web Audio): `audio.js` asks for the notes of each
+ * bar just ahead of time and plays them on small synth voices. Tested in
+ * `audio-music.test.mjs`.
  *
- * Why it does not tire over a long voyage:
- * - Nothing loops verbatim: every bar's melody is drawn afresh from a seeded
- *   random walk over the chord, and sections of eight bars change texture
- *   (`SECTION_KINDS`): plain accompaniment, a tune on top, a sparse "breeze"
- *   with a high music-box line, and "rest" bars of almost nothing.
- * - The key moves every 32 bars (C, F, G major), so the colour shifts slowly.
- * - Soft timbres only (triangle bass, plucked chords, music box), at a low
- *   level under the sound effects.
+ * - 6/8 at a dotted-quarter pulse of 100 a minute (an eighth is 0.2 s, a
+ *   bar 1.2 s), in D Dorian: the minor-with-a-bright-sixth mode of many sea
+ *   shanties, sunny rather than spooky.
+ * - One written 16-bar tune (`TUNE`: an A and a B strain of eight bars,
+ *   19.2 s), whose last bar is a pickup back into its first, so it loops
+ *   seamlessly. Chords: Dm, C, G, Am (i, VII, IV, v).
+ * - Voices: `glock` (the lead, a glockenspiel / celesta bell), `harmony` (a
+ *   softer celesta a third below), `bass` (plucked "oom"), `chord` (a short
+ *   squeezebox "pah-pah" on the off-beats), `knock` (a woodblock) and `bell`
+ *   (high sparkles).
+ * - Passes of the loop change texture in a cycle of four (`PASS_KINDS`):
+ *   full, shanty (with harmony and woodblock), full again, then a light
+ *   breather (glockenspiel, soft bass and sparkles only). After each cycle
+ *   (64 bars, about 77 s) the key steps D, G, C Dorian, always at a loop
+ *   boundary.
+ * - The first pass plays the tune as written; later passes add seeded
+ *   ornaments on the weak eighths (neighbour notes, a passing note after a
+ *   long one), while the strong beats stay put, so the tune is always
+ *   recognisable but never quite verbatim.
  */
 
-/** Seconds per eighth note: a dotted-quarter pulse of 80 per minute. */
-export const EIGHTH = 0.25
+/** Seconds per eighth note: a dotted-quarter pulse of 100 per minute. */
+export const EIGHTH = 0.2
 
 /** Eighths per bar (6/8). */
 export const STEPS_PER_BAR = 6
@@ -23,44 +34,61 @@ export const STEPS_PER_BAR = 6
 /** Seconds per bar. */
 export const BAR_SECONDS = EIGHTH * STEPS_PER_BAR
 
-/** Bars per section, and sections per key. */
-export const SECTION_BARS = 8
-export const KEY_BARS = 32
+/** Bars in one loop of the tune, and loops before the key moves. */
+export const LOOP_BARS = 16
+export const PASSES_PER_KEY = 4
+export const KEY_BARS = LOOP_BARS * PASSES_PER_KEY
 
-/** Tonic offsets (semitones from C) the music moves through. */
-export const KEYS = [0, 5, -5]
+/** MIDI tonic (D4) and the key offsets (semitones) it moves through. */
+export const TONIC = 62
+export const KEYS = [0, 5, -2]
 
-/** Section textures. */
-export const SECTION_KINDS = ['calm', 'tune', 'breeze', 'rest']
+/** The Dorian mode, in semitones. */
+export const DORIAN = [0, 2, 3, 5, 7, 9, 10]
 
-/** The major scale, in semitones. */
-const MAJOR = [0, 2, 4, 5, 7, 9, 11]
+/** Textures of the passes of the loop, in turn. */
+export const PASS_KINDS = ['full', 'shanty', 'full', 'light']
 
-/** Four-bar chord progressions, as scale degrees (0 = I). */
-const PROGRESSIONS = [
-  [0, 3, 0, 4], // I  IV I  V
-  [0, 5, 3, 4], // I  vi IV V
-  [5, 3, 0, 4], // vi IV I  V
-  [0, 4, 5, 3], // I  V  vi IV
-  [3, 0, 4, 0], // IV I  V  I
+/** Chord of each bar of the loop, as a scale degree (0 = i = Dm). */
+export const CHORDS = [0, 0, 6, 6, 0, 3, 6, 0, 3, 3, 0, 0, 6, 6, 4, 0]
+
+/**
+ * The glockenspiel tune, one list per bar of `[step, degree, eighths]`:
+ * degree 7 is the tonic an octave above `TONIC` (D5), 14 two octaves (D6).
+ * Strong beats (steps 0 and 3) always land on a tone of the bar's chord.
+ */
+export const TUNE = [
+  // A strain
+  [[0, 11, 2], [2, 11, 1], [3, 11, 1], [4, 10, 1], [5, 9, 1]],
+  [[0, 7, 2], [2, 9, 1], [3, 11, 3]],
+  [[0, 10, 2], [2, 10, 1], [3, 10, 1], [4, 9, 1], [5, 8, 1]],
+  [[0, 8, 2], [2, 10, 1], [3, 13, 3]],
+  [[0, 11, 2], [2, 11, 1], [3, 11, 1], [4, 12, 1], [5, 13, 1]],
+  [[0, 14, 2], [2, 13, 1], [3, 12, 2], [5, 11, 1]],
+  [[0, 10, 1], [1, 11, 1], [2, 10, 1], [3, 8, 1], [4, 9, 1], [5, 8, 1]],
+  [[0, 7, 2], [2, 9, 1], [3, 11, 2], [5, 13, 1]],
+  // B strain
+  [[0, 14, 2], [2, 14, 1], [3, 12, 2], [5, 10, 1]],
+  [[0, 12, 1], [1, 13, 1], [2, 14, 1], [3, 14, 1], [4, 13, 1], [5, 12, 1]],
+  [[0, 11, 2], [2, 9, 1], [3, 11, 2], [5, 14, 1]],
+  [[0, 14, 2], [2, 13, 1], [3, 11, 3]],
+  [[0, 10, 2], [2, 12, 1], [3, 13, 2], [5, 12, 1]],
+  [[0, 10, 1], [1, 9, 1], [2, 8, 1], [3, 10, 3]],
+  [[0, 11, 2], [2, 13, 1], [3, 15, 2], [5, 12, 1]],
+  // The pickup (A, G) leads back into the first bar.
+  [[0, 14, 3], [3, 11, 2], [5, 10, 1]],
 ]
 
-/** Melody rhythms for one bar of 6/8: the eighths a note starts on. */
-const RHYTHMS = [
-  [0, 2, 3, 5],
-  [0, 3, 4],
-  [0, 1, 2, 3, 5],
-  [0, 3],
-  [0, 2, 4],
-  [0, 3, 5],
-]
+/** Lowest and highest tune degree an ornament may reach. */
+const DEGREE_RANGE = [7, 16]
 
-/** Note ranges (MIDI) of each voice. */
+/** Note ranges (MIDI) of each pitched voice, over all keys. */
 export const RANGES = {
-  bass: [40, 57],
+  bass: [36, 57],
   chord: [55, 74],
-  melody: [69, 88],
-  bell: [79, 98],
+  glock: [72, 98],
+  harmony: [67, 96],
+  bell: [84, 104],
 }
 
 /** A small deterministic PRNG (mulberry32). */
@@ -90,68 +118,30 @@ export function midiToHz(midi) {
   return 440 * Math.pow(2, (midi - 69) / 12)
 }
 
-/** The texture of section `index`: never two rests or three tunes in a row. */
-export function sectionKind(seed, index) {
-  if (index <= 0) return 'calm'
-  // Each section depends on the two before it: computed forwards once per
-  // seed and remembered (a voyage of an hour is about 300 sections).
-  let memo = sectionMemo.get(seed)
-  if (!memo) {
-    memo = ['calm']
-    sectionMemo.clear()
-    sectionMemo.set(seed, memo)
-  }
-  while (memo.length <= index) {
-    const i = memo.length
-    memo.push(nextSectionKind(seed, i, memo[i - 1], i >= 2 ? memo[i - 2] : 'calm'))
-  }
-  return memo[index]
+/** Texture of pass `pass` of the loop. */
+export function passKind(pass) {
+  return PASS_KINDS[((Math.floor(pass) % PASS_KINDS.length) + PASS_KINDS.length) % PASS_KINDS.length]
 }
 
-const sectionMemo = new Map()
-
-function nextSectionKind(seed, index, prev, prev2) {
-  const next = rng(hash(seed, index, 1))
-  const weights = { calm: 3, tune: 4, breeze: 2, rest: 1 }
-  if (prev === 'rest') weights.rest = 0
-  if (prev === 'tune' && prev2 === 'tune') weights.tune = 0
-  if (prev === 'breeze') weights.breeze = 0.5
-  const total = Object.values(weights).reduce((s, w) => s + w, 0)
-  let r = next() * total
-  for (const kind of SECTION_KINDS) {
-    r -= weights[kind]
-    if (r < 0) return kind
-  }
-  return 'calm'
-}
-
-/** Tonic of `bar` (semitones from C). */
+/** Key offset of `bar` (semitones from D). */
 export function keyOf(bar) {
   return KEYS[Math.floor(Math.max(0, bar) / KEY_BARS) % KEYS.length]
-}
-
-/** Scale-degree root of the chord of `bar`. */
-export function chordDegree(seed, bar) {
-  const phrase = Math.floor(bar / 4)
-  const prog = PROGRESSIONS[hash(seed, phrase, 2) % PROGRESSIONS.length]
-  return prog[bar % 4]
 }
 
 /** Semitone (from the tonic) of scale degree `d` (may exceed an octave). */
 function degreeSemis(d) {
   const oct = Math.floor(d / 7)
-  return MAJOR[((d % 7) + 7) % 7] + 12 * oct
+  return DORIAN[((d % 7) + 7) % 7] + 12 * oct
 }
 
-/** MIDI notes of the triad on degree `root` near `low`, in the key `tonic`. */
-function triad(tonic, root, low) {
-  const notes = [root, root + 2, root + 4].map((d) => 60 + tonic + degreeSemis(d))
-  return notes.map((n) => {
-    let m = n
-    while (m < low) m += 12
-    while (m >= low + 12) m -= 12
-    return m
-  })
+/** MIDI note of tune degree `d` in key `key`. */
+export function degreeMidi(d, key) {
+  return TONIC + key + degreeSemis(d)
+}
+
+/** Whether `midi` is in the Dorian mode of `key`. */
+export function inMode(midi, key) {
+  return DORIAN.includes((((midi - TONIC - key) % 12) + 12) % 12)
 }
 
 function fit(midi, [lo, hi]) {
@@ -161,78 +151,94 @@ function fit(midi, [lo, hi]) {
   return m
 }
 
-/** Whether `midi` is in the major scale of `tonic`. */
-export function inKey(midi, tonic) {
-  return MAJOR.includes((((midi - 60 - tonic) % 12) + 12) % 12)
+/** The triad on scale degree `root`, voiced from `low` up, in `key`. */
+function triad(key, root, low) {
+  return [root, root + 2, root + 4].map((d) => {
+    let m = degreeMidi(d, key)
+    while (m < low) m += 12
+    while (m >= low + 12) m -= 12
+    return m
+  })
+}
+
+const clampDegree = (d) => (d < DEGREE_RANGE[0] ? DEGREE_RANGE[0] + 1 : d > DEGREE_RANGE[1] ? DEGREE_RANGE[1] - 1 : d)
+
+/**
+ * The tune notes of loop bar `inLoop` on pass `pass`: `[step, degree,
+ * eighths, ornament]`. Pass 0 is as written; later ones are ornamented on
+ * weak eighths only.
+ */
+export function tuneBar(seed, pass, inLoop) {
+  const written = TUNE[inLoop]
+  if (pass <= 0) return written.map(([s, d, len]) => [s, d, len, false])
+  const next = rng(hash(seed, pass * LOOP_BARS + inLoop, 5))
+  const taken = new Set(written.map(([s]) => s))
+  const notes = []
+  for (const [step, degree, len] of written) {
+    const strong = step === 0 || step === 3
+    if (!strong && next() < 0.25) {
+      notes.push([step, clampDegree(degree + pick(next, [-1, 1])), len, true])
+    } else {
+      notes.push([step, degree, len, false])
+    }
+    // A passing note after a long one, toward the next written note.
+    if (len >= 2 && !taken.has(step + 1) && step + 1 < STEPS_PER_BAR && next() < 0.2) {
+      notes.push([step + 1, clampDegree(degree + pick(next, [-1, 1, 2])), len - 1, true])
+      notes[notes.length - 2][2] = 1
+    }
+  }
+  return notes
 }
 
 /**
  * The notes of `bar`: a list of `{ step, voice, midi, length, vel }`, where
  * `step` is the eighth (0..5) the note starts on, `length` its ring in
- * seconds and `vel` its loudness (0..1). Voices: `bass`, `chord` (one event
- * per strum, its `midi` a list of three notes), `melody` and `bell`.
+ * seconds and `vel` its loudness (0..1). `chord` has a list of three notes
+ * for `midi`; `knock` (unpitched) has `midi: null`.
  */
 export function composeBar(seed, bar) {
   const b = Math.max(0, Math.floor(bar))
-  const tonic = keyOf(b)
-  const kind = sectionKind(seed, Math.floor(b / SECTION_BARS))
-  const inSection = b % SECTION_BARS
-  const root = chordDegree(seed, b)
+  const key = keyOf(b)
+  const pass = Math.floor(b / LOOP_BARS)
+  const inLoop = b % LOOP_BARS
+  const kind = passKind(pass)
+  const root = CHORDS[inLoop]
   const next = rng(hash(seed, b, 3))
   const events = []
+  const chord = triad(key, root, 57)
+  const bassRoot = fit(degreeMidi(root, key) - 24, RANGES.bass)
+  const bassFifth = fit(degreeMidi(root + 4, key) - 24, RANGES.bass)
+  const phraseEnd = inLoop % 4 === 3
+  const light = kind === 'light'
 
-  const bassRoot = fit(60 + tonic + degreeSemis(root) - 24, RANGES.bass)
-  const bassFifth = fit(bassRoot + 7, RANGES.bass)
-  const chord = triad(tonic, root, 60)
+  for (const [step, degree, len, ornament] of tuneBar(seed, pass, inLoop)) {
+    const strong = step === 0 || step === 3
+    const last = phraseEnd && step === 3
+    events.push({
+      step,
+      voice: 'glock',
+      midi: degreeMidi(degree, key),
+      length: last ? 1.6 : Math.min(1.4, 0.55 + 0.2 * len),
+      vel: (strong ? 0.8 : ornament ? 0.5 : 0.62) * (light ? 0.75 : 1),
+    })
+    if (kind === 'shanty' && strong) {
+      events.push({ step, voice: 'harmony', midi: degreeMidi(degree - 2, key), length: 0.9, vel: 0.45 })
+    }
+  }
 
-  if (kind === 'rest') {
-    // A breath: one soft strum on the downbeat, every other bar.
-    if (inSection % 2 === 0) events.push({ step: 0, voice: 'chord', midi: chord, length: 1.4, vel: 0.45 })
-    if (inSection % 4 === 0) events.push({ step: 0, voice: 'bass', midi: bassRoot, length: 1.2, vel: 0.5 })
+  if (light) {
+    events.push({ step: 0, voice: 'bass', midi: bassRoot, length: 1.0, vel: 0.5 })
+    if (phraseEnd) events.push({ step: 4, voice: 'bell', midi: fit(pick(next, chord) + 24, RANGES.bell), length: 1.2, vel: 0.45 })
     return events
   }
 
-  events.push({ step: 0, voice: 'bass', midi: bassRoot, length: 0.6, vel: 0.8 })
-  if (kind !== 'breeze') {
-    events.push({ step: 3, voice: 'bass', midi: next() < 0.7 ? bassFifth : bassRoot, length: 0.5, vel: 0.6 })
-    events.push({ step: 2, voice: 'chord', midi: chord, length: 0.35, vel: 0.5 })
-    events.push({ step: 5, voice: 'chord', midi: chord, length: 0.35, vel: 0.42 })
-  } else {
-    events.push({ step: 0, voice: 'chord', midi: chord, length: 1.1, vel: 0.35 })
+  events.push({ step: 0, voice: 'bass', midi: bassRoot, length: 0.45, vel: 0.85 })
+  events.push({ step: 3, voice: 'bass', midi: next() < 0.7 ? bassFifth : bassRoot, length: 0.4, vel: 0.7 })
+  events.push({ step: 2, voice: 'chord', midi: chord, length: 0.16, vel: 0.55 })
+  events.push({ step: 5, voice: 'chord', midi: chord, length: 0.16, vel: 0.48 })
+  if (kind === 'shanty') {
+    events.push({ step: 0, voice: 'knock', midi: null, length: 0.06, vel: 0.7 })
+    events.push({ step: 3, voice: 'knock', midi: null, length: 0.06, vel: 0.5 })
   }
-
-  if (kind === 'tune') {
-    // A random walk over the scale, landing on chord tones on strong beats;
-    // every fourth bar ends its phrase on one long chord tone.
-    const phraseEnd = inSection % 4 === 3
-    const rhythm = phraseEnd ? [0, 3] : pick(next, RHYTHMS)
-    const chordPcs = chord.map((n) => (n - 60 - tonic + 120) % 12)
-    let degree = 7 + root + pick(next, [0, 2, 4])
-    for (const step of rhythm) {
-      const strong = step === 0 || step === 3
-      if (!strong) degree += pick(next, [-2, -1, -1, 1, 1, 2])
-      let midi = fit(60 + tonic + degreeSemis(degree), RANGES.melody)
-      if (strong && !chordPcs.includes((midi - 60 - tonic + 120) % 12)) {
-        midi = fit(chord[Math.floor(next() * 3)] + 12, RANGES.melody)
-      }
-      const last = step === rhythm[rhythm.length - 1]
-      events.push({
-        step,
-        voice: 'melody',
-        midi,
-        length: phraseEnd && last ? 1.2 : 0.45,
-        vel: strong ? 0.75 : 0.55,
-      })
-    }
-  } else if (kind === 'breeze') {
-    // A few high music-box notes, like light on the water.
-    const count = next() < 0.5 ? 1 : 2
-    const steps = count === 1 ? [pick(next, [0, 3])] : [0, pick(next, [3, 4])]
-    for (const step of steps) {
-      const midi = fit(pick(next, chord) + 24, RANGES.bell)
-      events.push({ step, voice: 'bell', midi, length: 1.0, vel: 0.5 })
-    }
-  }
-
   return events
 }

@@ -6,10 +6,13 @@
  *
  * Built on the shared `BaseAudioEngine` (context, master gain, mute, unlock):
  *
- * - Ambience (per frame from `updateAudioState`): wind, water wash and a
- *   faint hull creak, plus a far-off gull now and then.
- * - Music (`audio-music.js`): an endless, gently varied 6/8 shanty lilt at a
- *   low level while the voyage is on, faded out when it is not.
+ * - Ambience (per frame from `updateAudioState`): no constant wind or sea
+ *   bed. The telemetry only sets how often and how hard single events come
+ *   (`audio-ambience.js`): a gust of wind swelling and dying away, a wave
+ *   rolling in and breaking, a hull creak when heeling, a far-off gull.
+ * - Music (`audio-music.js`): a glockenspiel-led 6/8 pirate jig in Dorian, a
+ *   16-bar loop with seeded ornaments, at a low level while the voyage is
+ *   on, faded out when it is not.
  * - One-shot sounds (`playSfx`, see `SOUNDS`): the events of `Sails.Sound`.
  *   The shared `Game.Audio` events (`impact`, `checkpoint`, ...) still work.
  * - UI clicks: a soft wooden tick for any button pressed on the page.
@@ -25,13 +28,10 @@
  * `unlock()` on it); the context is suspended while the page is hidden.
  */
 
-import {
-  BaseAudioEngine,
-  createNoiseLoop,
-  createOscillatorLoop,
-} from './vendor/packages/brick-frame-game/runtime/audio-engine.js'
+import { BaseAudioEngine, createPinkNoiseBuffer } from './vendor/packages/brick-frame-game/runtime/audio-engine.js'
 import { VoicePool } from './audio-voices.js'
 import { BAR_SECONDS, EIGHTH, composeBar, midiToHz } from './audio-music.js'
+import { initialAmbience, planAmbience } from './audio-ambience.js'
 
 /** Level of the effects bus and of the music bus (under the master gain). */
 export const SFX_LEVEL = 0.9
@@ -69,6 +69,9 @@ export const SFX_LIMITS = {
     ghostBanish: 1,
     click: 2,
     gull: 1,
+    gust: 2,
+    swell: 2,
+    creak: 1,
   },
   minInterval: {
     cannon: 0.06,
@@ -237,21 +240,161 @@ function thud(v, t, f, peak, decay = 0.22) {
   tone(v, { type: 'sine', f, f2: f * 0.45, t, attack: 0.003, decay, peak, glide: decay * 0.8 })
 }
 
-/** One music-box / marimba note. */
-function chime(v, t, midi, peak, decay = 0.4) {
-  chimes(v, t, [[0, midi, peak, decay]])
-}
-
 function plunk(v, t, s) {
   tone(v, { type: 'sine', f: vary(620, 0.1), f2: 180, t, attack: 0.003, decay: 0.12, peak: 0.32 * s, glide: 0.1 })
   noise(v, { t, dur: 0.42, type: 'bandpass', f: 1800, f2: 800, Q: 0.9, peak: 0.24 * s, attack: 0.015 })
   tone(v, { type: 'sine', f: vary(1000, 0.1), f2: 1600, t: t + 0.13, attack: 0.002, decay: 0.06, peak: 0.08 * s })
 }
 
+/**
+ * A cannon shot in four layers: a bright muzzle crack (near only), a deep
+ * sine "boom" dropping in pitch, a darkening blast of pink noise, and a
+ * later, softer rumble rolling away over the water. A far shot loses the
+ * crack and the highs, comes a moment late and rolls on longer.
+ */
 function cannonBoom(v, t, s, far) {
-  thud(v, t, vary(150), 0.55 * s, 0.28)
-  noise(v, { buffer: v.pink, t, dur: 0.34, type: 'lowpass', f: far ? 650 : 1500, f2: 220, peak: 0.55 * s, attack: 0.004 })
-  if (!far) tone(v, { type: 'triangle', f: vary(520), f2: 260, t, attack: 0.002, decay: 0.05, peak: 0.16 * s })
+  const at = far ? t + 0.05 : t
+  if (!far) {
+    noise(v, { t: at, dur: 0.07, type: 'bandpass', f: vary(2600), f2: 1100, Q: 0.8, peak: 0.34 * s, attack: 0.001 })
+    // The gun carriage knocking back on the deck.
+    tone(v, { type: 'triangle', f: vary(210), f2: 170, t: at + 0.05, attack: 0.002, decay: 0.08, peak: 0.12 * s })
+  }
+  thud(v, at, vary(far ? 95 : 125), (far ? 0.38 : 0.7) * s, far ? 0.55 : 0.45)
+  noise(v, { buffer: v.pink, t: at, dur: far ? 0.7 : 0.55, type: 'lowpass', f: far ? 520 : 2200, f2: 150, peak: (far ? 0.42 : 0.6) * s, attack: far ? 0.02 : 0.002 })
+  noise(v, { buffer: v.pink, t: at + (far ? 0.2 : 0.14), dur: far ? 1.1 : 0.85, type: 'lowpass', f: 380, f2: 100, peak: (far ? 0.2 : 0.22) * s, attack: 0.12 })
+}
+
+/* ── Ambience: single gusts, waves and creaks (see `audio-ambience.js`) ── */
+
+/** A gust: bandpassed air swelling, fluttering and dying away. */
+function gust(v, t, { dur, strength, hz }) {
+  const src = v.source(v.ctx.createBufferSource())
+  src.buffer = v.air
+  const bp = v.node(v.ctx.createBiquadFilter())
+  bp.type = 'bandpass'
+  bp.Q.value = 0.9
+  const rise = dur * (0.35 + 0.15 * Math.random())
+  bp.frequency.setValueAtTime(hz * 0.55, t)
+  bp.frequency.exponentialRampToValueAtTime(hz, t + rise)
+  bp.frequency.exponentialRampToValueAtTime(hz * 0.6, t + dur)
+  const peak = 0.06 + 0.22 * strength
+  const g = v.node(v.ctx.createGain())
+  g.gain.setValueAtTime(0.0001, t)
+  g.gain.exponentialRampToValueAtTime(peak * 0.55, t + rise * 0.5)
+  g.gain.exponentialRampToValueAtTime(peak, t + rise)
+  g.gain.exponentialRampToValueAtTime(peak * 0.45, t + rise + (dur - rise) * 0.4)
+  g.gain.exponentialRampToValueAtTime(0.0001, t + dur)
+  src.connect(bp)
+  bp.connect(g)
+  g.connect(v.out)
+  if (strength > 0.55) {
+    // A strong gust whistles faintly in the rigging.
+    const whistle = v.node(v.ctx.createBiquadFilter())
+    whistle.type = 'bandpass'
+    whistle.Q.value = 9
+    whistle.frequency.setValueAtTime(hz * 2.1, t)
+    whistle.frequency.exponentialRampToValueAtTime(hz * 2.7, t + rise)
+    whistle.frequency.exponentialRampToValueAtTime(hz * 2, t + dur)
+    const wg = envGain(v, t, 0.05 * strength, rise, dur - rise)
+    src.connect(whistle)
+    whistle.connect(wg)
+    wg.connect(v.out)
+  }
+  const room = Math.max(0, (v.air.duration ?? 1) - dur - 0.05)
+  src.start(t, Math.random() * room)
+  src.stop(t + dur + 0.05)
+}
+
+/** A wave rolling in under the hull, breaking with a fizz at its crest. */
+function swell(v, t, { dur, strength, hz }) {
+  const src = v.source(v.ctx.createBufferSource())
+  src.buffer = v.air
+  const lp = v.node(v.ctx.createBiquadFilter())
+  lp.type = 'lowpass'
+  const rise = dur * 0.45
+  lp.frequency.setValueAtTime(160, t)
+  lp.frequency.exponentialRampToValueAtTime(hz, t + rise)
+  lp.frequency.exponentialRampToValueAtTime(200, t + dur)
+  const g = envGain(v, t, 0.08 + 0.28 * strength, rise, dur - rise)
+  src.connect(lp)
+  lp.connect(g)
+  g.connect(v.out)
+  const room = Math.max(0, (v.air.duration ?? 1) - dur - 0.05)
+  src.start(t, Math.random() * room)
+  src.stop(t + dur + 0.05)
+  noise(v, { buffer: v.air, t: t + rise * 0.85, dur: dur * 0.5, type: 'bandpass', f: 2400, f2: 900, Q: 0.7, peak: 0.03 + 0.08 * strength, attack: 0.05 })
+  if (strength > 0.5) thud(v, t + rise, vary(140), 0.12 * strength, 0.15)
+}
+
+/** The hull groaning: a fast run of tiny sawtooth clicks, a ratchety "rrrk". */
+function creak(v, t, { dur, strength, hz }) {
+  const bp = v.node(v.ctx.createBiquadFilter())
+  bp.type = 'bandpass'
+  bp.frequency.value = hz * 4
+  bp.Q.value = 2
+  bp.connect(v.out)
+  const notes = []
+  const rate = 32 + 14 * Math.random()
+  const n = Math.max(3, Math.floor(dur * rate))
+  for (let i = 0; i < n; i++) {
+    const k = i / n
+    notes.push({ at: t + i / rate, f: hz * (1 + 0.25 * k), p: (0.05 + 0.07 * strength) * Math.sin(Math.PI * (0.15 + 0.85 * k)), decay: 0.012 })
+  }
+  strikes(v, { type: 'sawtooth', notes, dest: bp })
+}
+
+/** Ambience voices: `[priority, play(v, t, event)]`; the length is the event's. */
+export const AMBIENCE_VOICES = {
+  gust: [0, gust],
+  swell: [0, swell],
+  creak: [0, creak],
+}
+
+/* ── Music voices ──────────────────────────────────────────────────────── */
+
+/**
+ * Glockenspiel bar partials: `[ratio, amplitude, ring]`, the ring a fraction
+ * of the note's. The inharmonic 2.76 and 5.4 overtones of a struck metal
+ * bar give the bright, bell-like "ting"; the high ones die fast.
+ */
+export const GLOCK_PARTIALS = [
+  [1, 1, 1],
+  [2.76, 0.3, 0.22],
+  [5.4, 0.1, 0.06],
+]
+
+function glock(v, t, midi, peak, ring) {
+  const f = midiToHz(midi)
+  for (const [ratio, amp, d] of GLOCK_PARTIALS) {
+    tone(v, { type: 'sine', f: f * ratio, t, attack: 0.0015, decay: Math.max(0.04, ring * d), peak: peak * amp })
+  }
+}
+
+/** A softer celesta: a sine with a faint octave, a rounder mallet. */
+function celesta(v, t, midi, peak, ring) {
+  const f = midiToHz(midi)
+  tone(v, { type: 'sine', f, t, attack: 0.004, decay: ring, peak })
+  tone(v, { type: 'sine', f: f * 2, t, attack: 0.003, decay: ring * 0.3, peak: peak * 0.2 })
+}
+
+/** A squeezebox off-beat "pah": three sawtooth reeds through one lowpass. */
+function squeezebox(v, t, midis, peak, length) {
+  const filter = v.node(v.ctx.createBiquadFilter())
+  filter.type = 'lowpass'
+  filter.frequency.value = 1500
+  filter.Q.value = 0.8
+  const g = envGain(v, t, peak, 0.012, length)
+  filter.connect(g)
+  g.connect(v.out)
+  midis.forEach((m, i) => {
+    const osc = v.source(v.ctx.createOscillator())
+    osc.type = 'sawtooth'
+    // A hair out of tune, like reeds.
+    osc.frequency.setValueAtTime(midiToHz(m) * (1 + (i - 1) * 0.002), t)
+    osc.connect(filter)
+    osc.start(t + i * 0.006)
+    osc.stop(t + 0.012 + length + 0.04)
+  })
 }
 
 function crumble(v, t, s) {
@@ -454,9 +597,8 @@ export function createAudioEngine(initialMuted = false) {
   let sfxBus = null
   let musicBus = null
   let white = null
-  let wind = null
-  let wash = null
-  let creak = null
+  let air = null
+  let ambience = initialAmbience()
   const music = { playing: false, bar: 0, nextBarAt: 0, seed: 1, stoppedAt: -Infinity }
   let nextGullAt = Infinity
 
@@ -475,18 +617,19 @@ export function createAudioEngine(initialMuted = false) {
     sfxBus.gain.value = SFX_LEVEL
     sfxBus.connect(comp)
 
-    // Music: its own bus, a little darkened, silent until the voyage is on.
+    // A longer stretch of pink noise for gusts and waves (made once).
+    air = createPinkNoiseBuffer(ctx, 4)
+
+    // Music: its own bus, its very top softened, silent until the voyage is
+    // on. Open enough for the glockenspiel's sparkle.
     const musicTone = ctx.createBiquadFilter()
     musicTone.type = 'lowpass'
-    musicTone.frequency.value = 3200
+    musicTone.frequency.value = 9000
     musicTone.connect(masterGain)
     musicBus = ctx.createGain()
     musicBus.gain.value = 0
     musicBus.connect(musicTone)
 
-    wind = createNoiseLoop(ctx, noiseBuffer, masterGain, { type: 'bandpass', frequency: 350, Q: 0.9 })
-    wash = createNoiseLoop(ctx, noiseBuffer, masterGain, { type: 'lowpass', frequency: 180 })
-    creak = createOscillatorLoop(ctx, masterGain, { type: 'triangle', frequency: 55 })
   }
 
   // Only a real user gesture (the shared runtime's listeners) may make the
@@ -563,6 +706,7 @@ export function createAudioEngine(initialMuted = false) {
       out,
       white,
       pink: engine.noiseBuffer,
+      air: air ?? engine.noiseBuffer,
       node: (n) => {
         nodes.push(n)
         return n
@@ -600,6 +744,16 @@ export function createAudioEngine(initialMuted = false) {
     startVoice(sfxPool, sound.kind, t, length, priority, sfxBus, (v, at) => play(v, at, sound))
   }
 
+  /** One gust, wave or creak, `{ kind, dur, strength, hz }` (see `audio-ambience.js`). */
+  engine.playAmbience = function (event) {
+    if (engine.muted || !ready() || !sfxBus) return
+    const voice = AMBIENCE_VOICES[event?.kind]
+    if (!voice) return
+    const [priority, play] = voice
+    const t = engine.ctx.currentTime + 0.005
+    startVoice(sfxPool, event.kind, t, event.dur + 0.1, priority, sfxBus, (v, at) => play(v, at, event))
+  }
+
   /* ── Music ─────────────────────────────────────────────────────────── */
 
   function playNote(note, t) {
@@ -608,31 +762,28 @@ export function createAudioEngine(initialMuted = false) {
     switch (note.voice) {
       case 'bass':
         startVoice(musicPool, 'bass', t, length + 0.05, 2, musicBus, (v) => {
-          tone(v, { type: 'triangle', f: midiToHz(note.midi), t, attack: 0.012, decay: length, peak: 0.5 * vel })
+          tone(v, { type: 'triangle', f: midiToHz(note.midi), t, attack: 0.006, decay: length, peak: 0.45 * vel })
         })
         break
       case 'chord':
-        startVoice(musicPool, 'chord', t, length + 0.1, 1, musicBus, (v) => {
-          const g = envGain(v, t, 0.13 * vel, 0.01, length)
-          g.connect(v.out)
-          note.midi.forEach((m, i) => {
-            const osc = v.source(v.ctx.createOscillator())
-            osc.type = 'triangle'
-            osc.frequency.setValueAtTime(midiToHz(m), t)
-            osc.connect(g)
-            osc.start(t + i * 0.014)
-            osc.stop(t + length + 0.06)
-          })
-        })
+        startVoice(musicPool, 'chord', t, length + 0.1, 1, musicBus, (v) => squeezebox(v, t, note.midi, 0.07 * vel, length))
         break
-      case 'melody':
-        startVoice(musicPool, 'melody', t, length + 0.05, 2, musicBus, (v) => chime(v, t, note.midi, 0.3 * vel, length))
+      case 'glock':
+        startVoice(musicPool, 'glock', t, length + 0.05, 3, musicBus, (v) => glock(v, t, note.midi, 0.3 * vel, length))
+        break
+      case 'harmony':
+        startVoice(musicPool, 'harmony', t, length + 0.05, 1, musicBus, (v) => celesta(v, t, note.midi, 0.14 * vel, length))
         break
       case 'bell':
         startVoice(musicPool, 'bell', t, length + 0.05, 1, musicBus, (v) => {
           const f = midiToHz(note.midi)
-          tone(v, { type: 'sine', f, t, attack: 0.003, decay: length, peak: 0.16 * vel })
-          tone(v, { type: 'sine', f: f * 2.76, t, attack: 0.002, decay: length * 0.3, peak: 0.04 * vel })
+          tone(v, { type: 'sine', f, t, attack: 0.003, decay: length, peak: 0.12 * vel })
+          tone(v, { type: 'sine', f: f * 2.76, t, attack: 0.002, decay: length * 0.3, peak: 0.03 * vel })
+        })
+        break
+      case 'knock':
+        startVoice(musicPool, 'knock', t, length + 0.05, 0, musicBus, (v) => {
+          tone(v, { type: 'sine', f: 1250, f2: 900, t, attack: 0.001, decay: length, peak: 0.12 * vel })
         })
         break
       default:
@@ -671,28 +822,17 @@ export function createAudioEngine(initialMuted = false) {
     const now = engine.ctx.currentTime
 
     if (!telemetry.active || engine.muted) {
-      wind?.level.gain.setTargetAtTime(0, now, 0.05)
-      wash?.level.gain.setTargetAtTime(0, now, 0.05)
-      creak?.level.gain.setTargetAtTime(0, now, 0.05)
+      ambience = initialAmbience()
       musicBus?.gain.setTargetAtTime(0, now, 0.6)
       stopMusic(now)
       nextGullAt = Infinity
       return
     }
 
-    // Ambience, softer than the raw telemetry: it sits under the music.
-    const wg = 0.55 * Math.max(0, Math.min(1.0, telemetry.windGain ?? 0))
-    const wf = Math.max(100, Math.min(2400, telemetry.windHz ?? 350))
-    wind?.level.gain.setTargetAtTime(wg, now, 0.08)
-    wind?.filter.frequency.setTargetAtTime(wf, now, 0.08)
-
-    const wg2 = 0.8 * Math.max(0, Math.min(1.0, telemetry.washGain ?? 0))
-    const wf2 = Math.max(60, Math.min(900, telemetry.washHz ?? 180))
-    wash?.level.gain.setTargetAtTime(wg2, now, 0.08)
-    wash?.filter.frequency.setTargetAtTime(wf2, now, 0.08)
-
-    const cg = Math.max(0, Math.min(0.15, telemetry.hullGain ?? 0))
-    creak?.level.gain.setTargetAtTime(cg, now, 0.08)
+    // Wind and sea: single gusts and waves, never a constant bed.
+    const planned = planAmbience(ambience, now, telemetry)
+    ambience = planned.state
+    for (const event of planned.events) engine.playAmbience(event)
 
     musicBus?.gain.setTargetAtTime(MUSIC_LEVEL, now, 0.8)
     scheduleMusic(now)
