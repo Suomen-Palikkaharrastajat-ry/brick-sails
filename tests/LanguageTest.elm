@@ -74,5 +74,20 @@ suite =
                         , \_ -> Expect.equal "Governor's Crest repatriated!" (T.standardRepatriatedToast BlueCoats En)
                         ]
                         ()
+            , test "factions and citadels have Finnish and English names" <|
+                \_ ->
+                    Expect.all
+                        [ \_ -> Expect.equal "Merirosvot" (T.factionName Fi Pirates)
+                        , \_ -> Expect.equal "Pirates" (T.factionName En Pirates)
+                        , \_ -> Expect.equal "Sinitakit" (T.factionName Fi BlueCoats)
+                        , \_ -> Expect.equal "BlueCoats" (T.factionName En BlueCoats)
+                        , \_ -> Expect.equal "Punatakit" (T.factionName Fi RedCoats)
+                        , \_ -> Expect.equal "RedCoats" (T.factionName En RedCoats)
+                        , \_ -> Expect.equal "Salakuljettajan poukama" (T.citadelName Fi Pirates)
+                        , \_ -> Expect.equal "Smuggler's Reach" (T.citadelName En Pirates)
+                        , \_ -> Expect.equal "Kuvernöörin ankkuripaikka" (T.citadelName Fi BlueCoats)
+                        , \_ -> Expect.equal "Governor's Anchorage" (T.citadelName En BlueCoats)
+                        ]
+                        ()
             ]
         ]

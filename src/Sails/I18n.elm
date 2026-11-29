@@ -6,6 +6,7 @@ module Sails.I18n exposing
     , backToBoats
     , bandLandedToast
     , biomeName
+    , blueCoatsName
     , boatName
     , buildHistoryAge
     , buildHistoryCurrent
@@ -15,6 +16,7 @@ module Sails.I18n exposing
     , buildHistoryRestored
     , buildOwnShip
     , byChance
+    , citadelName
     , clipboardDenied
     , clipboardEmpty
     , clipboardUnavailable
@@ -36,6 +38,7 @@ module Sails.I18n exposing
     , editSeed
     , editShipButton
     , factionBoardingToast
+    , factionName
     , factionSunkToast
     , finalTimeLabel
     , finishToast
@@ -89,6 +92,7 @@ module Sails.I18n exposing
     , qrShareCaption
     , qrTooLarge
     , readyMadeHulls
+    , redCoatsName
     , reefScrapeToast
     , removeBuildLabel
     , restoreBuildLabel
@@ -821,6 +825,57 @@ finishToast lang =
     pick lang "SATAMASSA!" "LAND HO!"
 
 
+{-| Shown name of a faction in the War of the Three Ensigns.
+-}
+factionName : Language -> Faction -> String
+factionName lang faction =
+    case faction of
+        Pirates ->
+            piratesName lang
+
+        BlueCoats ->
+            blueCoatsName lang
+
+        RedCoats ->
+            redCoatsName lang
+
+
+{-| Pirate faction name.
+-}
+piratesName : Language -> String
+piratesName lang =
+    pick lang "Merirosvot" "Pirates"
+
+
+{-| BlueCoats faction name.
+-}
+blueCoatsName : Language -> String
+blueCoatsName lang =
+    pick lang "Sinitakit" "BlueCoats"
+
+
+{-| RedCoats faction name.
+-}
+redCoatsName : Language -> String
+redCoatsName lang =
+    pick lang "Punatakit" "RedCoats"
+
+
+{-| Shown name of each faction's stronghold citadel.
+-}
+citadelName : Language -> Faction -> String
+citadelName lang faction =
+    case faction of
+        Pirates ->
+            pick lang "Salakuljettajan poukama" "Smuggler's Reach"
+
+        BlueCoats ->
+            pick lang "Kuvernöörin ankkuripaikka" "Governor's Anchorage"
+
+        RedCoats ->
+            pick lang "Port Royal Palikka" "Port Royal Brick"
+
+
 {-| A faction ship came alongside and boarded the boat.
 -}
 factionBoardingToast : Faction -> Lang -> String
@@ -833,7 +888,7 @@ factionBoardingToast faction lang =
             pick lang "Sinitakit kimppuun!" "BlueCoats boarded!"
 
         RedCoats ->
-            pick lang "Punitakit kimppuun!" "RedCoats boarded!"
+            pick lang "Punatakit kimppuun!" "RedCoats boarded!"
 
 
 {-| A faction ship put a band of pirates ashore after the land party.
@@ -848,7 +903,7 @@ bandLandedToast faction lang =
             pick lang "Sinitakit rantautuvat! Juokse!" "BlueCoats landing! Run!"
 
         RedCoats ->
-            pick lang "Punitakit rantautuvat! Juokse!" "RedCoats landing! Run!"
+            pick lang "Punatakit rantautuvat! Juokse!" "RedCoats landing! Run!"
 
 
 {-| The pirate band caught the land party and took it back to the ship,
@@ -1197,6 +1252,12 @@ allPhrases =
     , ( "factionSunkToast Pirates", factionSunkToast Pirates )
     , ( "factionSunkToast BlueCoats", factionSunkToast BlueCoats )
     , ( "factionSunkToast RedCoats", factionSunkToast RedCoats )
+    , ( "faction Pirates", \l -> factionName l Pirates )
+    , ( "faction BlueCoats", \l -> factionName l BlueCoats )
+    , ( "faction RedCoats", \l -> factionName l RedCoats )
+    , ( "citadel Pirates", \l -> citadelName l Pirates )
+    , ( "citadel BlueCoats", \l -> citadelName l BlueCoats )
+    , ( "citadel RedCoats", \l -> citadelName l RedCoats )
     , ( "standardSeizedToast Pirates", standardSeizedToast Pirates )
     , ( "standardSeizedToast BlueCoats", standardSeizedToast BlueCoats )
     , ( "standardSeizedToast RedCoats", standardSeizedToast RedCoats )
