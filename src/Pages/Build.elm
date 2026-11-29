@@ -186,7 +186,7 @@ type alias Model =
     , shareBase : String
     , moveMode : Maybe (Set Int)
     , stepSize : StepSize
-    , lastTap : Maybe Int
+    , lastTap : Maybe { at : Int, selection : Set Int }
     }
 
 
@@ -895,10 +895,13 @@ updateModel msg model =
                 now =
                     Time.posixToMillis posix
 
+                selection =
+                    model.studio.selection
+
                 isSecondTap =
                     case model.lastTap of
                         Just previous ->
-                            now - previous <= doubleTapMs
+                            now - previous.at <= doubleTapMs && selection == previous.selection && not (Set.isEmpty selection)
 
                         Nothing ->
                             False
@@ -907,7 +910,7 @@ updateModel msg model =
                 ( openMoveMode { model | lastTap = Nothing }, Cmd.none, Stay )
 
             else
-                ( { model | lastTap = Just now }, Cmd.none, Stay )
+                ( { model | lastTap = Just { at = now, selection = selection } }, Cmd.none, Stay )
 
         CloseMoveMode ->
             ( closeMoveMode model, Cmd.none, Stay )
@@ -1465,7 +1468,7 @@ body drags out of fine mode.
 -}
 closeMoveMode : Model -> Model
 closeMoveMode model =
-    { model | moveMode = Nothing, stepSize = Stud, studio = Core.setFineMove False model.studio }
+    { model | moveMode = Nothing, stepSize = Stud, lastTap = Nothing, studio = Core.setFineMove False model.studio }
 
 
 {-| Open the movement mode on the selection, when the selection has a part it
@@ -2224,7 +2227,8 @@ partControls model =
 
 {-| The toolbar above the palette while the movement mode is open: undo and
 redo, the six moves (left, right, away, toward, up, down), the step control and
-Done. The row scrolls sideways on narrow screens.
+Done. The row scrolls sideways on narrow screens, and below 640 px wide the undo and
+redo buttons are left out.
 -}
 movementControls : Model -> Html Msg
 movementControls model =
@@ -2249,8 +2253,16 @@ movementControls model =
         , Attr.style "flex-shrink" "0"
         , Attr.style "overflow-x" "auto"
         ]
-        [ toolButton (tr lang "Undo" "Kumoa") FeatherIcons.cornerUpLeft (enabledIf (Core.canUndo model.studio) Undo)
-        , toolButton (tr lang "Redo" "Tee uudelleen") FeatherIcons.cornerUpRight (enabledIf (Core.canRedo model.studio) Redo)
+        [ if model.width >= 640 then
+            toolButton (tr lang "Undo" "Kumoa") FeatherIcons.cornerUpLeft (enabledIf (Core.canUndo model.studio) Undo)
+
+          else
+            text ""
+        , if model.width >= 640 then
+            toolButton (tr lang "Redo" "Tee uudelleen") FeatherIcons.cornerUpRight (enabledIf (Core.canRedo model.studio) Redo)
+
+          else
+            text ""
         , move StudioShortcuts.Left (tr lang "Move left" "Siirrä vasemmalle") FeatherIcons.chevronLeft
         , move StudioShortcuts.Right (tr lang "Move right" "Siirrä oikealle") FeatherIcons.chevronRight
         , move StudioShortcuts.Away (tr lang "Move away" "Siirrä loitommas") FeatherIcons.chevronUp
@@ -2313,12 +2325,16 @@ stepButton lang current size =
         , Attr.style "font-size" "15px"
         , Attr.style "font-weight" "600"
         , Attr.style "cursor" "pointer"
+        , Attr.style "touch-action" "manipulation"
         ]
-        [ text (stepLabel size) ]
+        [ text (stepLabel lang size) ]
 
 
-stepLabel : StepSize -> String
-stepLabel size =
+{-| The step's label on its segment of the step control: `1`, `½`, or the
+bit's name in the language.
+-}
+stepLabel : Language -> StepSize -> String
+stepLabel lang size =
     case size of
         Stud ->
             "1"
@@ -2327,7 +2343,7 @@ stepLabel size =
             "½"
 
         Bit ->
-            "Bit"
+            tr lang "Bit" "Pikku"
 
 
 stepName : Language -> StepSize -> String

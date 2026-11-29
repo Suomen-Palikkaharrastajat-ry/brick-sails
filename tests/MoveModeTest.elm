@@ -195,6 +195,20 @@ tests base =
                         oneBrick |> step (TapTimed (Time.millisToPosix 1000)) |> step (TapTimed (Time.millisToPosix 1300))
                 in
                 Expect.equal ( Just oneBrick.studio.selection, Nothing ) ( tapped.moveMode, tapped.lastTap )
+        , test "two quick taps on different selections do not open the mode" <|
+            \_ ->
+                let
+                    otherBrick =
+                        Set.fromList (List.drop 1 brickIds)
+
+                    tapped =
+                        oneBrick
+                            |> step (TapTimed (Time.millisToPosix 1000))
+                            |> step (StudioMsg (Core.Select otherBrick))
+                            |> step (TapTimed (Time.millisToPosix 1200))
+                in
+                tapped.moveMode
+                    |> Expect.equal Nothing
         , test "two slow taps do not open the mode" <|
             \_ ->
                 (oneBrick |> step (TapTimed (Time.millisToPosix 1000)) |> step (TapTimed (Time.millisToPosix 2000))).moveMode
