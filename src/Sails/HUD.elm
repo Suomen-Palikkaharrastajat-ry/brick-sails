@@ -597,13 +597,15 @@ viewTopLeftButtons :
     }
     -> Html msg
 viewTopLeftButtons { language, hull, isAnchored, actions, wind, cameraYaw, sailLevel, state, progress } =
-    div [ Attr.class "flex items-center gap-1.5 pointer-events-auto shrink-0", Attr.attribute "data-testid" "hud-top-left" ]
+    div [ Attr.class "flex items-stretch gap-1.5 pointer-events-auto shrink-0", Attr.attribute "data-testid" "hud-top-left" ]
         (viewCoinBadge language progress.coins
             :: viewWindBadge language cameraYaw wind
             :: viewSailBadge language isAnchored sailLevel state.sail
             :: (if isAnchored then
                     [ iconButton
-                        [ Events.onClick actions.onExit ]
+                        -- As tall as the indicators beside it, not the 44 px
+                        -- square of the other icon buttons.
+                        [ Events.onClick actions.onExit, Attr.style "height" "auto" ]
                         (T.backToBoats language)
                         FeatherIcons.logOut
                     , viewMinimalHealth language hull
