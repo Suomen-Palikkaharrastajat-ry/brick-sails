@@ -197,23 +197,33 @@ viewHud cfg =
                 [ Attr.class "absolute inset-x-0 bottom-0 flex items-end justify-end gap-2 pointer-events-none pointer-coarse:justify-between"
                 , Attr.attribute "data-testid" "hud-action-container"
                 ]
-                (if cfg.ashore then
-                    [ returnToShipButton cfg
-                    , walkButton cfg
-                    ]
+                -- The exit button sits next to the anchor's slot, on the side
+                -- towards the centre, so the anchor itself never moves.
+                (let
+                    ( anchorSlot, rest ) =
+                        if cfg.ashore then
+                            ( [ returnToShipButton cfg ], [ walkButton cfg ] )
 
-                 else if cfg.canLand then
-                    [ div [ Attr.class "flex flex-col items-center gap-2 pointer-events-none" ]
-                        [ landPartyButton cfg
-                        , anchorButton cfg
-                        ]
-                    , fireButton cfg
-                    ]
+                        else if cfg.canLand then
+                            ( [ div [ Attr.class "flex flex-col items-center gap-2 pointer-events-none" ]
+                                    [ landPartyButton cfg
+                                    , anchorButton cfg
+                                    ]
+                              ]
+                            , [ fireButton cfg ]
+                            )
 
-                 else
-                    [ anchorButton cfg
-                    , fireButton cfg
-                    ]
+                        else
+                            ( [ anchorButton cfg ], [ fireButton cfg ] )
+
+                    exit =
+                        if cfg.isAnchored then
+                            [ exitButton cfg ]
+
+                        else
+                            []
+                 in
+                 anchorSlot ++ exit ++ rest
                 )
             , viewHudGoals cfg.hintVisible cfg.goals
             , viewHelpModal cfg.language cfg.showHelp cfg.actions.onToggleHelp
@@ -580,15 +590,14 @@ iconButton attrs label icon =
         [ icon |> FeatherIcons.withSize 20 |> FeatherIcons.toHtml [] ]
 
 
-{-| Top left: the wind (direction and speed), the sail setting, quick exit icon
-back to boats shown only when anchored, and minimal hull health.
+{-| Top left: the coins, the wind (direction and speed), the sail setting, and
+minimal hull health. The exit button is with the anchor, not here.
 -}
 viewTopLeftButtons :
     { a
         | language : Language
         , hull : Hull
         , isAnchored : Bool
-        , actions : HudActions msg
         , wind : Wind
         , cameraYaw : Float
         , sailLevel : Int
@@ -596,25 +605,13 @@ viewTopLeftButtons :
         , progress : CourseProgress
     }
     -> Html msg
-viewTopLeftButtons { language, hull, isAnchored, actions, wind, cameraYaw, sailLevel, state, progress } =
-    div [ Attr.class "flex items-stretch gap-1.5 pointer-events-auto shrink-0", Attr.attribute "data-testid" "hud-top-left" ]
-        (viewCoinBadge language progress.coins
-            :: viewWindBadge language cameraYaw wind
-            :: viewSailBadge language isAnchored sailLevel state.sail
-            :: (if isAnchored then
-                    [ iconButton
-                        -- As tall as the indicators beside it, not the 44 px
-                        -- square of the other icon buttons.
-                        [ Events.onClick actions.onExit, Attr.style "height" "auto" ]
-                        (T.backToBoats language)
-                        FeatherIcons.logOut
-                    , viewMinimalHealth language hull
-                    ]
-
-                else
-                    [ viewMinimalHealth language hull ]
-               )
-        )
+viewTopLeftButtons { language, hull, isAnchored, wind, cameraYaw, sailLevel, state, progress } =
+    div [ Attr.class "flex items-center gap-1.5 pointer-events-auto shrink-0", Attr.attribute "data-testid" "hud-top-left" ]
+        [ viewCoinBadge language progress.coins
+        , viewWindBadge language cameraYaw wind
+        , viewSailBadge language isAnchored sailLevel state.sail
+        , viewMinimalHealth language hull
+        ]
 
 
 {-| The music toggle: a note icon, in the same button style as the mute
@@ -980,6 +977,26 @@ anchorButton { canAnchor, isAnchored, language, actions } =
         ]
 
 
+{-| The exit button ("back to boats"): the anchor's size, beside the anchor,
+on the side towards the centre. Left of the anchor on a computer (`order-first`),
+right of it on a phone (`pointer-coarse:order-none`, its place in the row).
+-}
+exitButton : { a | language : Language, actions : HudActions msg } -> Html msg
+exitButton { language, actions } =
+    button
+        [ Attr.type_ "button"
+        , Events.onClick actions.onExit
+        , Attr.title (T.backToBoats language)
+        , Attr.attribute "aria-label" (T.backToBoats language)
+        , Attr.attribute "data-testid" "exit-button"
+        , Attr.style "touch-action" "manipulation"
+        , Attr.style "-webkit-user-select" "none"
+        , Attr.style "user-select" "none"
+        , Attr.class "order-first pointer-coarse:order-none w-16 h-16 flex items-center justify-center rounded-2xl border-2 shadow-xl transition-all active:scale-95 pointer-events-auto cursor-pointer bg-slate-900/80 border-white/20 text-white active:bg-slate-800"
+        ]
+        [ FeatherIcons.logOut |> FeatherIcons.withSize 32 |> FeatherIcons.toHtml [] ]
+
+
 {-| The "Land party" button, stacked above the anchor button while the
 party may go ashore (`canLand`): it sends the party to the nearest island.
 Icon only (a flag), as wide as the anchor button under it; "Land party" is
@@ -996,9 +1013,9 @@ landPartyButton { language, actions } =
         , Attr.style "touch-action" "manipulation"
         , Attr.style "-webkit-user-select" "none"
         , Attr.style "user-select" "none"
-        , Attr.class "w-16 h-12 flex items-center justify-center rounded-2xl border-2 shadow-xl transition-all active:scale-95 pointer-events-auto cursor-pointer bg-sky-600/90 border-sky-300 text-white"
+        , Attr.class "w-16 h-16 flex items-center justify-center rounded-2xl border-2 shadow-xl transition-all active:scale-95 pointer-events-auto cursor-pointer bg-sky-600/90 border-sky-300 text-white"
         ]
-        [ FeatherIcons.flag |> FeatherIcons.withSize 24 |> FeatherIcons.toHtml [] ]
+        [ FeatherIcons.flag |> FeatherIcons.withSize 32 |> FeatherIcons.toHtml [] ]
 
 
 {-| The "Return to ship" button, in the anchor button's place while the land
