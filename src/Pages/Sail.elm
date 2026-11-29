@@ -2985,9 +2985,9 @@ tick dt model =
         -- The pirate band (`LandParty.Band`) after this frame, while the
         -- race is on: its clock runs while the party is on foot; when due
         -- (`LandParty.bandDue`) the nearest hostile ship afloat lands it
-        -- (`bandLanding`, none once every hostile ship is sunk; on a sea
-        -- without a hostile fleet, `Sails.Difficulty`, the island's own
-        -- garrison, `LandParty.garrisonLanding`); landed, it
+        -- (`bandLanding`, none once every hostile ship is sunk; a sea
+        -- without hostile ships, `Sails.Difficulty` NoNpcs, never lands
+        -- the band, so nothing comes from the island); landed, it
         -- walks at the party, and catches it (`caught`) from the next frame.
         ( steppedBand, bandLanding, caught ) =
             case ( walked, model.band ) of
@@ -3003,7 +3003,7 @@ tick dt model =
                                         Nothing
 
                                     else if List.isEmpty model.pirates then
-                                        Just (LandParty.garrisonLanding model.playerFaction shore.island isl shore.position)
+                                        Nothing
 
                                     else
                                         LandParty.pirateLanding model.playerFaction

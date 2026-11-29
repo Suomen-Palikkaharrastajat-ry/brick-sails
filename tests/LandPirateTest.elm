@@ -7,8 +7,7 @@ lands two pirates on the shore point facing it, who walk at the party at
 0.8 times its pace. A pirate within 1.5 m catches the party: it pays
 `Coins.pirateBoarded` (never below 0) and goes aboard, keeping the treasure
 it dug up. One band per visit; an outrunning party is not caught. A sea
-with no hostile fleet at all lands the island garrison instead (see
-`LandGarrisonTest`).
+with no hostile fleet at all never lands anyone: the sea stays peaceful.
 -}
 
 import Expect
@@ -18,6 +17,7 @@ import Pages.Sail as Sail exposing (SailModel, SailMsg(..))
 import Sails.Archipelago as Archipelago
 import Sails.Boats as Boats
 import Sails.Coins as Coins
+import Sails.Difficulty as Difficulty
 import Sails.HUD as HUD
 import Sails.I18n as T
 import Sails.IslandMesh as IslandMesh
@@ -202,10 +202,64 @@ bandAt ps =
     { pirates = ps, heading = 0, speed = 0, sinceLanded = 12, landed = True }
 
 
+{-| On the NoNpcs sea (no hostile ships at all), anchored beside each
+island the party can land on, the party lands and then stays on foot for
+60 s: the band never lands, and no pirate or coat ever comes ashore.
+-}
+noNpcsNeverLands : Test
+noNpcsNeverLands =
+    test "on a sea with no hostile ships the band never lands, on any island, over 60 s" <|
+        \_ ->
+            let
+                sea =
+                    Sail.setDifficulty Difficulty.NoNpcs fresh
+
+                islandsToLand =
+                    sea.course.islands
+                        |> List.indexedMap Tuple.pair
+                        |> List.filter
+                            (\( i, isl ) ->
+                                isl.role
+                                    /= Skerry
+                                    && (LandParty.nearestIsland sea.course.islands (besideIsland isl) |> Maybe.map Tuple.first)
+                                    == Just i
+                            )
+                        |> List.map Tuple.second
+
+                run isl =
+                    let
+                        st =
+                            sea.state
+
+                        m0 =
+                            apply [ LandParty ]
+                                { sea | state = { st | position = besideIsland isl, speed = 0 }, anchored = True }
+
+                        m =
+                            apply (seconds 60) m0
+                    in
+                    { walked = m0.landParty /= Aboard
+                    , bandLanded = Maybe.map .landed m.band == Just True
+                    , crowd = Maybe.map (.pirates >> List.length) m.band |> Maybe.withDefault 0
+                    }
+
+                results =
+                    List.map run islandsToLand
+            in
+            Expect.all
+                [ \_ -> Expect.greaterThan 0 (List.length islandsToLand)
+                , \_ -> Expect.equal True (List.all .walked results)
+                , \_ -> Expect.equal 0 (List.length (List.filter .bandLanded results))
+                , \_ -> Expect.equal 0 (List.sum (List.map .crowd results))
+                ]
+                ()
+
+
 suite : Test
 suite =
     describe "Pirate band after the land party"
-        [ test "no band lands before the party has been on foot for 12 s" <|
+        [ noNpcsNeverLands
+        , test "no band lands before the party has been on foot for 12 s" <|
             \_ ->
                 let
                     m =

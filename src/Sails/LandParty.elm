@@ -19,8 +19,6 @@ module Sails.LandParty exposing
     , captureReach
     , captured
     , collectLandTreasure
-    , garrisonFaction
-    , garrisonLanding
     , groundOf
     , landBand
     , landTreasureClearance
@@ -89,11 +87,9 @@ player's) lands `bandSize` pirates on the shore point facing that ship
 same `walkShare` of its radius. A pirate within `captureReach` of the party
 catches it (`captured`); the party cannot fight, but it can outrun them.
 At most one band lands per visit (`landed`), and none once every hostile
-ship of the sea is sunk. A sea without a hostile fleet at all (the sea
-settings of `Sails.Difficulty` with no hostile ships) still has its island
-garrisons: the band then comes from the island itself (`garrisonLanding`),
-red or blue coats (`garrisonFaction`), so the land party always has someone
-to run from.
+ship of the sea is sunk. A sea without hostile ships (`Sails.Difficulty`
+NoNpcs) never lands the band: nothing comes ashore from the island, so the
+sea stays peaceful.
 
 The land party is local only. In an online room crewmates see the ship
 lying at anchor, but not each other's parties: the room's telemetry
@@ -949,39 +945,6 @@ pirateLanding playerFaction isl party ships =
         |> List.sortBy (\( _, pos ) -> flatDistance party pos)
         |> List.head
         |> Maybe.map (\( f, pos ) -> { faction = f, ship = pos, shore = landingSite isl pos })
-
-
-{-| The faction of the island garrison on the island at index `index` of
-the course: red coats or blue coats, alternating by island, never the
-player's own faction.
--}
-garrisonFaction : Faction -> Int -> Faction
-garrisonFaction playerFaction index =
-    case List.filter (\f -> f /= playerFaction) [ RedCoats, BlueCoats ] of
-        [ only ] ->
-            only
-
-        coats ->
-            List.drop (modBy (max 1 (List.length coats)) index) coats
-                |> List.head
-                |> Maybe.withDefault RedCoats
-
-
-{-| Where the island garrison of a sea without a hostile fleet lands from
-(see the module notes): its faction (`garrisonFaction`), on the shore point
-(`landingSite`) across the island from the party. It has no ship, so its
-`ship` is that shore point.
--}
-garrisonLanding : Faction -> Int -> Island -> Vec3 -> PirateLanding
-garrisonLanding playerFaction index isl party =
-    let
-        p =
-            Vec3.toRecord party
-
-        shore =
-            landingSite isl (vec3 (2 * isl.x - p.x) 0 (2 * isl.z - p.z))
-    in
-    { faction = garrisonFaction playerFaction index, ship = shore, shore = shore }
 
 
 {-| The band come ashore at a landing's shore point: its `bandSize`
