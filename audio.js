@@ -10,10 +10,11 @@
  *   bed. The telemetry only sets how often and how hard single events come
  *   (`audio-ambience.js`): a gust of wind swelling and dying away, a wave
  *   rolling in and breaking, a hull creak when heeling, a far-off gull.
- * - Music (`audio-music.js`): a glockenspiel-led 6/8 pirate jig in Dorian, a
- *   16-bar loop with seeded ornaments, alternating with 2/4 sections of a
- *   traditional sea shanty (led by a tin whistle, with a snare), at a low level while the voyage is on, faded out
- *   when it is not.
+ * - Music (`audio-music.js`): traditional sea shanties, one section each,
+ *   played by a small procedural band (`MUSIC_VOICES`: tin whistle or
+ *   fiddle lead, second fiddle a third below, plucked bass, squeezebox
+ *   off-beats, snare backbeat, bodhran pulse, woodblock and bell accents),
+ *   at a low level while the voyage is on, faded out when it is not.
  * - One-shot sounds (`playSfx`, see `SOUNDS`): the events of `Sails.Sound`.
  *   The shared `Game.Audio` events (`impact`, `checkpoint`, ...) still work.
  * - UI clicks: a soft wooden tick for any button pressed on the page.
@@ -31,7 +32,7 @@
 
 import { BaseAudioEngine, createPinkNoiseBuffer } from './vendor/packages/brick-frame-game/runtime/audio-engine.js'
 import { VoicePool } from './audio-voices.js'
-import { BAR_SECONDS, EIGHTH, composeBar, midiToHz } from './audio-music.js'
+import { BEAT, barSeconds, composeBar, midiToHz } from './audio-music.js'
 import { initialAmbience, planAmbience } from './audio-ambience.js'
 
 /** Level of the effects bus and of the music bus (under the master gain). */
@@ -91,7 +92,10 @@ export const SFX_LIMITS = {
   },
 }
 
-export const MUSIC_LIMITS = { maxVoices: 10 }
+// Raised from 10 for the shanty band (up to nine parts can overlap on a
+// downbeat); a music voice is at most six nodes, so the cap adds at most 24
+// live nodes, well inside the long-battle headroom in `audio.test.mjs`.
+export const MUSIC_LIMITS = { maxVoices: 14 }
 
 /**
  * Old names (`Game.Audio` and earlier builds) for the sounds of `SOUNDS`.
@@ -435,33 +439,15 @@ export const AMBIENCE_VOICES = {
   creak: [0, creak],
 }
 
-/* ── Music voices ──────────────────────────────────────────────────────── */
+/* ── Music voices: the shanty band (see `audio-music.js`) ─────────────── */
 
 /**
- * Glockenspiel bar partials: `[ratio, amplitude, ring]`, the ring a fraction
- * of the note's. The inharmonic 2.76 and 5.4 overtones of a struck metal
- * bar give the bright, bell-like "ting"; the high ones die fast.
- */
-export const GLOCK_PARTIALS = [
-  [1, 1, 1],
-  [2.76, 0.3, 0.22],
-  [5.4, 0.1, 0.06],
-]
-
-function glock(v, t, midi, peak, ring) {
-  const f = midiToHz(midi)
-  for (const [ratio, amp, d] of GLOCK_PARTIALS) {
-    tone(v, { type: 'sine', f: f * ratio, t, attack: 0.0015, decay: Math.max(0.04, ring * d), peak: peak * amp })
-  }
-}
-
-/**
- * A tin whistle (the shanty lead), held for `length` seconds: a triangle
- * (a nearly pure flute tone with a little odd-harmonic edge) that scoops up
- * a few cents into the note, like a tongued "cut", with a gentle vibrato on
- * long notes (frequency automation only, no extra oscillator), plus a breath
- * of white noise bandpassed just above the note, loudest at the "chiff" of
- * the onset. Five nodes a note.
+ * A tin whistle (a lead), held for `length` seconds: a triangle (a nearly
+ * pure flute tone with a little odd-harmonic edge) that scoops up a few
+ * cents into the note, like a tongued "cut", with a gentle vibrato on long
+ * notes (frequency automation only, no extra oscillator), plus a breath of
+ * white noise bandpassed just above the note, loudest at the "chiff" of the
+ * onset. Five nodes a note.
  */
 function whistle(v, t, midi, peak, length) {
   const f = midiToHz(midi)
@@ -469,13 +455,7 @@ function whistle(v, t, midi, peak, length) {
   osc.type = 'triangle'
   osc.frequency.setValueAtTime(f * 0.985, t)
   osc.frequency.exponentialRampToValueAtTime(f, t + 0.03)
-  if (length > 0.35) {
-    // Vibrato of about 5.5 Hz and 0.5 %, coming in after the note settles.
-    const rate = 5.5
-    for (let at = 0.18, k = 0; at < length - 0.05; at += 1 / (rate * 2), k++) {
-      osc.frequency.linearRampToValueAtTime(f * (k % 2 === 0 ? 1.005 : 0.995), t + at)
-    }
-  }
+  if (length > 0.35) vibrato(osc, t, f, length, 0.18, 0.005)
   const g = v.node(v.ctx.createGain())
   const p = Math.max(0.0002, peak)
   const hold = Math.max(0.03, length - 0.04)
@@ -490,21 +470,63 @@ function whistle(v, t, midi, peak, length) {
   noise(v, { t, dur: Math.min(0.5, length + 0.04), type: 'bandpass', f: f * 1.6, Q: 1.4, peak: peak * 0.22, attack: 0.006 })
 }
 
+/** A vibrato of about 5.5 Hz and `depth`, from `from` seconds into the note. */
+function vibrato(osc, t, f, length, from, depth) {
+  const rate = 5.5
+  for (let at = from, k = 0; at < length - 0.05; at += 1 / (rate * 2), k++) {
+    osc.frequency.linearRampToValueAtTime(f * (k % 2 === 0 ? 1 + depth : 1 - depth), t + at)
+  }
+}
+
+/**
+ * A fiddle, bowed for `length` seconds: a sawtooth through a lowpass that
+ * opens with the bow stroke (bright at the start of the note, mellower as it
+ * is held), a short bow attack and a vibrato on long notes. `bright` is the
+ * lowpass at the top of the stroke: the lead is brighter than the second
+ * fiddle (`harmony`). Three nodes a note.
+ */
+function fiddle(v, t, midi, peak, length, bright = 3200) {
+  const f = midiToHz(midi)
+  const osc = v.source(v.ctx.createOscillator())
+  osc.type = 'sawtooth'
+  osc.frequency.setValueAtTime(f, t)
+  if (length > 0.3) vibrato(osc, t, f, length, 0.12, 0.004)
+  const lp = v.node(v.ctx.createBiquadFilter())
+  lp.type = 'lowpass'
+  lp.Q.value = 0.9
+  lp.frequency.setValueAtTime(bright * 0.6, t)
+  lp.frequency.exponentialRampToValueAtTime(bright, t + 0.04)
+  lp.frequency.exponentialRampToValueAtTime(bright * 0.55, t + Math.max(0.06, length))
+  const g = v.node(v.ctx.createGain())
+  const p = Math.max(0.0002, peak)
+  g.gain.setValueAtTime(0.0001, t)
+  g.gain.exponentialRampToValueAtTime(p, t + 0.03)
+  g.gain.exponentialRampToValueAtTime(p * 0.7, t + Math.max(0.04, length - 0.03))
+  g.gain.exponentialRampToValueAtTime(0.0001, t + length + 0.07)
+  osc.connect(lp)
+  lp.connect(g)
+  g.connect(v.out)
+  osc.start(t)
+  osc.stop(t + length + 0.1)
+}
+
 /**
  * A small field snare: a burst of white noise through a broad bandpass
  * (the wires, ~3.2 kHz falling to 2 kHz) and a damped triangle "skin" tone
- * dropping 200 to 150 Hz. Five nodes a hit.
+ * dropping 200 to 150 Hz. Five nodes a hit; a ghost hit is the wires only
+ * (three nodes).
  */
-function snare(v, t, peak, length) {
+function snare(v, t, peak, length, ghost = false) {
   noise(v, { t, dur: Math.max(0.05, length), type: 'bandpass', f: 3200, f2: 2000, Q: 0.8, peak, attack: 0.0012 })
-  tone(v, { type: 'triangle', f: 200, f2: 150, t, attack: 0.001, decay: Math.max(0.03, length * 0.45), peak: peak * 0.7 })
+  if (!ghost) tone(v, { type: 'triangle', f: 200, f2: 150, t, attack: 0.001, decay: Math.max(0.03, length * 0.45), peak: peak * 0.7 })
 }
 
-/** A softer celesta: a sine with a faint octave, a rounder mallet. */
-function celesta(v, t, midi, peak, ring) {
-  const f = midiToHz(midi)
-  tone(v, { type: 'sine', f, t, attack: 0.004, decay: ring, peak })
-  tone(v, { type: 'sine', f: f * 2, t, attack: 0.003, decay: ring * 0.3, peak: peak * 0.2 })
+/**
+ * A bodhran (frame drum) stroke: a short sine whose pitch drops from about
+ * 105 to 52 Hz, the skin's "dum". Two nodes a stroke.
+ */
+function bodhran(v, t, peak, length) {
+  tone(v, { type: 'sine', f: 105, f2: 52, t, attack: 0.003, decay: length, peak, glide: Math.min(0.12, length) })
 }
 
 /** A squeezebox off-beat "pah": three sawtooth reeds through one lowpass. */
@@ -525,6 +547,28 @@ function squeezebox(v, t, midis, peak, length) {
     osc.start(t + i * 0.006)
     osc.stop(t + 0.012 + length + 0.04)
   })
+}
+
+/**
+ * The shanty band, one voice per part `composeBar` writes:
+ * `[priority, tail, play(v, t, note)]`, the voice ringing `note.length +
+ * tail` seconds. When the pool is full the lowest priority goes first, so
+ * the lead and the bass are the last to be cut.
+ */
+export const MUSIC_VOICES = {
+  whistle: [3, 0.1, (v, t, n) => whistle(v, t, n.midi, 0.16 * n.vel, n.length)],
+  fiddle: [3, 0.11, (v, t, n) => fiddle(v, t, n.midi, 0.09 * n.vel, n.length)],
+  harmony: [1, 0.11, (v, t, n) => fiddle(v, t, n.midi, 0.05 * n.vel, n.length, 1700)],
+  bass: [2, 0.05, (v, t, n) => tone(v, { type: 'triangle', f: midiToHz(n.midi), t, attack: 0.006, decay: n.length, peak: 0.45 * n.vel })],
+  chord: [1, 0.1, (v, t, n) => squeezebox(v, t, n.midi, 0.07 * n.vel, n.length)],
+  snare: [1, 0.05, (v, t, n) => snare(v, t, 0.2 * n.vel, n.length, n.vel < 0.3)],
+  bodhran: [2, 0.05, (v, t, n) => bodhran(v, t, 0.5 * n.vel, n.length)],
+  knock: [0, 0.05, (v, t, n) => tone(v, { type: 'sine', f: 1250, f2: 900, t, attack: 0.001, decay: n.length, peak: 0.12 * n.vel })],
+  bell: [0, 0.05, (v, t, n) => {
+    const f = midiToHz(n.midi)
+    tone(v, { type: 'sine', f, t, attack: 0.003, decay: n.length, peak: 0.1 * n.vel })
+    tone(v, { type: 'sine', f: f * 2.76, t, attack: 0.002, decay: n.length * 0.3, peak: 0.025 * n.vel })
+  }],
 }
 
 function crumble(v, t, s) {
@@ -734,7 +778,7 @@ export function createAudioEngine(initialMuted = false, { lowMemory = false } = 
   let white = null
   let air = null
   let ambience = initialAmbience()
-  const music = { playing: false, bar: 0, nextBarAt: 0, seed: 1, stoppedAt: -Infinity }
+  const music = { playing: false, bar: 0, nextBarAt: 0, seed: 1, stoppedAt: -Infinity, pending: [] }
   let nextGullAt = Infinity
 
   engine.initContinuousLoops = function (ctx, noiseBuffer, masterGain) {
@@ -756,7 +800,7 @@ export function createAudioEngine(initialMuted = false, { lowMemory = false } = 
     air = createPinkNoiseBuffer(ctx, 4)
 
     // Music: its own bus, its very top softened, silent until the voyage is
-    // on. Open enough for the glockenspiel's sparkle.
+    // on. Open enough for the whistle's breath and the bell.
     const musicTone = ctx.createBiquadFilter()
     musicTone.type = 'lowpass'
     musicTone.frequency.value = 9000
@@ -896,47 +940,25 @@ export function createAudioEngine(initialMuted = false, { lowMemory = false } = 
 
   /* ── Music ─────────────────────────────────────────────────────────── */
 
+  /** One note of the band (`composeBar`'s `{ voice, midi, length, vel }`) at `t`. */
   function playNote(note, t) {
-    const length = note.length
-    const vel = note.vel
-    switch (note.voice) {
-      case 'bass':
-        startVoice(musicPool, 'bass', t, length + 0.05, 2, musicBus, (v) => {
-          tone(v, { type: 'triangle', f: midiToHz(note.midi), t, attack: 0.006, decay: length, peak: 0.45 * vel })
-        })
-        break
-      case 'chord':
-        startVoice(musicPool, 'chord', t, length + 0.1, 1, musicBus, (v) => squeezebox(v, t, note.midi, 0.07 * vel, length))
-        break
-      case 'glock':
-        startVoice(musicPool, 'glock', t, length + 0.05, 3, musicBus, (v) => glock(v, t, note.midi, 0.3 * vel, length))
-        break
-      case 'whistle':
-        startVoice(musicPool, 'whistle', t, length + 0.1, 3, musicBus, (v) => whistle(v, t, note.midi, 0.16 * vel, length))
-        break
-      case 'snare':
-        startVoice(musicPool, 'snare', t, length + 0.05, 1, musicBus, (v) => snare(v, t, 0.2 * vel, length))
-        break
-      case 'harmony':
-        startVoice(musicPool, 'harmony', t, length + 0.05, 1, musicBus, (v) => celesta(v, t, note.midi, 0.14 * vel, length))
-        break
-      case 'bell':
-        startVoice(musicPool, 'bell', t, length + 0.05, 1, musicBus, (v) => {
-          const f = midiToHz(note.midi)
-          tone(v, { type: 'sine', f, t, attack: 0.003, decay: length, peak: 0.12 * vel })
-          tone(v, { type: 'sine', f: f * 2.76, t, attack: 0.002, decay: length * 0.3, peak: 0.03 * vel })
-        })
-        break
-      case 'knock':
-        startVoice(musicPool, 'knock', t, length + 0.05, 0, musicBus, (v) => {
-          tone(v, { type: 'sine', f: 1250, f2: 900, t, attack: 0.001, decay: length, peak: 0.12 * vel })
-        })
-        break
-      default:
-        break
-    }
+    const voice = MUSIC_VOICES[note?.voice]
+    if (!voice || !musicBus) return false
+    const [priority, tail, play] = voice
+    return startVoice(musicPool, note.voice, t, note.length + tail, priority, musicBus, (v, at) => play(v, at, note))
   }
 
+  /** For the tests: play one note of the band now (on the music bus). */
+  engine.playMusicNote = function (note) {
+    if (engine.muted || !ready()) return false
+    return playNote(note, engine.ctx.currentTime + 0.005)
+  }
+
+  /**
+   * Bars are composed once their downbeat is within the lookahead, but each
+   * note only gets its voice once its own time is: a voice is then a note
+   * that is about to sound, so the pool counts what really plays at once.
+   */
   function scheduleMusic(now) {
     if (!music.playing) {
       if (now - music.stoppedAt > MUSIC_RESTART_AFTER) {
@@ -944,23 +966,34 @@ export function createAudioEngine(initialMuted = false, { lowMemory = false } = 
         music.bar = 0
       }
       music.playing = true
+      music.pending = []
       music.nextBarAt = now + 0.15
     }
     // Fell far behind (a stalled frame, a resumed context): pick up from now
-    // rather than play the missed bars in a heap.
-    if (music.nextBarAt < now - 0.1) music.nextBarAt = now + 0.05
+    // rather than play the missed bars and notes in a heap.
+    if (music.nextBarAt < now - 0.1) {
+      music.nextBarAt = now + 0.05
+      music.pending = []
+    }
     while (music.nextBarAt < now + MUSIC_LOOKAHEAD) {
       for (const note of composeBar(music.seed, music.bar)) {
-        playNote(note, music.nextBarAt + note.step * EIGHTH + Math.random() * 0.008)
+        music.pending.push({ note, at: music.nextBarAt + note.beat * BEAT + Math.random() * 0.008 })
       }
+      music.nextBarAt += barSeconds(music.bar)
       music.bar += 1
-      music.nextBarAt += BAR_SECONDS
     }
+    const later = []
+    for (const p of music.pending) {
+      if (p.at < now + MUSIC_LOOKAHEAD) playNote(p.note, Math.max(p.at, now))
+      else later.push(p)
+    }
+    music.pending = later
   }
 
   function stopMusic(now) {
     if (music.playing) music.stoppedAt = now
     music.playing = false
+    music.pending = []
   }
 
   engine.updateContinuous = function (telemetry) {
