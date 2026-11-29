@@ -173,6 +173,7 @@ type alias SailModel =
     , touchShoot : Bool
     , language : Language
     , crewClock : Float
+    , remoteCrews : Dict Int LandParty.Shore
     , moorings : Dict Int Float
     , crewTime : Maybe Float
     , playerFaction : Faction
@@ -571,6 +572,7 @@ initSailWith cachedIslands language boat baseCourse audioMuted pb maybeMulti til
     , touchShoot = False
     , language = language
     , crewClock = 0
+    , remoteCrews = Dict.empty
     , moorings = Dict.empty
     , crewTime = Nothing
     , playerFaction =
@@ -1664,7 +1666,17 @@ updateVoyage msg model =
             case ( model.landParty, LandParty.landingIsland model.course.islands model.state.position ) of
                 ( Aboard, Just ( index, isl ) ) ->
                     if LandParty.canLand (landingFacts model) then
-                        ( { model | landParty = Ashore (landOn index isl model.state.position), band = Just LandParty.newBand }, Cmd.none )
+                        let
+                            shore =
+                                landOn index isl model.state.position
+                        in
+                        ( { model | landParty = Ashore shore, band = Just LandParty.newBand }
+                        , if model.multiplayer == Nothing then
+                            Cmd.none
+
+                          else
+                            GamePorts.sendMultiplayerEvents [ Crew.landedEvent model.crewClock index shore.landingSpot shore.heading ]
+                        )
 
                     else
                         ( model, Cmd.none )
@@ -1887,8 +1899,18 @@ updateVoyage msg model =
                                         []
                             )
 
+                -- The crewmates' cannon shots fly on here, and their land
+                -- parties stand on their islands (or are gone).
+                numberedShots =
+                    List.indexedMap (\i b -> { b | id = model.nextCannonId + i }) (Crew.heardShots room)
+
                 withWrecks =
-                    { model | debris = model.debris ++ crewWrecks }
+                    { model
+                        | debris = model.debris ++ crewWrecks
+                        , cannonballs = model.cannonballs ++ numberedShots
+                        , nextCannonId = model.nextCannonId + List.length numberedShots
+                        , remoteCrews = Crew.heardCrews room model.remoteCrews
+                    }
 
                 wasCounting =
                     case model.multiplayer |> Maybe.map .status of
@@ -2004,6 +2026,14 @@ fireShotWith cannon shoot aimDir m =
                     |> Maybe.map (Physics.shotBearing m.state)
                     |> Maybe.withDefault (atan2 aimRec.x aimRec.z * 180.0 / pi)
 
+            -- In a room the crew's games fly these balls too, from here.
+            shotsCmd =
+                if m.multiplayer == Nothing then
+                    Cmd.none
+
+                else
+                    GamePorts.sendMultiplayerEvents (List.map (Crew.cannonShotEvent m.crewClock) balls)
+
             -- A single cannon's shot may go ahead or astern: the camera
             -- turns to look along it, and the ship is not turned.
             newFollow =
@@ -2026,7 +2056,7 @@ fireShotWith cannon shoot aimDir m =
                     Just targetHeading
             , sinceShot = 0
           }
-        , sfx Sound.CannonFire
+        , Cmd.batch [ sfx Sound.CannonFire, shotsCmd ]
         )
 
     else
@@ -3128,6 +3158,13 @@ tick dt model =
                 Cmd.none
 
         -- This ship was just wrecked in a room: the crew sees it break up.
+        boardedCmd =
+            if boarded && model.multiplayer /= Nothing then
+                GamePorts.sendMultiplayerEvents [ Crew.boardedEvent crewClock state.position ]
+
+            else
+                Cmd.none
+
         wreckedCmd =
             if justWrecked && model.multiplayer /= Nothing then
                 GamePorts.sendMultiplayerEvents [ Crew.wreckedEvent crewClock state.position state.heading ]
@@ -3247,7 +3284,7 @@ tick dt model =
                 Nothing ->
                     Nothing
       }
-    , Cmd.batch (audioCmd :: telemetryCmd :: mooredCmd :: wreckedCmd :: sfxCmds)
+    , Cmd.batch (audioCmd :: telemetryCmd :: mooredCmd :: wreckedCmd :: boardedCmd :: sfxCmds)
     )
 
 
@@ -3314,6 +3351,15 @@ subscriptions _ =
 
 
 -- VIEW
+
+
+{-| The sail tint of the player's own boat: in a room its seat's colour, so
+the sails read the same to its player as to the crewmates; alone, the sails
+keep their own white.
+-}
+ownSailTint : SailModel -> Maybe Vec3
+ownSailTint model =
+    model.multiplayer |> Maybe.map (\r -> slotTint r.mySlot)
 
 
 slotTint : Int -> Vec3
@@ -3438,7 +3484,7 @@ viewRace model callbacks maybeRoom =
                 []
 
             else
-                [ { mesh = callbacks.meshFor model.boat.name, state = model.state, sailTint = Nothing, isGhost = False, anchored = model.anchored, scale = 1 } ]
+                [ { mesh = callbacks.meshFor model.boat.name, state = model.state, sailTint = ownSailTint model, isGhost = False, anchored = model.anchored, scale = 1 } ]
 
         ghostBoat =
             if model.ghostShip.active then
@@ -3516,6 +3562,12 @@ viewRace model callbacks maybeRoom =
             , structures = model.structures
             , damageMarks = shipMarksFollow (CameraRig.followView model.follow) slottedBoats model.damageMarks
             , landParty = model.landParty
+            , remoteCrews =
+                if model.multiplayer == Nothing then
+                    []
+
+                else
+                    Dict.values model.remoteCrews
             , band = model.band
             }
     in

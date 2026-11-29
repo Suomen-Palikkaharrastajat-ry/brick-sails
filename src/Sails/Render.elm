@@ -263,6 +263,7 @@ renderWorld :
         , structures : Structures.State
         , damageMarks : DamageMarks.Pool
         , landParty : LandParty.Party
+        , remoteCrews : List LandParty.Shore
         , band : Maybe LandParty.Band
         , landTreasures : List LandParty.LandTreasure
         }
@@ -332,6 +333,7 @@ renderWorld canvasAttributes cam scene width height =
                 ++ List.concatMap (rubbleEntities inView draw) (Structures.rubble scene.structures)
                 ++ treasureEntities inView ctx width height scene.scenery scene.time scene.treasureFound scene.course.treasures
                 ++ landPartyEntities inView draw scene.course scene.landParty
+                ++ List.concatMap (\shore -> landPartyEntities inView draw scene.course (LandParty.Ashore shore)) scene.remoteCrews
                 ++ bandEntities inView draw scene.band
                 ++ List.concatMap (landXEntities inView ctx draw) scene.landTreasures
                 ++ List.concatMap (harbourEntities inView ctx width height scene.scenery draw scene.time scene.nextIndex scene.harbourDamage scene.course) scene.course.waypoints

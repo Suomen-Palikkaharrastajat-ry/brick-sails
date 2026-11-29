@@ -1,8 +1,13 @@
 module Sails.Crew exposing
     ( Crew
     , allInPort
+    , boardedEvent
+    , cannonShotEvent
+    , heardCrews
     , heardMoorings
+    , heardShots
     , heardWrecks
+    , landedEvent
     , mooredEvent
     , ofRoom
     , sharedTime
@@ -27,7 +32,9 @@ import Dict exposing (Dict)
 import Game.Multiplayer as Multiplayer exposing (RoomState, RoomStatus(..))
 import Json.Decode as Decode
 import Json.Encode as Encode
-import Math.Vector3 exposing (Vec3)
+import Math.Vector3 as Vec3 exposing (Vec3, vec3)
+import Sails.LandParty as LandParty
+import Sails.Types exposing (Cannonball)
 
 
 {-| How many ships of the crew are in port, of how many.
@@ -147,3 +154,122 @@ heardWrecks room =
                 , heading = Decode.decodeValue (Decode.field "heading" Decode.float) e.data |> Result.withDefault 0
                 }
             )
+
+
+cannonShotKind : String
+cannonShotKind =
+    "cannonShot"
+
+
+{-| The room event that tells the crew this ship fired `ball` at crew clock
+`at`: where the ball left and its velocity, so the crewmates' games fly it on
+and it can hit their own ships (see `heardShots`).
+-}
+cannonShotEvent : Float -> Cannonball -> Encode.Value
+cannonShotEvent at ball =
+    let
+        v =
+            Vec3.toRecord ball.velocity
+    in
+    Multiplayer.encodeEvent
+        { kind = cannonShotKind
+        , at = at
+        , position = ball.position
+        , fields = [ ( "vx", Encode.float v.x ), ( "vy", Encode.float v.y ), ( "vz", Encode.float v.z ) ]
+        }
+
+
+{-| The crewmates' cannon shots a room state tells of, as balls flying from
+where they left (`id` 0: the page numbers them).
+-}
+heardShots : RoomState -> List Cannonball
+heardShots room =
+    room.events
+        |> List.filter (\e -> e.kind == cannonShotKind && e.slot /= room.mySlot)
+        |> List.map
+            (\e ->
+                let
+                    field name =
+                        Decode.decodeValue (Decode.field name Decode.float) e.data |> Result.withDefault 0
+                in
+                { id = 0
+                , sourceSlot = e.slot
+                , position = e.position
+                , velocity = vec3 (field "vx") (field "vy") (field "vz")
+                , age = 0
+                }
+            )
+
+
+landedKind : String
+landedKind =
+    "landed"
+
+
+boardedKind : String
+boardedKind =
+    "boarded"
+
+
+{-| The room event that tells the crew this ship's land party went ashore on
+`island` (its index in the course), at the `landingSpot` it came up on, facing
+`heading`.
+-}
+landedEvent : Float -> Int -> Vec3 -> Float -> Encode.Value
+landedEvent at island landingSpot heading =
+    Multiplayer.encodeEvent
+        { kind = landedKind
+        , at = at
+        , position = landingSpot
+        , fields = [ ( "island", Encode.int island ), ( "heading", Encode.float heading ) ]
+        }
+
+
+{-| The room event that tells the crew this ship's land party is back aboard
+(or was taken off the island).
+-}
+boardedEvent : Float -> Vec3 -> Encode.Value
+boardedEvent at position =
+    Multiplayer.encodeEvent { kind = boardedKind, at = at, position = position, fields = [] }
+
+
+{-| The crewmates' land parties as this page shows them: a party that landed
+is standing on its island (`LandParty.Shore`, at rest); one that boarded, or a
+ship wrecked, is gone. Keyed by the ship's slot.
+-}
+heardCrews : RoomState -> Dict Int LandParty.Shore -> Dict Int LandParty.Shore
+heardCrews room crews =
+    room.events
+        |> List.filter (\e -> e.slot /= room.mySlot)
+        |> List.foldl
+            (\e acc ->
+                if e.kind == landedKind then
+                    let
+                        field name decoder =
+                            Decode.decodeValue (Decode.field name decoder) e.data
+                    in
+                    case ( field "island" Decode.int, field "heading" Decode.float ) of
+                        ( Ok island, Ok heading ) ->
+                            Dict.insert e.slot
+                                { island = island
+                                , stage = LandParty.OnFoot
+                                , position = e.position
+                                , heading = heading
+                                , speed = 0
+                                , landingSpot = e.position
+                                , sinceLanded = 0
+                                , landFrom = e.position
+                                , returnTo = e.position
+                                }
+                                acc
+
+                        _ ->
+                            acc
+
+                else if e.kind == boardedKind || e.kind == wreckedKind then
+                    Dict.remove e.slot acc
+
+                else
+                    acc
+            )
+            crews
