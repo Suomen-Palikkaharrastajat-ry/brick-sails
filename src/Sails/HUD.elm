@@ -12,8 +12,11 @@ module Sails.HUD exposing
     , goalScale
     , goalScreenAngle
     , healthColours
+    , helpDialogId
     , hintReturnSeconds
     , hintVisible
+    , roomQrButtonId
+    , roomQrDialogId
     , showSteerButtons
     , shownGoals
     , viewHud
@@ -633,6 +636,8 @@ viewWindBadge language cameraYaw wind =
     div
         [ Attr.class (panel ++ " px-2 py-1 flex items-center gap-1.5 text-[11px] font-bold text-sky-200")
         , Attr.attribute "data-testid" "wind-indicator"
+        , Attr.attribute "role" "img"
+        , Attr.attribute "aria-label" (T.windDirection language)
         , Attr.title (T.windDirection language)
         ]
         [ span
@@ -672,6 +677,7 @@ viewSailBadge language isAnchored sailLevel hoist =
         [ Attr.class (panel ++ " px-2 py-1 flex items-center gap-1.5 text-[11px] font-bold text-sky-200")
         , Attr.attribute "data-testid" "sail-status"
         , Attr.attribute "data-sail-level" name
+        , Attr.attribute "role" "img"
         , Attr.title label
         , Attr.attribute "aria-label" label
         ]
@@ -760,6 +766,7 @@ viewTopRightButtons { audioMuted, musicMuted, language, room, actions } =
                 iconButton
                     [ Events.onClick r.onToggleQr
                     , Attr.attribute "data-testid" "hud-room-qr"
+                    , Attr.id roomQrButtonId
                     ]
                     (T.roomQrButton language)
                     qrIcon
@@ -825,6 +832,7 @@ viewCoins language coins =
     div
         [ Attr.class "flex items-center gap-1"
         , Attr.attribute "data-testid" "coins"
+        , Attr.attribute "role" "img"
         , Attr.title (T.coinsLabel language)
         , Attr.attribute "aria-label" (T.coinsLabel language ++ ": " ++ String.fromInt coins)
         ]
@@ -1095,17 +1103,23 @@ viewHelpModal language isOpen onClose =
             [ div
                 [ Attr.class "absolute inset-0 bg-black/60 backdrop-blur-sm"
                 , Attr.attribute "data-testid" "help-backdrop"
+                , Attr.attribute "aria-hidden" "true"
                 , Events.onClick onClose
                 ]
                 []
             , div
-                [ Attr.class "relative max-w-sm w-full max-h-full overflow-y-auto bg-slate-900/95 border border-white/15 rounded-3xl p-6 shadow-2xl text-white flex flex-col gap-5"
+                [ Attr.class "relative max-w-sm w-full max-h-full overflow-y-auto bg-slate-900/95 border border-white/15 rounded-3xl p-6 shadow-2xl text-white flex flex-col gap-5 focus:outline-none"
                 , Attr.attribute "data-testid" "help-panel"
+                , Attr.id helpDialogId
+                , Attr.attribute "role" "dialog"
+                , Attr.attribute "aria-modal" "true"
+                , Attr.attribute "aria-labelledby" "hud-help-title"
+                , Attr.tabindex -1
                 , Attr.style "box-shadow" "0 25px 50px -12px rgba(0, 0, 0, 0.7)"
                 ]
                 [ div [ Attr.class "flex items-center justify-between border-b border-white/10 pb-3" ]
-                    [ span [ Attr.class "text-lg font-black tracking-wide flex items-center gap-2" ]
-                        [ FeatherIcons.compass |> FeatherIcons.withSize 20 |> FeatherIcons.toHtml []
+                    [ span [ Attr.class "text-lg font-black tracking-wide flex items-center gap-2", Attr.id "hud-help-title" ]
+                        [ FeatherIcons.compass |> FeatherIcons.withSize 20 |> FeatherIcons.toHtml [ Attr.attribute "aria-hidden" "true" ]
                         , text "Controls"
                         ]
                     , button
@@ -1121,33 +1135,33 @@ viewHelpModal language isOpen onClose =
                 , div [ Attr.class "grid grid-cols-2 gap-3 text-sm font-semibold" ]
                     [ div [ Attr.class "flex items-center justify-between p-3 rounded-2xl bg-white/5 border border-white/10" ]
                         [ span [ Attr.class "px-2 py-1 rounded-lg bg-white/15 font-mono text-xs font-bold" ] [ text "A / D" ]
-                        , FeatherIcons.navigation |> FeatherIcons.withSize 20 |> FeatherIcons.toHtml [ SA.class "text-sky-300" ]
+                        , FeatherIcons.navigation |> FeatherIcons.withSize 20 |> FeatherIcons.toHtml (SA.class "text-sky-300" :: iconLabel (T.steerLabel language True ++ " / " ++ T.steerLabel language False))
                         ]
                     , div [ Attr.class "flex items-center justify-between p-3 rounded-2xl bg-white/5 border border-white/10" ]
                         [ span [ Attr.class "px-2 py-1 rounded-lg bg-white/15 font-mono text-xs font-bold" ] [ text "Q / E" ]
-                        , FeatherIcons.wind |> FeatherIcons.withSize 20 |> FeatherIcons.toHtml [ SA.class "text-sky-300" ]
+                        , FeatherIcons.wind |> FeatherIcons.withSize 20 |> FeatherIcons.toHtml (SA.class "text-sky-300" :: iconLabel (T.sailStatusLabel language))
                         ]
                     , div [ Attr.class "flex items-center justify-between p-3 rounded-2xl bg-white/5 border border-white/10" ]
                         [ span [ Attr.class "px-2 py-1 rounded-lg bg-white/15 font-mono text-xs font-bold" ] [ text "Space" ]
-                        , FeatherIcons.anchor |> FeatherIcons.withSize 20 |> FeatherIcons.toHtml [ SA.class "text-amber-300" ]
+                        , FeatherIcons.anchor |> FeatherIcons.withSize 20 |> FeatherIcons.toHtml (SA.class "text-amber-300" :: iconLabel (T.dropAnchor language ++ " / " ++ T.weighAnchor language))
                         ]
                     , div [ Attr.class "flex items-center justify-between p-3 rounded-2xl bg-white/5 border border-white/10" ]
                         [ span [ Attr.class "px-2 py-1 rounded-lg bg-white/15 font-mono text-xs font-bold" ] [ text "Cannon" ]
-                        , FeatherIcons.crosshair |> FeatherIcons.withSize 20 |> FeatherIcons.toHtml [ SA.class "text-red-400" ]
+                        , FeatherIcons.crosshair |> FeatherIcons.withSize 20 |> FeatherIcons.toHtml (SA.class "text-red-400" :: iconLabel (T.fireTitle language))
                         ]
                     ]
                 , div
                     [ Attr.class "flex items-center gap-2 text-xs text-slate-300 bg-white/5 p-3 rounded-xl border border-white/10"
                     , Attr.attribute "data-testid" "help-walk-keys"
                     ]
-                    [ FeatherIcons.flag |> FeatherIcons.withSize 18 |> FeatherIcons.toHtml [ SA.class "text-sky-300 shrink-0" ]
+                    [ FeatherIcons.flag |> FeatherIcons.withSize 18 |> FeatherIcons.toHtml [ SA.class "text-sky-300 shrink-0", Attr.attribute "aria-hidden" "true" ]
                     , span [] [ text (T.walkKeysHelp language) ]
                     ]
                 , div
                     [ Attr.class "flex items-center gap-2 text-xs text-slate-300 bg-white/5 p-3 rounded-xl border border-white/10"
                     , Attr.attribute "data-testid" "help-land-party"
                     ]
-                    [ FeatherIcons.cornerDownLeft |> FeatherIcons.withSize 18 |> FeatherIcons.toHtml [ SA.class "text-amber-300 shrink-0" ]
+                    [ FeatherIcons.cornerDownLeft |> FeatherIcons.withSize 18 |> FeatherIcons.toHtml [ SA.class "text-amber-300 shrink-0", Attr.attribute "aria-hidden" "true" ]
                     , span [] [ text (T.landPartyHelp language) ]
                     ]
                 , div [ Attr.class "flex items-center justify-between text-xs text-slate-300 bg-white/5 p-3 rounded-xl border border-white/10" ]
@@ -1186,19 +1200,23 @@ viewRoomQrModal language room =
             [ div
                 [ Attr.class "absolute inset-0 bg-black/60 backdrop-blur-sm"
                 , Attr.attribute "data-testid" "room-qr-backdrop"
+                , Attr.attribute "aria-hidden" "true"
                 , Events.onClick room.onToggleQr
                 ]
                 []
             , div
-                [ Attr.class "relative max-w-sm w-full max-h-full overflow-y-auto bg-slate-900/95 border border-white/15 rounded-3xl p-5 shadow-2xl text-white flex flex-col items-center gap-3"
+                [ Attr.class "relative max-w-sm w-full max-h-full overflow-y-auto bg-slate-900/95 border border-white/15 rounded-3xl p-5 shadow-2xl text-white flex flex-col items-center gap-3 focus:outline-none"
                 , Attr.attribute "data-testid" "room-qr-panel"
+                , Attr.id roomQrDialogId
                 , Attr.attribute "role" "dialog"
+                , Attr.attribute "aria-modal" "true"
                 , Attr.attribute "aria-label" (T.roomQrTitle language)
+                , Attr.tabindex -1
                 , Attr.style "box-shadow" "0 25px 50px -12px rgba(0, 0, 0, 0.7)"
                 ]
                 [ div [ Attr.class "w-full flex items-center justify-between border-b border-white/10 pb-3" ]
                     [ span [ Attr.class "text-lg font-black tracking-wide flex items-center gap-2" ]
-                        [ qrIcon |> FeatherIcons.withSize 20 |> FeatherIcons.toHtml []
+                        [ qrIcon |> FeatherIcons.withSize 20 |> FeatherIcons.toHtml [ Attr.attribute "aria-hidden" "true" ]
                         , text (T.roomQrTitle language)
                         ]
                     , button
@@ -1215,6 +1233,8 @@ viewRoomQrModal language room =
                     QrShare.QrReady qr ->
                         div
                             [ Attr.attribute "data-testid" "room-qr-code"
+                            , Attr.attribute "role" "img"
+                            , Attr.attribute "aria-label" (T.roomQrTitle language ++ ": " ++ room.code)
 
                             -- Smaller on a landscape phone, so the whole panel
                             -- fits the short screen.
@@ -1241,7 +1261,7 @@ viewRoomQrModal language room =
                     , Attr.attribute "data-testid" "room-qr-copy"
                     , Attr.class "flex items-center gap-2 text-sm font-bold px-4 h-11 rounded-xl bg-slate-800 active:bg-slate-700 text-slate-200 border border-white/10"
                     ]
-                    [ FeatherIcons.share2 |> FeatherIcons.withSize 16 |> FeatherIcons.toHtml []
+                    [ FeatherIcons.share2 |> FeatherIcons.withSize 16 |> FeatherIcons.toHtml [ Attr.attribute "aria-hidden" "true" ]
                     , text (T.copyRoomLink language)
                     ]
                 ]
@@ -1251,17 +1271,54 @@ viewRoomQrModal language room =
         text ""
 
 
+{-| Id of the controls help dialog's panel, focused as it opens.
+-}
+helpDialogId : String
+helpDialogId =
+    "hud-help-dialog"
+
+
+{-| Id of the room QR dialog's panel, focused as it opens.
+-}
+roomQrDialogId : String
+roomQrDialogId =
+    "hud-room-qr-dialog"
+
+
+{-| Id of the HUD's room QR button, focused again as its dialog closes.
+-}
+roomQrButtonId : String
+roomQrButtonId =
+    "hud-room-qr-button"
+
+
+{-| A text alternative for an icon that carries meaning on its own (the
+help's key rows): an image with that name.
+-}
+iconLabel : String -> List (Html.Attribute msg)
+iconLabel label =
+    [ Attr.attribute "role" "img", Attr.attribute "aria-label" label ]
+
+
+{-| The toast in the middle of the screen. Its region stays in the page
+(empty without a toast) as a polite live region, so screen readers announce
+each toast as it appears.
+-}
 viewToast : Maybe String -> Html msg
 viewToast toast =
-    case toast of
-        Just msg ->
-            div [ Attr.class "absolute left-0 right-0 top-[38%] flex justify-center" ]
-                [ span [ Attr.class "px-4 py-1.5 rounded-full bg-brand/80 text-brand-yellow font-black text-lg tracking-wide shadow-lg" ]
+    div
+        [ Attr.class "absolute left-0 right-0 top-[38%] flex justify-center"
+        , Attr.attribute "role" "status"
+        , Attr.attribute "aria-live" "polite"
+        ]
+        [ case toast of
+            Just msg ->
+                span [ Attr.class "px-4 py-1.5 rounded-full bg-brand/80 text-brand-yellow font-black text-lg tracking-wide shadow-lg" ]
                     [ text msg ]
-                ]
 
-        Nothing ->
-            text ""
+            Nothing ->
+                text ""
+        ]
 
 
 viewCountdown : Language -> Maybe Int -> Html msg
@@ -1293,6 +1350,7 @@ viewWrecked language actions =
         [ Attr.class "absolute inset-0 z-30 flex items-center justify-center bg-slate-950/45 pointer-events-auto select-none"
         , Attr.attribute "data-testid" "wrecked"
         , Attr.attribute "role" "alertdialog"
+        , Attr.attribute "aria-modal" "true"
         , Attr.attribute "aria-label" (T.shipwrecked language)
         ]
         [ div [ Attr.class (panel ++ " mx-4 px-5 py-4 flex flex-col items-center gap-3 text-center text-white max-w-sm") ]

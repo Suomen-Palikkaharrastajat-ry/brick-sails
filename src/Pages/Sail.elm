@@ -54,6 +54,7 @@ and neither while the QR dialog is open.
 
 -}
 
+import Browser.Dom as Dom
 import Browser.Events
 import Dict exposing (Dict)
 import Game.Multiplayer as Multiplayer exposing (Role(..), RoomState, RoomStatus(..))
@@ -110,6 +111,7 @@ import Sails.VoyageSnapshot exposing (VoyageSnapshot)
 import Sails.Weather as Weather exposing (Weather)
 import Sails.World as World
 import Sails.Wreck as Wreck
+import Task
 
 
 type Phase
@@ -302,6 +304,7 @@ type SailMsg
     | LandParty
     | ReturnToShip
     | Walk Bool
+    | FocusSettled
 
 
 {-| Radius (m) the boat bumps off another player's ship or the ghost ship
@@ -1390,7 +1393,7 @@ pausedWhileLost msg =
             True
 
         KeyDown key ->
-            not (List.member key [ "KeyH", "Slash", "KeyM" ])
+            not (List.member key [ "KeyH", "Slash", "KeyM", "Escape" ])
 
         Tick _ ->
             False
@@ -1438,6 +1441,9 @@ pausedWhileLost msg =
             False
 
         GraphicsRestored ->
+            False
+
+        FocusSettled ->
             False
 
 
@@ -1722,10 +1728,34 @@ updateVoyage msg model =
             ( { model | musicMuted = not model.musicMuted }, Ports.setMusicMuted (not model.musicMuted) )
 
         ToggleHelp ->
-            ( { model | showHelp = not model.showHelp, showRoomQr = False }, Cmd.none )
+            ( { model | showHelp = not model.showHelp, showRoomQr = False }
+            , if model.showHelp then
+                Cmd.none
+
+              else
+                -- Opening: keyboard and screen-reader focus moves into the dialog.
+                focusById HUD.helpDialogId
+            )
 
         ToggleRoomQr ->
-            ( { model | showRoomQr = model.multiplayer /= Nothing && not model.showRoomQr, showHelp = False }, Cmd.none )
+            let
+                opening =
+                    model.multiplayer /= Nothing && not model.showRoomQr
+            in
+            ( { model | showRoomQr = opening, showHelp = False }
+            , if opening then
+                focusById HUD.roomQrDialogId
+
+              else if model.showRoomQr then
+                -- Closing: focus goes back to the button that opened it.
+                focusById HUD.roomQrButtonId
+
+              else
+                Cmd.none
+            )
+
+        FocusSettled ->
+            ( model, Cmd.none )
 
         KeyDown key ->
             case key of
@@ -1749,6 +1779,17 @@ updateVoyage msg model =
 
                 "KeyH" ->
                     update ToggleHelp model
+
+                -- Escape closes an open dialog (the help or the room QR).
+                "Escape" ->
+                    if model.showHelp then
+                        update ToggleHelp model
+
+                    else if model.showRoomQr then
+                        update ToggleRoomQr model
+
+                    else
+                        ( model, Cmd.none )
 
                 "Slash" ->
                     update ToggleHelp model
@@ -3357,6 +3398,14 @@ pirateVolleys dt boat structures nextId pirates guns =
         pirates
 
 
+{-| Move focus to the element with this id (a dialog as it opens, its
+button as it closes); nothing if it is not on the page.
+-}
+focusById : String -> Cmd SailMsg
+focusById id =
+    Task.attempt (\_ -> FocusSettled) (Dom.focus id)
+
+
 subscriptions : SailModel -> Sub SailMsg
 subscriptions _ =
     Sub.batch
@@ -3848,6 +3897,9 @@ lobbyRoster language maybeRoom =
                     div
                         [ Attr.class "absolute bottom-[296px] landscape:bottom-[84px] inset-x-0 z-30 px-3 landscape:px-[180px] pointer-events-none"
                         , Attr.attribute "data-testid" "lobby-roster"
+
+                        -- Players taking or leaving seats are announced.
+                        , Attr.attribute "role" "status"
                         ]
                         [ div [ Attr.class "flex flex-wrap items-center justify-center gap-1.5" ]
                             (List.map (rosterSeat language room) (List.range 1 room.maxPlayers))

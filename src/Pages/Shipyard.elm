@@ -1,5 +1,6 @@
 module Pages.Shipyard exposing
     ( ShipyardActions
+    , sailButtonId
     , seedInputId
     , viewShipyard
     )
@@ -60,6 +61,14 @@ type alias ShipyardActions msg =
 seedInputId : String
 seedInputId =
     "sails-seed-input"
+
+
+{-| Id of the set-sail button, focused when the saved game is deleted (its
+delete button goes away).
+-}
+sailButtonId : String
+sailButtonId =
+    "sails-sail-button"
 
 
 {-| Loading state of the selected boat's bricks.
@@ -232,7 +241,7 @@ viewHero { boat, mesh, loading, course, time, viewportWidth, viewportHeight, lan
                 , Attr.attribute "data-testid" "delete-saved-game-button"
                 , Attr.class "absolute top-3 right-3 w-11 h-11 flex items-center justify-center rounded-xl bg-slate-900/80 border border-white/20 text-white cursor-pointer pointer-events-auto active:bg-rose-700"
                 ]
-                [ FeatherIcons.trash2 |> FeatherIcons.withSize 20 |> FeatherIcons.toHtml [] ]
+                [ FeatherIcons.trash2 |> FeatherIcons.withSize 20 |> FeatherIcons.toHtml [ Attr.attribute "aria-hidden" "true" ] ]
 
           else
             text ""
@@ -304,6 +313,7 @@ viewActionButtons { language, hulls, canEditShip, hasSavedGame, actions } =
             , Attr.attribute "aria-label" sailLabel
             , Attr.attribute "data-tilt-start" ""
             , Attr.attribute "data-testid" "sail-action-button"
+            , Attr.id sailButtonId
             , Attr.class "flex-1 min-h-[52px] flex items-center justify-center gap-2.5 py-3.5 px-6 rounded-xl bg-brand-yellow text-brand font-extrabold text-base uppercase tracking-widest cursor-pointer transition-all shadow-lg shadow-brand-yellow/30 active:brightness-110"
             ]
             [ FeatherIcons.play |> FeatherIcons.withSize 22 |> FeatherIcons.toHtml []
@@ -576,7 +586,7 @@ viewCrew language roomCode actions =
                         , Attr.attribute "aria-label" (T.roomCodeLabel language)
                         , Attr.attribute "autocomplete" "off"
                         , Attr.attribute "data-testid" "crew-room-input"
-                        , Attr.class "flex-1 min-w-0 min-h-[44px] px-3 rounded-lg bg-slate-900/80 border border-slate-400/30 text-xs font-mono text-white placeholder:text-slate-500"
+                        , Attr.class "flex-1 min-w-0 min-h-[44px] px-3 rounded-lg bg-slate-900/80 border border-slate-400/30 text-xs font-mono text-white placeholder:text-slate-400"
                         ]
                         []
                     , scanRoomButton language actions.onScanRoomCode
@@ -672,13 +682,14 @@ scanRoomButton language msg =
 
 
 {-| A small bar of a boat's stat, with its icon; the stat's name is its
-tooltip.
+tooltip, and its name and value (in per cent of the bar) its text
+alternative.
 -}
 statBar : FeatherIcons.Icon -> String -> Float -> Html msg
 statBar icon label v =
     div
         [ Attr.attribute "role" "img"
-        , Attr.attribute "aria-label" label
+        , Attr.attribute "aria-label" (label ++ " " ++ String.fromInt (round (clamp 0 1 v * 100)) ++ " %")
         , Attr.title label
         , Attr.class "flex items-center gap-1 w-16 shrink-0 text-slate-300"
         ]

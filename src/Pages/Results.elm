@@ -187,7 +187,7 @@ viewResults { course, progress, boatName, personalBest, ending, crew, language, 
                 div [ Attr.class "flex gap-1 text-sky-300" ] [ FeatherIcons.anchor |> FeatherIcons.withSize 44 |> FeatherIcons.toHtml [] ]
 
               else
-                div [ Attr.class "flex gap-1", Attr.attribute "aria-label" (T.starsAria language stars) ] (List.map star [ 1, 2, 3 ])
+                div [ Attr.class "flex gap-1", Attr.attribute "role" "img", Attr.attribute "aria-label" (T.starsAria language stars) ] (List.map star [ 1, 2, 3 ])
             , p [ Attr.class "text-lg font-extrabold text-white text-balance" ] [ text headline ]
             , p [ Attr.class "text-xs text-slate-400 font-medium" ] [ text (T.mapTitle language course.map ++ " · " ++ T.boatName language boatName) ]
             , div [ Attr.class "w-full py-3 px-4 rounded-2xl bg-brand/60 border border-white/10 flex flex-col items-center gap-2", Attr.attribute "data-testid" "results-stats" ]
@@ -233,7 +233,7 @@ viewResults { course, progress, boatName, personalBest, ending, crew, language, 
                     text ""
 
                   else
-                    span [ Attr.class "text-[11px] text-slate-500" ] [ text nextGoal ]
+                    span [ Attr.class "text-[11px] text-slate-400" ] [ text nextGoal ]
                 ]
             , div [ Attr.class "flex justify-center w-full pt-2", Attr.attribute "data-testid" "results-actions" ]
                 [ button

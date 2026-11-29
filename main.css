@@ -85,6 +85,13 @@ body:not(:has(.is-racing)) .rotate-hint {
   .rotate-hint__icon {
     animation: none !important;
   }
+
+  /* The shared theme shortens every animation to 0.01 ms under reduced
+     motion, but an infinite one (`animate-pulse` on the anchor button, the
+     hull meter and the results) then flickers at frame rate. Run each once. */
+  *, *::before, *::after {
+    animation-iteration-count: 1 !important;
+  }
 }
 
 /* The shared map picker (`Game.MapPicker`) on the shipyard, styled as in

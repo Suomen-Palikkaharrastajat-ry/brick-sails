@@ -951,7 +951,15 @@ update msg model =
                     ( model, Cmd.none )
 
         DeleteSavedGame ->
-            ( { model | savedGame = Nothing }, Ports.deleteSavedGame () )
+            ( { model | savedGame = Nothing }
+            , Cmd.batch
+                [ Ports.deleteSavedGame ()
+
+                -- The delete button goes away: keyboard focus moves to the
+                -- set-sail button instead of being lost.
+                , Task.attempt (\_ -> NoOp) (Dom.focus Shipyard.sailButtonId)
+                ]
+            )
 
         ToggleMute ->
             ( { model
