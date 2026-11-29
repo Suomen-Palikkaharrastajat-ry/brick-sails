@@ -520,6 +520,53 @@ suite =
                         , \_ -> sea False |> Query.children [] |> Query.count (Expect.equal 1)
                         ]
                         ()
+            , test "the goal badges move by a plain transform: no transition and no backdrop blur (iOS memory)" <|
+                \_ ->
+                    let
+                        goals =
+                            [ { kind = HUD.HarbourGoal, angleDeg = 30, distanceM = 120 }
+                            , { kind = HUD.PirateGoal, angleDeg = -60, distanceM = 90 }
+                            , { kind = HUD.StandardGoal, angleDeg = 150, distanceM = 200 }
+                            ]
+
+                        badges =
+                            Query.fromHtml (HUD.viewHud (hudConfig True goals))
+                                |> Query.findAll [ testId "hud-goal" ]
+
+                        without cls =
+                            Query.findAll [ testId "hud-goal", Selector.class cls ]
+                                (Query.fromHtml (HUD.viewHud (hudConfig True goals)))
+                                |> Query.count (Expect.equal 0)
+                    in
+                    Expect.all
+                        [ \_ -> badges |> Query.count (Expect.equal 3)
+                        , \_ -> badges |> Query.first |> Query.has [ Selector.class "shadow-lg", Selector.class "rounded-full" ]
+                        , \_ -> without "transition-all"
+                        , \_ -> without "duration-75"
+                        , \_ -> without "backdrop-blur-sm"
+                        ]
+                        ()
+            , test "nothing in the race HUD blurs its backdrop while no dialog is open" <|
+                \_ ->
+                    let
+                        config =
+                            hudConfig True [ { kind = HUD.HarbourGoal, angleDeg = 30, distanceM = 120 } ]
+
+                        hurt =
+                            Hull.fresh |> (\h -> { h | health = Hull.maxHealth / 2 })
+
+                        blurred cfg =
+                            List.map
+                                (\cls -> Query.fromHtml (HUD.viewHud cfg) |> Query.findAll [ Selector.class cls ] |> Query.count (Expect.equal 0))
+                                [ "backdrop-blur-sm", "backdrop-blur-md", "backdrop-blur-lg", "backdrop-blur" ]
+                    in
+                    Expect.all
+                        (List.map always
+                            (blurred config
+                                ++ blurred { config | hull = hurt, canAnchor = True, stopped = True, tilt = { available = True, enabled = False } }
+                            )
+                        )
+                        ()
             ]
         , describe "Sail Tilt & Directional Cannons"
             [ test "tilting forward raises sails (Forward zone) and tilting backward lowers sails (Backward zone)" <|

@@ -19,6 +19,8 @@ module Sails.LandParty exposing
     , captureReach
     , captured
     , collectLandTreasure
+    , garrisonFaction
+    , garrisonLanding
     , groundOf
     , landBand
     , landTreasureClearance
@@ -27,6 +29,7 @@ module Sails.LandParty exposing
     , landXFootprint
     , landXScale
     , landXTiles
+    , landingIsland
     , landingPosition
     , landingReach
     , landingSeconds
@@ -59,7 +62,9 @@ ship's side at `walkSpeed`, `returnSeconds`, then on board: `returned`).
 
 A party may land (`canLand`) only while racing, anchored and not wrecked,
 next to an island that is not a `Skerry` (bare rock), with the boat within
-`landingReach` of the island's shore. It lands on the beach terrace on the
+`landingReach` of the island's shore. The island it lands on is the
+nearest one that is not a skerry (`landingIsland`), so a rock nearer the
+boat does not hide the island beside it. It lands on the beach terrace on the
 island's side facing the boat, at the same share of the radius as a
 treasure chest (`landingShare`).
 
@@ -83,8 +88,12 @@ player's) lands `bandSize` pirates on the shore point facing that ship
 `walkSpeed` (`pirateStep`, `bandSpeed`) on the island's ground, within the
 same `walkShare` of its radius. A pirate within `captureReach` of the party
 catches it (`captured`); the party cannot fight, but it can outrun them.
-At most one band lands per visit (`landed`), and none while no hostile
-ship is afloat.
+At most one band lands per visit (`landed`), and none once every hostile
+ship of the sea is sunk. A sea without a hostile fleet at all (the sea
+settings of `Sails.Difficulty` with no hostile ships) still has its island
+garrisons: the band then comes from the island itself (`garrisonLanding`),
+red or blue coats (`garrisonFaction`), so the land party always has someone
+to run from.
 
 The land party is local only. In an online room crewmates see the ship
 lying at anchor, but not each other's parties: the room's telemetry
@@ -103,7 +112,7 @@ import Sails.IslandDressing as Dressing
 import Sails.IslandMesh as IslandMesh
 import Sails.Physics as Physics
 import Sails.Scenery as Scenery
-import Sails.Types exposing (CourseProgress, Faction, Island, IslandRole(..))
+import Sails.Types exposing (CourseProgress, Faction(..), Island, IslandRole(..))
 
 
 {-| Where the land party is: on board the ship, or ashore on an island.
@@ -162,11 +171,14 @@ aboard =
 
 
 {-| How far (m) beyond the rock the boat bumps off (the island's radius plus
-`Physics.boatRadius`) the boat may lie for the party to land.
+`Physics.boatRadius`) the boat may lie for the party to land: 12 m, so the
+whole mooring circle of a harbour (`Sails.Archipelago.dockPoint`, 3 m off
+the shore, 10 m round, up to 13 m off the shore) is within reach, and a
+boat anchored anywhere next to an island may land.
 -}
 landingReach : Float
 landingReach =
-    4.0
+    12.0
 
 
 {-| Share of the island's radius out from its centre where the party lands:
@@ -310,6 +322,19 @@ nearestIsland : List Island -> Vec3 -> Maybe ( Int, Island )
 nearestIsland islands point =
     islands
         |> List.indexedMap Tuple.pair
+        |> List.sortBy (\( _, isl ) -> distanceTo isl point - isl.radius)
+        |> List.head
+
+
+{-| The island the party would land on from a point (the boat): the one
+that is not a `Skerry` whose shore is nearest, with its index in the list.
+A skerry has nowhere to land, so a skerry nearer the boat is passed over.
+-}
+landingIsland : List Island -> Vec3 -> Maybe ( Int, Island )
+landingIsland islands point =
+    islands
+        |> List.indexedMap Tuple.pair
+        |> List.filter (\( _, isl ) -> isl.role /= Skerry)
         |> List.sortBy (\( _, isl ) -> distanceTo isl point - isl.radius)
         |> List.head
 
@@ -924,6 +949,39 @@ pirateLanding playerFaction isl party ships =
         |> List.sortBy (\( _, pos ) -> flatDistance party pos)
         |> List.head
         |> Maybe.map (\( f, pos ) -> { faction = f, ship = pos, shore = landingSite isl pos })
+
+
+{-| The faction of the island garrison on the island at index `index` of
+the course: red coats or blue coats, alternating by island, never the
+player's own faction.
+-}
+garrisonFaction : Faction -> Int -> Faction
+garrisonFaction playerFaction index =
+    case List.filter (\f -> f /= playerFaction) [ RedCoats, BlueCoats ] of
+        [ only ] ->
+            only
+
+        coats ->
+            List.drop (modBy (max 1 (List.length coats)) index) coats
+                |> List.head
+                |> Maybe.withDefault RedCoats
+
+
+{-| Where the island garrison of a sea without a hostile fleet lands from
+(see the module notes): its faction (`garrisonFaction`), on the shore point
+(`landingSite`) across the island from the party. It has no ship, so its
+`ship` is that shore point.
+-}
+garrisonLanding : Faction -> Int -> Island -> Vec3 -> PirateLanding
+garrisonLanding playerFaction index isl party =
+    let
+        p =
+            Vec3.toRecord party
+
+        shore =
+            landingSite isl (vec3 (2 * isl.x - p.x) 0 (2 * isl.z - p.z))
+    in
+    { faction = garrisonFaction playerFaction index, ship = shore, shore = shore }
 
 
 {-| The band come ashore at a landing's shore point: its `bandSize`

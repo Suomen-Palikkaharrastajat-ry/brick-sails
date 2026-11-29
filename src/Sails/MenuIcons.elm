@@ -1,18 +1,21 @@
 module Sails.MenuIcons exposing
     ( biome
     , dice
+    , difficulty
     , season
     , weather
     )
 
 {-| Icons of the shipyard menu's world buttons, drawn in the Feather style
 (24 × 24 view box, 2 px round strokes in the current colour) for the things
-Feather has no icon for: a dice, the four biomes, and spring, autumn, winter
-and fog. The rest come from `FeatherIcons`.
+Feather has no icon for: a dice, the four biomes, spring, autumn, winter and
+fog, and a gauge for how hostile the sea is. The rest come from
+`FeatherIcons`.
 -}
 
 import FeatherIcons exposing (Icon)
 import Game.MapParams exposing (Biome(..), Season(..), WeatherKind(..))
+import Sails.Difficulty exposing (Difficulty(..))
 import Svg exposing (Svg)
 import Svg.Attributes as SA
 
@@ -106,6 +109,35 @@ weather kind =
 
         Snow ->
             FeatherIcons.cloudSnow
+
+
+{-| A gauge for how hostile the sea is (`Sails.Difficulty`): a half dial
+with its needle far left for an empty sea, and one step further right for
+each setting up to the full hostile fleet far right.
+-}
+difficulty : Difficulty -> Icon
+difficulty setting =
+    let
+        needle =
+            case setting of
+                NoNpcs ->
+                    "M12 17L6.8 14"
+
+                FriendlyNpcs ->
+                    "M12 17L10 11.4"
+
+                FewHostile ->
+                    "M12 17L14 11.4"
+
+                Hostile ->
+                    "M12 17L17.2 14"
+    in
+    FeatherIcons.customIcon
+        [ path "M3 17a9 9 0 0 1 18 0"
+        , path "M3 21h18"
+        , path needle
+        , Svg.circle [ SA.cx "12", SA.cy "17", SA.r "1", SA.fill "currentColor" ] []
+        ]
 
 
 paths : List String -> Icon

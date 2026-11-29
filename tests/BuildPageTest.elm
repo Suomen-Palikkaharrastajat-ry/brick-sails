@@ -3,21 +3,27 @@ module BuildPageTest exposing (suite)
 {-| The ship editor screen (`Pages.Build`) keeps the hull in one piece: with
 the hull selected, the keys and buttons that would ungroup, delete, cut,
 duplicate or regroup it leave the build as it was, while parts added from the
-dock can still be turned, copied, pasted and deleted. The palette row keeps
+dock can still be turned, copied, pasted and deleted. Every starter hull
+comes as one grouped piece, so it is locked with no hull lock of its own; the
+grouping lock releases it into its bricks. The palette row keeps
 its order while the same card is tapped again, and the full catalog opens
 and closes from its button.
 -}
 
 import Expect
+import Html.Attributes
 import I18n
 import LDraw.Document as Document exposing (Document)
 import Pages.Build as Build exposing (BuilderTab(..), Msg(..))
 import Sails.Analyze as Analyze exposing (Seaworthiness(..))
 import Sails.Editor as Editor exposing (Base)
 import Sails.Ingest as Ingest
+import Set
 import Studio.Core as Core
 import Studio.Shortcuts as Shortcuts exposing (TurnDirection(..))
 import Test exposing (Test, describe, test)
+import Test.Html.Query as Query
+import Test.Html.Selector as Selector
 import Viewport
 
 
@@ -221,17 +227,53 @@ baseTest base =
                                 Document.mainPlacements (Build.document added) |> List.map .color
                         in
                         Expect.equal True (List.member 14 colours)
-               , test "toggling base lock unlocks and explodes hull grouping into individual placements" <|
+               , test "the starter comes grouped, locked, with no hull lock button" <|
+                    \_ ->
+                        Expect.all
+                            [ \_ -> Expect.equal [ base.submodel ] (List.map .part (Document.mainPlacements base.document))
+                            , \_ -> Expect.equal True (Build.hullLocked opened)
+                            , \_ ->
+                                Build.view opened
+                                    |> Query.fromHtml
+                                    |> Query.hasNot [ Selector.attribute (Html.Attributes.attribute "data-testid" "base-lock") ]
+                            ]
+                            ()
+               , test "a move-mode move leaves the grouped hull where it is" <|
+                    \_ ->
+                        let
+                            added =
+                                step (AddPart "3001.dat") opened
+
+                            ids =
+                                Document.mainPlacements (Build.document added) |> List.map .id |> Set.fromList
+
+                            moved =
+                                added
+                                    |> step (StudioMsg (Core.Select ids))
+                                    |> step OpenMoveMode
+                                    |> step (MoveSelected Shortcuts.Left)
+
+                            hullMatrix m =
+                                Document.mainPlacements (Build.document m)
+                                    |> List.filter (Editor.isBasePlacement base)
+                                    |> List.map (\p -> Debug.toString p.matrix)
+                        in
+                        Expect.all
+                            [ \_ -> Expect.equal (hullMatrix added) (hullMatrix moved)
+                            , \_ -> Expect.notEqual (placementMatrices (Build.document added)) (placementMatrices (Build.document moved))
+                            ]
+                            ()
+               , test "the grouping lock releases the hull into individual placements" <|
                     \_ ->
                         let
                             unlocked =
-                                step ToggleBaseLock opened
+                                step (StudioMsg Core.ToggleGroupLock) withBaseSelected
 
                             doc =
                                 Build.document unlocked
                         in
                         Expect.all
-                            [ \_ -> Expect.equal False unlocked.baseLocked
+                            [ \_ -> Expect.equal False (Build.hullLocked unlocked)
                             , \_ -> Expect.equal False (List.any (Editor.isBasePlacement base) (Document.mainPlacements doc))
                             , \_ -> Expect.equal base.partCount (List.length (Document.mainPlacements doc))
                             ]

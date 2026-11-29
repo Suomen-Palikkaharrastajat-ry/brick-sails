@@ -83,6 +83,7 @@ import Pages.Shipyard as Shipyard
 import Ports
 import Sails.Archipelago as Archipelago
 import Sails.Boats as Boats
+import Sails.Difficulty as Difficulty exposing (Difficulty)
 import Sails.Editor as Editor
 import Sails.Handling as Handling
 import Sails.Hull as Hull
@@ -96,6 +97,7 @@ import Sails.Room as SailsRoom
 import Sails.Scenery as Scenery
 import Sails.ShipMesh as ShipMesh exposing (ShipMesh)
 import Sails.Types exposing (Boat, BoatKind(..), Course, ViewMode(..))
+import Sails.VoyageSnapshot as VoyageSnapshot exposing (VoyageSnapshot)
 import Task
 
 
@@ -131,6 +133,10 @@ type alias Model =
     , loadError : Maybe String
     , boat : Boat
     , selection : Selection
+    , -- How hostile the sea is (`Sails.Difficulty`): the menu's fourth world
+      -- button, kept for every voyage of the session and saved in the
+      -- browser (`Ports.saveDifficulty`). Not part of the map code.
+      difficulty : Difficulty
     , seedText : String
     , seedEditing : Bool
     , menuTab : Shipyard.MenuTab
@@ -155,6 +161,13 @@ type alias Model =
     , linkedShip : Maybe String
     , draft : Maybe ( Editor.Base, Document )
     , safeMode : Bool
+    , -- The voyage snapshot the browser kept before a crash (`main.js`). It is
+      -- not resumed by itself: the next start of the same course resumes it
+      -- (`StartSailing`), and then it is dropped.
+      pendingSnapshot : Maybe VoyageSnapshot
+    , -- The voyage time of the last saved snapshot (`Nothing`: the next
+      -- chance saves one). Saves come every `voyageSaveInterval` seconds.
+      voyageSavedAt : Maybe Float
     }
 
 
@@ -183,6 +196,8 @@ type Msg
     | PickBiome (Pick Biome)
     | PickSeason (Pick Season)
     | PickWeather (Pick WeatherKind)
+    | PickDifficulty Difficulty
+    | DifficultyLoaded String
     | SelectMenuTab Shipyard.MenuTab
     | EditSeed
     | SeedTyped String
@@ -192,6 +207,7 @@ type Msg
     | UsePreviousMap
     | BuildHistoryLoaded String
     | SafeModeChanged Bool
+    | VoyageSnapshotFound String
     | NoOp
 
 
@@ -242,6 +258,7 @@ init flags =
             , loadError = Nothing
             , boat = Boats.default
             , selection = selection
+            , difficulty = Difficulty.default
             , seedText = MapParams.toCode (MapParams.resolve selection)
             , seedEditing = False
             , menuTab = Shipyard.WorldTab
@@ -266,6 +283,8 @@ init flags =
             , linkedShip = Nothing
             , draft = Nothing
             , safeMode = False
+            , pendingSnapshot = Nothing
+            , voyageSavedAt = Nothing
             }
 
         hasPayload =
@@ -421,6 +440,7 @@ newSail : Maybe Multiplayer.RoomState -> Model -> Sail.SailModel
 newSail room model =
     Sail.initSail model.language model.boat model.course model.audioMuted (personalBest model) room model.tilt model.viewportWidth model.viewportHeight
         |> Sail.setShareBase model.baseUrl
+        |> Sail.setDifficulty model.difficulty
         |> Sail.setSafeMode model.safeMode
 
 
@@ -440,7 +460,8 @@ silenceAudio =
 
 {-| `update`, telling `main.js` when a voyage starts or ends
 (`Ports.voyageInProgress`), so a tab the browser kills mid-voyage can be told
-from a normal exit on the next load.
+from a normal exit on the next load. It also keeps the voyage snapshot
+(`keepVoyageSnapshot`).
 -}
 updateMarkingVoyage : Msg -> Model -> ( Model, Cmd Msg )
 updateMarkingVoyage msg model =
@@ -450,12 +471,90 @@ updateMarkingVoyage msg model =
 
         sailing =
             voyageInProgress next
+
+        ( saved, snapshotCmd ) =
+            keepVoyageSnapshot msg model next
     in
     if sailing == voyageInProgress model then
-        ( next, cmd )
+        ( saved, Cmd.batch [ cmd, snapshotCmd ] )
 
     else
-        ( next, Cmd.batch [ cmd, Ports.voyageInProgress sailing ] )
+        ( saved, Cmd.batch [ cmd, Ports.voyageInProgress sailing, snapshotCmd ] )
+
+
+{-| The pending snapshot, when it is of the course being sailed.
+-}
+matchingSnapshot : Model -> Maybe VoyageSnapshot
+matchingSnapshot model =
+    case model.pendingSnapshot of
+        Just snapshot ->
+            if snapshot.courseId == model.course.id then
+                Just snapshot
+
+            else
+                Nothing
+
+        Nothing ->
+            Nothing
+
+
+{-| The voyage time (seconds) between two saved snapshots.
+-}
+voyageSaveInterval : Float
+voyageSaveInterval =
+    5
+
+
+{-| Keep the voyage snapshot for a browser crash (`Ports.saveVoyageSnapshot`,
+`Ports.clearVoyageSnapshot`). A voyage that ends normally (finished, wrecked,
+or back to the shipyard) clears it. While a voyage is racing it is saved every
+`voyageSaveInterval` seconds of voyage time, and when the window loses focus.
+Nothing is saved in the shipyard or while the race is not under way
+(`Sail.captureSnapshot`).
+-}
+keepVoyageSnapshot : Msg -> Model -> Model -> ( Model, Cmd Msg )
+keepVoyageSnapshot msg before after =
+    case ( voyageInProgress before, voyageInProgress after, after.sailModel ) of
+        ( True, False, _ ) ->
+            ( { after | pendingSnapshot = Nothing, voyageSavedAt = Nothing }
+            , Ports.clearVoyageSnapshot ()
+            )
+
+        ( _, True, Just sail ) ->
+            if saveDue msg after sail then
+                case Sail.captureSnapshot sail of
+                    Just snapshot ->
+                        ( { after | voyageSavedAt = Just sail.simTime }
+                        , Ports.saveVoyageSnapshot (VoyageSnapshot.toJsonString snapshot)
+                        )
+
+                    Nothing ->
+                        ( after, Cmd.none )
+
+            else
+                ( after, Cmd.none )
+
+        _ ->
+            ( after, Cmd.none )
+
+
+{-| Whether the snapshot is due: the window lost focus, no snapshot has been
+saved yet, or the voyage time has moved on by `voyageSaveInterval` (or the
+course was restarted, so the clock went back).
+-}
+saveDue : Msg -> Model -> Sail.SailModel -> Bool
+saveDue msg model sail =
+    case msg of
+        SailMessage Sail.WindowBlurred ->
+            True
+
+        _ ->
+            case model.voyageSavedAt of
+                Nothing ->
+                    True
+
+                Just savedAt ->
+                    sail.simTime < savedAt || sail.simTime - savedAt >= voyageSaveInterval
 
 
 {-| A voyage is on: the Sail page is open and the course is neither finished
@@ -546,6 +645,14 @@ update msg model =
         PickWeather pick ->
             applySelection (\sel -> { sel | weather = pick }) model
 
+        PickDifficulty difficulty ->
+            ( { model | difficulty = difficulty }, Ports.saveDifficulty (Difficulty.toString difficulty) )
+
+        DifficultyLoaded saved ->
+            -- The setting saved by an earlier visit; one that cannot be read
+            -- leaves the current one.
+            ( { model | difficulty = Difficulty.fromString saved |> Maybe.withDefault model.difficulty }, Cmd.none )
+
         SelectMenuTab tab ->
             ( { model | menuTab = tab }, Cmd.none )
 
@@ -611,10 +718,39 @@ update msg model =
                 Nothing ->
                     ( model, Cmd.none )
 
+        VoyageSnapshotFound json ->
+            case VoyageSnapshot.fromJsonString json of
+                Just snapshot ->
+                    ( { model | pendingSnapshot = Just snapshot }, Cmd.none )
+
+                Nothing ->
+                    -- Unreadable (another version, or corrupt): drop it.
+                    ( model, Ports.clearVoyageSnapshot () )
+
         StartSailing ->
-            ( { model | viewMode = ViewSailing, sailModel = Just (newSail Nothing model) }
-            , GamePorts.calibrateTilt ()
-            )
+            case matchingSnapshot model of
+                Just snapshot ->
+                    -- Resume once: the snapshot is dropped from the model and
+                    -- from storage, so a second crash cannot resume it again.
+                    -- The next save comes a full interval later, from the
+                    -- resumed clock.
+                    let
+                        restored =
+                            Sail.restoreSnapshot snapshot (newSail Nothing model)
+                    in
+                    ( { model
+                        | viewMode = ViewSailing
+                        , sailModel = Just { restored | toast = Just ( SailsI18n.resumedVoyageToast model.language, 4 ) }
+                        , pendingSnapshot = Nothing
+                        , voyageSavedAt = Just restored.simTime
+                      }
+                    , Cmd.batch [ GamePorts.calibrateTilt (), Ports.clearVoyageSnapshot () ]
+                    )
+
+                Nothing ->
+                    ( { model | viewMode = ViewSailing, sailModel = Just (newSail Nothing model), voyageSavedAt = Nothing }
+                    , GamePorts.calibrateTilt ()
+                    )
 
         StartHostMultiplayer mode ->
             ( model
@@ -1285,7 +1421,9 @@ subscriptions model =
         , GamePorts.qrCodeScanned QrCodeScanned
         , GamePorts.qrScannerError QrScannerError
         , Ports.buildHistoryLoaded BuildHistoryLoaded
+        , Ports.difficultyLoaded DifficultyLoaded
         , Ports.safeModeChanged SafeModeChanged
+        , Ports.voyageSnapshotFound VoyageSnapshotFound
         , case ( model.builder, model.viewMode, model.sailModel ) of
             ( Just build, _, _ ) ->
                 Sub.map BuildMsg (Build.subscriptions build)
@@ -1333,6 +1471,7 @@ view model =
                 , hulls = List.map (\b -> { id = b.id, name = shortHullName model.language b }) Editor.bases
                 , canEditShip = builderTarget model /= Nothing
                 , selection = model.selection
+                , difficulty = model.difficulty
                 , seedText = model.seedText
                 , seedEditing = model.seedEditing
                 , menuTab = model.menuTab
@@ -1348,6 +1487,7 @@ view model =
                     , onPickBiome = PickBiome
                     , onPickSeason = PickSeason
                     , onPickWeather = PickWeather
+                    , onPickDifficulty = PickDifficulty
                     , onSelectTab = SelectMenuTab
                     , onEditSeed = EditSeed
                     , onSeedInput = SeedTyped

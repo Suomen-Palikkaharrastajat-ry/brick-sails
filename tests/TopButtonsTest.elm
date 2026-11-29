@@ -1,10 +1,11 @@
 module TopButtonsTest exposing (suite)
 
-{-| The HUD's top-right mute and help buttons toggle once per tap: on
-`click` only, with no `pointerdown` handler that would send the toggle a
-second time (mute flipped straight back, help shut by its own tap). The
-open help closes on a tap on its backdrop, not on a tap inside its panel,
-and lists the land party's buttons and walk keys.
+{-| The HUD's top-right mute button toggles once per tap: on `click` only,
+with no `pointerdown` handler that would send the toggle a second time
+(mute flipped straight back). There is no help button; the ? and H keys
+open the help (`RoomHudTest`). The open help closes on a tap on its
+backdrop, not on a tap inside its panel, and lists the land party's buttons
+and walk keys.
 -}
 
 import Expect
@@ -110,17 +111,11 @@ suite =
                     |> Event.simulate pointerDown
                     |> Event.toResult
                     |> Expect.err
-        , test "help toggles on click" <|
+        , test "there is no help button: the ? and H keys open the help" <|
             \_ ->
-                button "hud-help"
-                    |> Event.simulate Event.click
-                    |> Event.expect Help
-        , test "help has no pointerdown toggle to undo the click" <|
-            \_ ->
-                button "hud-help"
-                    |> Event.simulate pointerDown
-                    |> Event.toResult
-                    |> Expect.err
+                Query.fromHtml (HUD.viewHud (hudConfig False))
+                    |> Query.findAll [ Selector.attribute (Attr.attribute "data-testid" "hud-help") ]
+                    |> Query.count (Expect.equal 0)
         , describe "The open help"
             [ test "a click on the backdrop closes it" <|
                 \_ ->

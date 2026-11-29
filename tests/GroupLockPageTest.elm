@@ -1,8 +1,10 @@
 module GroupLockPageTest exposing (suite)
 
-{-| The ship editor's palette row has two lock buttons: the grouping lock
-(`Core.GroupLock`), greyed with nothing selected, LOCKED on one group and
-OPEN on loose bricks, and the hull lock, which still toggles `baseLocked`.
+{-| The ship editor's palette row has one lock button, the grouping lock
+(`Core.GroupLock`): greyed with nothing selected, LOCKED on one group and
+OPEN on loose bricks. The starter hull comes as one grouped piece, so the
+grouping lock is also the hull's lock (`Build.hullLocked`): there is no
+separate hull lock, on a grouped hull or on a hull released into its bricks.
 -}
 
 import Expect
@@ -93,20 +95,64 @@ tests base =
                     , \m -> Expect.equal Core.GroupLockLocked (Core.groupLock (step (StudioMsg Core.ToggleGroupLock) m).studio)
                     ]
                     twoBricks
-        , test "the hull lock still toggles baseLocked" <|
+        , test "a starter hull comes as one grouped piece and is locked" <|
             \_ ->
-                Expect.equal [ True, False, True ]
-                    [ opened.baseLocked
-                    , (step ToggleBaseLock opened).baseLocked
-                    , (opened |> step ToggleBaseLock |> step ToggleBaseLock).baseLocked
+                Expect.all
+                    [ \_ -> Expect.equal 1 (List.length (Document.mainPlacements base.document))
+                    , \_ -> Expect.equal True (Build.hullLocked opened)
                     ]
-        , test "the hull lock button sends ToggleBaseLock" <|
+                    ()
+        , test "there is no hull lock button on a grouped starter hull" <|
             \_ ->
                 Build.view opened
                     |> Query.fromHtml
-                    |> Query.find [ Selector.attribute (Html.Attributes.attribute "data-testid" "base-lock") ]
-                    |> Event.simulate Event.click
-                    |> Event.expect ToggleBaseLock
+                    |> Query.hasNot [ Selector.attribute (Html.Attributes.attribute "data-testid" "base-lock") ]
+        , test "the grouping lock on the selected hull releases it into its bricks" <|
+            \_ ->
+                let
+                    released =
+                        step (StudioMsg Core.ToggleGroupLock) hullSelected
+
+                    doc =
+                        Build.document released
+                in
+                Expect.all
+                    [ \_ -> Expect.equal False (Build.hullLocked released)
+                    , \_ -> Expect.equal False (List.any (Editor.isBasePlacement base) (Document.mainPlacements doc))
+                    , \_ -> Expect.equal base.partCount (List.length (Document.mainPlacements doc))
+                    ]
+                    ()
+        , test "a loose hull shows no hull lock and its bricks can be deleted" <|
+            \_ ->
+                let
+                    released =
+                        step (StudioMsg Core.ToggleGroupLock) hullSelected
+
+                    brickId =
+                        Document.mainPlacements (Build.document released) |> List.map .id |> List.head |> Maybe.withDefault -1
+
+                    deleted =
+                        released |> step (StudioMsg (Core.SelectOnly brickId)) |> step DeleteSelected
+                in
+                Expect.all
+                    [ \_ ->
+                        Build.view released
+                            |> Query.fromHtml
+                            |> Query.hasNot [ Selector.attribute (Html.Attributes.attribute "data-testid" "base-lock") ]
+                    , \_ -> Expect.equal (base.partCount - 1) (List.length (Document.mainPlacements (Build.document deleted)))
+                    ]
+                    ()
+        , test "undoing the release groups and locks the hull again" <|
+            \_ ->
+                let
+                    undone =
+                        hullSelected |> step (StudioMsg Core.ToggleGroupLock) |> step Undo
+                in
+                Expect.all
+                    [ \m -> Expect.equal True (Build.hullLocked m)
+                    , \m -> Expect.equal True (Editor.baseIntact base (Build.document m))
+                    ]
+                    undone
         ]
 
 

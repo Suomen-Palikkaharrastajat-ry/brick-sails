@@ -3,6 +3,7 @@ module Sails.Coins exposing
     , burst
     , burstCount
     , courseTarget
+    , courseTargetWith
     , harbourDocked
     , lifetime
     , pirateBoarded
@@ -86,13 +87,23 @@ piratesToSink =
 found and the whole patrol fleet sunk. Boardings come on top.
 -}
 courseTarget : Course -> Int
-courseTarget course =
+courseTarget =
+    courseTargetWith piratesToSink
+
+
+{-| The coins of a full run of a course on a sea with this many hostile
+ships to sink (`Sails.Difficulty.fleetConfig`): every harbour docked, every
+chest found and every one of them sunk. `courseTarget` is the full fleet's;
+a sea with no hostile ships counts on none. Boardings come on top.
+-}
+courseTargetWith : Int -> Course -> Int
+courseTargetWith shipsToSink course =
     harbourDocked
         * List.length course.waypoints
         + treasureChest
         * List.length course.treasures
         + pirateSunk
-        * piratesToSink
+        * max 0 shipsToSink
 
 
 {-| 3 stars at or over the course's coin target, 2 at half of it or more,

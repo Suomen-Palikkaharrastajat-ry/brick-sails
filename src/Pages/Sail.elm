@@ -2,9 +2,12 @@ module Pages.Sail exposing
     ( SailModel
     , SailMsg(..)
     , buildHudGoals
+    , captureSnapshot
     , graphicsGaveUp
     , initSail
     , multiplayerTelemetry
+    , restoreSnapshot
+    , setDifficulty
     , setSafeMode
     , setShareBase
     , subscriptions
@@ -17,6 +20,13 @@ module Pages.Sail exposing
 follow camera keeps the boat and the next harbour on screen. Cannons lob a ball
 at the nearest ship in range (a pirate, the ghost ship or a rival); sinking a
 pirate wins coins (`Sails.Coins`).
+
+How many other ships sail the sea, and whether they are hostile, is the
+menu's sea setting (`setDifficulty`, `Sails.Difficulty`): the hostile ships
+(`pirates`) board, fire and can be sunk; the peaceful ones (`traffic`) only
+sail their circles, and the boat bumps off them. The coin target counts only
+the hostile ships to sink (`coinTarget`), and the setting holds through a
+restart and the room host's start.
 
 In an online room the players are one crew (`Sails.Crew`): the host's start
 puts every ship, the host's too, back on the start line, cannons never aim at
@@ -62,6 +72,7 @@ import Sails.CannonPick as CannonPick
 import Sails.Coins as Coins exposing (FlyingCoin)
 import Sails.Crew as Crew exposing (Crew)
 import Sails.DamageMarks as DamageMarks
+import Sails.Difficulty as Difficulty exposing (Difficulty)
 import Sails.Ending as Ending exposing (Ending)
 import Sails.FrameGuard as FrameGuard exposing (FrameGuard)
 import Sails.GhostShip as GhostShip exposing (GhostShip)
@@ -94,6 +105,7 @@ import Sails.Types
         , StandardState(..)
         , standardForCarrier
         )
+import Sails.VoyageSnapshot exposing (VoyageSnapshot)
 import Sails.Weather as Weather exposing (Weather)
 import Sails.World as World
 import Sails.Wreck as Wreck
@@ -144,7 +156,14 @@ type alias SailModel =
     , debris : List Wreck.Piece
     , flyingCoins : List FlyingCoin
     , ending : Maybe Ending
+    , -- How hostile the sea is (`setDifficulty`, `Sails.Difficulty`):
+      -- it decides `pirates`, `traffic` and whether the ghost ship rises.
+      difficulty : Difficulty
     , pirates : List Pirate
+    , -- The peaceful ships (`Sails.Pirates.fleetWith`): they patrol and the
+      -- boat bumps off them, but they never fire or board, are never aimed
+      -- at and cannot be hit or sunk. Empty on the default sea.
+      traffic : List Pirate
     , piratesSunk : List Int
     , pirateHits : Dict Int Int
     , pirateCooldown : Float
@@ -536,7 +555,9 @@ initSailWith cachedIslands language boat baseCourse audioMuted pb maybeMulti til
     , debris = []
     , flyingCoins = []
     , ending = Nothing
+    , difficulty = Difficulty.default
     , pirates = Pirates.fleet (pirateSeed course maybeMulti 0) course
+    , traffic = []
     , piratesSunk = []
     , pirateHits = Dict.empty
     , pirateCooldown = 0
@@ -579,6 +600,102 @@ waitingForRoom model =
     model.phase == WaitingForRoom
 
 
+{-| The voyage as a snapshot (`Sails.VoyageSnapshot`), so that a browser crash
+can resume it (`restoreSnapshot`). Nothing when the voyage is not running
+normally: the course is finished, the hull is wrecked, the boat sails in a
+multiplayer room (the room keeps its own record of the crew) or the race is
+not under way (`WaitingForRoom`).
+-}
+captureSnapshot : SailModel -> Maybe VoyageSnapshot
+captureSnapshot model =
+    if model.progress.finished || Hull.wrecked model.hull || model.multiplayer /= Nothing || model.phase /= Racing then
+        Nothing
+
+    else
+        let
+            position =
+                Vec3.toRecord model.state.position
+        in
+        Just
+            { courseId = model.course.id
+            , simTime = model.simTime
+            , x = position.x
+            , y = position.y
+            , z = position.z
+            , heading = model.state.heading
+            , speed = model.state.speed
+            , hullHealth = model.hull.health
+            , sailLevel = model.sailLevel
+            , anchored = model.anchored
+            , waypointIndex = model.progress.currentWaypointIndex
+            , elapsedSeconds = model.progress.elapsedSeconds
+            , splits = model.progress.splits
+            , treasureFound = model.progress.treasureFound
+            , shipsSunk = model.progress.shipsSunk
+            , coins = model.progress.coins
+            , difficulty = model.difficulty
+            }
+
+
+{-| Put a saved voyage (`captureSnapshot`) onto a voyage that has just started
+on the same course (`initSail`). The boat's position, heading, speed, hull,
+sail, anchor, clock and progress come from the snapshot, with the values
+clamped to the ranges the game uses: the sail level to `Physics.sailLevels`,
+the hull health to `Hull.maxHealth`, the waypoint to the course's harbours.
+A snapshot of another course leaves the model as it is. The pirates, the
+meshes and the camera are not part of the snapshot and stay as they are, and
+so does the sea, unless the snapshot names another difficulty (`setDifficulty`).
+-}
+restoreSnapshot : VoyageSnapshot -> SailModel -> SailModel
+restoreSnapshot snapshot model =
+    if snapshot.courseId /= model.course.id then
+        model
+
+    else
+        let
+            level =
+                clamp 0 (List.length Physics.sailLevels - 1) snapshot.sailLevel
+
+            state =
+                model.state
+
+            progress =
+                model.progress
+
+            hull =
+                model.hull
+
+            restored =
+                { model
+                    | simTime = max 0 snapshot.simTime
+                    , state =
+                        { state
+                            | position = vec3 snapshot.x snapshot.y snapshot.z
+                            , heading = snapshot.heading
+                            , speed = clamp 0 model.boat.topSpeed snapshot.speed
+                            , sail = Tuple.second (Physics.sailLevel level)
+                        }
+                    , sailLevel = level
+                    , hull = { hull | health = clamp 0 Hull.maxHealth snapshot.hullHealth }
+                    , anchored = snapshot.anchored
+                    , progress =
+                        { progress
+                            | currentWaypointIndex = clamp 0 (max 0 (progress.totalWaypoints - 1)) snapshot.waypointIndex
+                            , elapsedSeconds = max 0 snapshot.elapsedSeconds
+                            , splits = snapshot.splits
+                            , treasureFound = snapshot.treasureFound
+                            , shipsSunk = max 0 snapshot.shipsSunk
+                            , coins = max 0 snapshot.coins
+                        }
+                }
+        in
+        if snapshot.difficulty == model.difficulty then
+            restored
+
+        else
+            setDifficulty snapshot.difficulty restored
+
+
 {-| The page the room link of the HUD's room QR code opens (`Main` sets the
 page's own address; any hash of it is dropped, see `Sails.QrShare.shareUrl`).
 -}
@@ -598,6 +715,54 @@ setSafeMode on model =
 
     else
         model
+
+
+{-| How hostile the voyage's sea is (`Sails.Difficulty`, picked in the
+shipyard menu): sets its hostile ships, its peaceful ones and whether the
+ghost ship can rise, for this run and every restart. A voyage starts on
+`Sails.Difficulty.default`, the full hostile fleet, which this leaves as it
+is.
+-}
+setDifficulty : Difficulty -> SailModel -> SailModel
+setDifficulty difficulty model =
+    withSea model.run { model | difficulty = difficulty }
+
+
+{-| The ships of the voyage's sea for run `run` (see `setDifficulty`): the
+fleet of the run's seed split into hostile and peaceful ships by the sea's
+`Sails.Difficulty.fleetConfig`, and the ghost ship dormant, or banished
+from the start on a sea without it.
+-}
+withSea : Int -> SailModel -> SailModel
+withSea run model =
+    let
+        config =
+            Difficulty.fleetConfig model.difficulty
+
+        ships =
+            Pirates.fleetWith config (pirateSeed model.course model.multiplayer run) model.course
+
+        ghost =
+            GhostShip.init model.course
+    in
+    { model
+        | pirates = ships.hostile
+        , traffic = ships.peaceful
+        , ghostShip =
+            if config.ghostShip then
+                ghost
+
+            else
+                { ghost | banished = True }
+    }
+
+
+{-| The coin target of the voyage (`Sails.Coins.courseTargetWith`): the
+course's harbours and chests and every hostile ship its sea puts out.
+-}
+coinTarget : SailModel -> Int
+coinTarget model =
+    Coins.courseTargetWith (Difficulty.fleetConfig model.difficulty).hostileShips model.course
 
 
 {-| The hash of a room's invitation link, as the copy-link button shares it
@@ -832,6 +997,14 @@ afloatPirates model =
     model.pirates
         |> List.filter (\p -> not (List.member p.id model.piratesSunk))
         |> List.map (\p -> ( p, onTheWaves model (Pirates.stateAt model.simTime p) ))
+
+
+{-| The peaceful ships (`traffic`), with where they are now. They are never
+sunk, so they are all afloat.
+-}
+trafficNow : SailModel -> List ( Pirate, SailingState )
+trafficNow model =
+    List.map (\p -> ( p, onTheWaves model (Pirates.stateAt model.simTime p) )) model.traffic
 
 
 {-| A pirate lifted onto the swell at its place.
@@ -1131,7 +1304,8 @@ multiplayerTelemetry state progress =
 
 {-| What `LandParty.canLand` needs to know of the voyage now: the race on
 (not waiting for the room, not finished), the anchor, the wreck, the boat
-and the island nearest it.
+and the island it would land on (`LandParty.landingIsland`, the nearest
+that is not a skerry).
 -}
 landingFacts : SailModel -> LandParty.LandingFacts
 landingFacts model =
@@ -1139,7 +1313,7 @@ landingFacts model =
     , anchored = model.anchored
     , wrecked = Hull.wrecked model.hull
     , boat = model.state.position
-    , island = LandParty.nearestIsland model.course.islands model.state.position |> Maybe.map Tuple.second
+    , island = LandParty.landingIsland model.course.islands model.state.position |> Maybe.map Tuple.second
     }
 
 
@@ -1449,7 +1623,7 @@ updateVoyage msg model =
                         if newProgress.finished then
                             Just
                                 (Ending.start
-                                    { coinTarget = Coins.courseTarget model.course
+                                    { coinTarget = coinTarget model
                                     , personalBest = Maybe.map .coins model.personalBest
                                     }
                                     newProgress
@@ -1501,7 +1675,7 @@ updateVoyage msg model =
                 )
 
         LandParty ->
-            case ( model.landParty, LandParty.nearestIsland model.course.islands model.state.position ) of
+            case ( model.landParty, LandParty.landingIsland model.course.islands model.state.position ) of
                 ( Aboard, Just ( index, isl ) ) ->
                     if LandParty.canLand (landingFacts model) then
                         ( { model | landParty = Ashore (landOn index isl model.state.position), band = Just LandParty.newBand }, Cmd.none )
@@ -1674,22 +1848,23 @@ updateVoyage msg model =
                 fresh =
                     initSailWith (Just model.islandMeshes) model.language model.boat model.course model.audioMuted model.personalBest model.multiplayer model.tilt model.viewportWidth model.viewportHeight
             in
-            ( { fresh
-                | multiplayer = model.multiplayer
-                , run = model.run + 1
-                , frameGuard = model.frameGuard
-                , graphics = model.graphics
-                , weather = Weather.init (World.weatherProfile model.course.map) (weatherSeed model.course model.multiplayer (model.run + 1))
-                , pirates = Pirates.fleet (pirateSeed model.course model.multiplayer (model.run + 1)) model.course
-                , sailLevel = model.sailLevel
-                , tiltPitch = TiltPitch.calibrate model.tiltPitch
-                , shareBase = model.shareBase
+            ( withSea (model.run + 1)
+                { fresh
+                    | multiplayer = model.multiplayer
+                    , run = model.run + 1
+                    , frameGuard = model.frameGuard
+                    , graphics = model.graphics
+                    , weather = Weather.init (World.weatherProfile model.course.map) (weatherSeed model.course model.multiplayer (model.run + 1))
+                    , difficulty = model.difficulty
+                    , sailLevel = model.sailLevel
+                    , tiltPitch = TiltPitch.calibrate model.tiltPitch
+                    , shareBase = model.shareBase
 
-                -- Back to the start line alone: the crew's voyage goes on.
-                , crewClock = model.crewClock
-                , moorings = Dict.remove (mySlot model) model.moorings
-                , crewTime = model.crewTime
-              }
+                    -- Back to the start line alone: the crew's voyage goes on.
+                    , crewClock = model.crewClock
+                    , moorings = Dict.remove (mySlot model) model.moorings
+                    , crewTime = model.crewTime
+                }
             , GamePorts.calibrateTilt ()
             )
 
@@ -1745,7 +1920,7 @@ updateVoyage msg model =
                             fresh =
                                 initSailWith (Just model.islandMeshes) model.language model.boat model.course model.audioMuted model.personalBest (Just room) model.tilt model.viewportWidth model.viewportHeight
                         in
-                        ( { fresh | phase = WaitingForRoom, shareBase = model.shareBase, tiltPitch = TiltPitch.calibrate model.tiltPitch, frameGuard = model.frameGuard, graphics = model.graphics }, GamePorts.calibrateTilt () )
+                        ( withSea fresh.run { fresh | phase = WaitingForRoom, shareBase = model.shareBase, tiltPitch = TiltPitch.calibrate model.tiltPitch, frameGuard = model.frameGuard, graphics = model.graphics, difficulty = model.difficulty }, GamePorts.calibrateTilt () )
 
                 InRace ->
                     if model.phase == WaitingForRoom then
@@ -1999,7 +2174,7 @@ tick dt model =
                 sailed
 
         otherShips =
-            List.map (\( p, ps ) -> { position = ps.position, radius = Pirates.collisionRadius p.kind }) piratesNow
+            List.map (\( p, ps ) -> { position = ps.position, radius = Pirates.collisionRadius p.kind }) (piratesNow ++ trafficNow { model | simTime = time })
                 ++ (remotePlayers model |> List.map (\rp -> { position = rp.position, radius = shipBumpRadius }))
                 ++ (if GhostShip.canTarget model.ghostShip then
                         [ { position = model.ghostShip.state.position, radius = shipBumpRadius } ]
@@ -2810,7 +2985,9 @@ tick dt model =
         -- The pirate band (`LandParty.Band`) after this frame, while the
         -- race is on: its clock runs while the party is on foot; when due
         -- (`LandParty.bandDue`) the nearest hostile ship afloat lands it
-        -- (`bandLanding`, none if no hostile ship is afloat); landed, it
+        -- (`bandLanding`, none once every hostile ship is sunk; on a sea
+        -- without a hostile fleet, `Sails.Difficulty`, the island's own
+        -- garrison, `LandParty.garrisonLanding`); landed, it
         -- walks at the party, and catches it (`caught`) from the next frame.
         ( steppedBand, bandLanding, caught ) =
             case ( walked, model.band ) of
@@ -2822,14 +2999,17 @@ tick dt model =
                                     LandParty.pirateStep dt isl shore b
 
                                 landing =
-                                    if LandParty.bandDue shore stepped then
+                                    if not (LandParty.bandDue shore stepped) then
+                                        Nothing
+
+                                    else if List.isEmpty model.pirates then
+                                        Just (LandParty.garrisonLanding model.playerFaction shore.island isl shore.position)
+
+                                    else
                                         LandParty.pirateLanding model.playerFaction
                                             isl
                                             shore.position
                                             (List.map (\( p, ps ) -> ( p.faction, ps.position )) piratesNow)
-
-                                    else
-                                        Nothing
                             in
                             case landing of
                                 Just l ->
@@ -2911,7 +3091,7 @@ tick dt model =
                     Nothing ->
                         Just
                             (Ending.start
-                                { coinTarget = Coins.courseTarget model.course
+                                { coinTarget = coinTarget model
                                 , personalBest = Maybe.map .coins model.personalBest
                                 }
                                 progress
@@ -3230,6 +3410,21 @@ pirateBoat standards meshFor ( pirate, state ) =
     }
 
 
+{-| A peaceful ship as drawn (`traffic`): its kind's model at its kind's
+size, under plain canvas sails (`Pirates.peacefulTint`), never with a
+standard aboard.
+-}
+peacefulBoat : (String -> Maybe ShipMesh) -> ( Pirate, SailingState ) -> RenderBoat
+peacefulBoat meshFor ( pirate, state ) =
+    { mesh = meshFor (Pirates.shipNameFor pirate)
+    , state = state
+    , sailTint = Just Pirates.peacefulTint
+    , isGhost = False
+    , anchored = False
+    , scale = Pirates.shipScale pirate.kind
+    }
+
+
 {-| Draw the race. `meshFor` looks up a boat's brick geometry by boat name
 (see `Main`); the player's own boat is looked up as `model.boat.name`.
 -}
@@ -3279,6 +3474,7 @@ viewRace model callbacks maybeRoom =
             List.map (\b -> ( mySlot model, b )) ownBoat
                 ++ List.map (\rp -> ( rp.slot, remoteBoat model.standards callbacks.remoteShip rp )) (remotePlayers model)
                 ++ List.map (\( p, ps ) -> ( Pirates.shipSlot p.id, pirateBoat model.standards callbacks.meshFor ( p, ps ) )) (afloatPirates model)
+                ++ List.map (\( p, ps ) -> ( Pirates.shipSlot p.id, peacefulBoat callbacks.meshFor ( p, ps ) )) (trafficNow model)
                 ++ List.map (\b -> ( GhostShip.ghostShipSlot, b )) ghostBoat
 
         boats =

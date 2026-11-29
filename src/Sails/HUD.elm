@@ -440,12 +440,16 @@ viewHudGoal index goal =
                     )
     in
     div
-        [ Attr.class "absolute flex items-center gap-1.5 px-2 py-0.5 rounded-full border shadow-lg backdrop-blur-sm text-xs font-bold pointer-events-none select-none transition-all duration-75"
+        [ Attr.class "absolute flex items-center gap-1.5 px-2 py-0.5 rounded-full border shadow-lg text-xs font-bold pointer-events-none select-none"
         , Attr.class colorClasses
 
         -- The hint moves every frame: by `transform` only (not `left` and
-        -- `top`), so the browser neither lays the HUD out again nor runs a
-        -- layout transition each frame; it lands in the same place.
+        -- `top`), so the browser does not lay the HUD out again; it lands in
+        -- the same place. No CSS transition and no backdrop blur: the
+        -- transform is set anew each frame, and a transition would start
+        -- another transform animation on top of the running one every frame
+        -- (stacking transforms in iOS Safari), and a blur under a layer that
+        -- moves over the 3D canvas is redrawn each frame on its own GPU layer.
         , Attr.style "left" "50%"
         , Attr.style "top" "56%"
         , Attr.style "transform" ("translate(calc(-50% + " ++ offsetX ++ "), calc(-50% + " ++ offsetY ++ ")) scale(" ++ String.fromFloat scale ++ ")")
@@ -520,7 +524,7 @@ viewMinimalHealth language hull =
     in
     if hp < 0.99 then
         div
-            [ Attr.class "flex items-center gap-2 px-3 py-1.5 rounded-2xl bg-slate-900/80 border border-white/10 backdrop-blur-md shadow-lg"
+            [ Attr.class "flex items-center gap-2 px-3 py-1.5 rounded-2xl bg-slate-900/80 border border-white/10 shadow-lg"
             , Attr.attribute "data-testid" "hull-meter"
             , Attr.attribute "data-health-state" (Hull.healthStateName state)
             , Attr.attribute "role" "img"
@@ -529,7 +533,7 @@ viewMinimalHealth language hull =
             ]
             [ FeatherIcons.shield
                 |> FeatherIcons.withSize 16
-                |> FeatherIcons.toHtml [ Attr.class colours.icon ]
+                |> FeatherIcons.toHtml [ SA.class colours.icon ]
             , div [ Attr.class "w-20 h-2 rounded-full bg-slate-700 overflow-hidden" ]
                 [ div
                     [ Attr.class ("h-full transition-all duration-300 " ++ colours.bar)
@@ -543,9 +547,15 @@ viewMinimalHealth language hull =
         text ""
 
 
+{-| The look of a HUD panel. The race HUD's panels and buttons have no
+`backdrop-blur-*`: they sit over the 3D canvas, which redraws every frame,
+so each blurred layer would be blurred again every frame on a GPU layer of
+its own (iOS Safari keeps one per element). Their backgrounds are nearly
+opaque anyway; only the modal backdrops (help, room QR) blur, while open.
+-}
 panel : String
 panel =
-    "bg-brand/85 backdrop-blur-md border border-white/10 shadow-lg rounded-2xl"
+    "bg-brand/85 border border-white/10 shadow-lg rounded-2xl"
 
 
 viewStatus :
@@ -719,7 +729,7 @@ iconButton attrs label icon =
          , Attr.style "touch-action" "manipulation"
          , Attr.style "-webkit-user-select" "none"
          , Attr.style "user-select" "none"
-         , Attr.class "w-11 h-11 flex items-center justify-center rounded-xl bg-slate-900/80 border border-white/10 backdrop-blur-md active:bg-slate-700 text-white cursor-pointer pointer-events-auto shadow-md"
+         , Attr.class "w-11 h-11 flex items-center justify-center rounded-xl bg-slate-900/80 border border-white/10 active:bg-slate-700 text-white cursor-pointer pointer-events-auto shadow-md"
          ]
             ++ attrs
         )
@@ -869,13 +879,13 @@ levelBars testId lit =
         )
 
 
-{-| Top right: in a room game the room QR button, then the mute toggle and
-keyboard/touch control help (? / H).
+{-| Top right: in a room game the room QR button, then the mute toggle.
+The controls help has no button here; the ? and H keys open it
+(`viewHelpModal`).
 
-Both toggle on `click` only. A `pointerdown` handler as well would send the
-toggle twice on one tap (pointerdown, then the click that follows it): the
-mute flipped back at once, and the help modal opened on pointerdown was shut
-by the click landing on its backdrop. `touch-action: manipulation` (in
+The buttons toggle on `click` only. A `pointerdown` handler as well would
+send the toggle twice on one tap (pointerdown, then the click that follows
+it): the mute flipped back at once. `touch-action: manipulation` (in
 `iconButton`) keeps the click quick on phones.
 
 -}
@@ -911,12 +921,6 @@ viewTopRightButtons { audioMuted, language, room, actions } =
              else
                 FeatherIcons.volume2
             )
-        , iconButton
-            [ Events.onClick actions.onToggleHelp
-            , Attr.attribute "data-testid" "hud-help"
-            ]
-            "Controls (? / H)"
-            FeatherIcons.helpCircle
         ]
 
 
@@ -1217,7 +1221,7 @@ steerButton language actions side =
          , Attr.style "touch-action" "none"
          , Attr.style "-webkit-user-select" "none"
          , Attr.style "user-select" "none"
-         , Attr.class "w-[72px] h-[72px] flex items-center justify-center rounded-2xl bg-slate-900/80 border-2 border-white/20 backdrop-blur-md active:bg-sky-600 active:border-sky-300 text-white shadow-xl pointer-events-auto cursor-pointer"
+         , Attr.class "w-[72px] h-[72px] flex items-center justify-center rounded-2xl bg-slate-900/80 border-2 border-white/20 active:bg-sky-600 active:border-sky-300 text-white shadow-xl pointer-events-auto cursor-pointer"
          ]
             ++ holdEvents (actions.onSteer side True) (actions.onSteer side False)
         )
@@ -1232,7 +1236,7 @@ shootHint : { a | cannonReady : Bool, touchShoot : Bool, language : Language } -
 shootHint { cannonReady, touchShoot, language } =
     span
         [ Attr.class
-            ("pointer-events-none px-4 py-2 rounded-2xl font-black text-sm tracking-wide border-2 shadow-lg backdrop-blur-md "
+            ("pointer-events-none px-4 py-2 rounded-2xl font-black text-sm tracking-wide border-2 shadow-lg "
                 ++ (if cannonReady then
                         "bg-brand-red/90 border-brand-red/60 text-white"
 
@@ -1279,7 +1283,7 @@ anchorButton { canAnchor, isAnchored, language, actions } =
         , Attr.style "-webkit-user-select" "none"
         , Attr.style "user-select" "none"
         , Attr.class
-            ("w-16 h-16 flex items-center justify-center rounded-2xl border-2 font-black shadow-xl backdrop-blur-md transition-all active:scale-95 pointer-events-auto cursor-pointer "
+            ("w-16 h-16 flex items-center justify-center rounded-2xl border-2 font-black shadow-xl transition-all active:scale-95 pointer-events-auto cursor-pointer "
                 ++ (if isAnchored then
                         "bg-amber-500 text-white border-amber-300 shadow-amber-500/40 ring-4 ring-amber-400/50"
 
@@ -1313,7 +1317,7 @@ landPartyButton { language, actions } =
         , Attr.style "touch-action" "manipulation"
         , Attr.style "-webkit-user-select" "none"
         , Attr.style "user-select" "none"
-        , Attr.class "w-16 h-12 flex items-center justify-center rounded-2xl border-2 shadow-xl backdrop-blur-md transition-all active:scale-95 pointer-events-auto cursor-pointer bg-sky-600/90 border-sky-300 text-white"
+        , Attr.class "w-16 h-12 flex items-center justify-center rounded-2xl border-2 shadow-xl transition-all active:scale-95 pointer-events-auto cursor-pointer bg-sky-600/90 border-sky-300 text-white"
         ]
         [ FeatherIcons.flag |> FeatherIcons.withSize 24 |> FeatherIcons.toHtml [] ]
 
@@ -1333,7 +1337,7 @@ returnToShipButton { language, actions } =
         , Attr.style "touch-action" "manipulation"
         , Attr.style "-webkit-user-select" "none"
         , Attr.style "user-select" "none"
-        , Attr.class "w-16 h-16 flex items-center justify-center rounded-2xl border-2 shadow-xl backdrop-blur-md transition-all active:scale-95 pointer-events-auto cursor-pointer bg-amber-500 text-white border-amber-300"
+        , Attr.class "w-16 h-16 flex items-center justify-center rounded-2xl border-2 shadow-xl transition-all active:scale-95 pointer-events-auto cursor-pointer bg-amber-500 text-white border-amber-300"
         ]
         [ FeatherIcons.cornerDownLeft |> FeatherIcons.withSize 32 |> FeatherIcons.toHtml [] ]
 
@@ -1355,7 +1359,7 @@ walkButton { language, actions } =
          , Attr.style "touch-action" "none"
          , Attr.style "-webkit-user-select" "none"
          , Attr.style "user-select" "none"
-         , Attr.class "hidden pointer-coarse:flex w-20 h-20 items-center justify-center rounded-2xl border-2 shadow-xl backdrop-blur-md pointer-events-auto cursor-pointer bg-sky-600/90 border-sky-300 text-white active:bg-sky-500"
+         , Attr.class "hidden pointer-coarse:flex w-20 h-20 items-center justify-center rounded-2xl border-2 shadow-xl pointer-events-auto cursor-pointer bg-sky-600/90 border-sky-300 text-white active:bg-sky-500"
          ]
             ++ holdEvents (actions.onWalk True) (actions.onWalk False)
         )
@@ -1386,7 +1390,7 @@ fireButton { cannonReady, language, actions } =
         , Attr.style "user-select" "none"
         , Events.on "pointerdown" (Decode.succeed actions.onFire)
         , Attr.class
-            ("hidden pointer-coarse:flex w-20 h-20 items-center justify-center rounded-2xl border-2 shadow-xl backdrop-blur-md transition-all active:scale-95 pointer-events-auto cursor-pointer "
+            ("hidden pointer-coarse:flex w-20 h-20 items-center justify-center rounded-2xl border-2 shadow-xl transition-all active:scale-95 pointer-events-auto cursor-pointer "
                 ++ (if cannonReady then
                         "bg-brand-red/90 border-brand-red/60 text-white ring-4 ring-brand-red/40"
 
@@ -1426,7 +1430,7 @@ viewHelpModal language isOpen onClose =
                 ]
                 []
             , div
-                [ Attr.class "relative max-w-sm w-full bg-slate-900/95 border border-white/15 rounded-3xl p-6 shadow-2xl text-white flex flex-col gap-5"
+                [ Attr.class "relative max-w-sm w-full max-h-full overflow-y-auto bg-slate-900/95 border border-white/15 rounded-3xl p-6 shadow-2xl text-white flex flex-col gap-5"
                 , Attr.attribute "data-testid" "help-panel"
                 , Attr.style "box-shadow" "0 25px 50px -12px rgba(0, 0, 0, 0.7)"
                 ]
@@ -1448,41 +1452,41 @@ viewHelpModal language isOpen onClose =
                 , div [ Attr.class "grid grid-cols-2 gap-3 text-sm font-semibold" ]
                     [ div [ Attr.class "flex items-center justify-between p-3 rounded-2xl bg-white/5 border border-white/10" ]
                         [ span [ Attr.class "px-2 py-1 rounded-lg bg-white/15 font-mono text-xs font-bold" ] [ text "A / D" ]
-                        , FeatherIcons.navigation |> FeatherIcons.withSize 20 |> FeatherIcons.toHtml [ Attr.class "text-sky-300" ]
+                        , FeatherIcons.navigation |> FeatherIcons.withSize 20 |> FeatherIcons.toHtml [ SA.class "text-sky-300" ]
                         ]
                     , div [ Attr.class "flex items-center justify-between p-3 rounded-2xl bg-white/5 border border-white/10" ]
                         [ span [ Attr.class "px-2 py-1 rounded-lg bg-white/15 font-mono text-xs font-bold" ] [ text "Q / E" ]
-                        , FeatherIcons.wind |> FeatherIcons.withSize 20 |> FeatherIcons.toHtml [ Attr.class "text-sky-300" ]
+                        , FeatherIcons.wind |> FeatherIcons.withSize 20 |> FeatherIcons.toHtml [ SA.class "text-sky-300" ]
                         ]
                     , div [ Attr.class "flex items-center justify-between p-3 rounded-2xl bg-white/5 border border-white/10" ]
                         [ span [ Attr.class "px-2 py-1 rounded-lg bg-white/15 font-mono text-xs font-bold" ] [ text "Space" ]
-                        , FeatherIcons.anchor |> FeatherIcons.withSize 20 |> FeatherIcons.toHtml [ Attr.class "text-amber-300" ]
+                        , FeatherIcons.anchor |> FeatherIcons.withSize 20 |> FeatherIcons.toHtml [ SA.class "text-amber-300" ]
                         ]
                     , div [ Attr.class "flex items-center justify-between p-3 rounded-2xl bg-white/5 border border-white/10" ]
                         [ span [ Attr.class "px-2 py-1 rounded-lg bg-white/15 font-mono text-xs font-bold" ] [ text "Cannon" ]
-                        , FeatherIcons.crosshair |> FeatherIcons.withSize 20 |> FeatherIcons.toHtml [ Attr.class "text-red-400" ]
+                        , FeatherIcons.crosshair |> FeatherIcons.withSize 20 |> FeatherIcons.toHtml [ SA.class "text-red-400" ]
                         ]
                     ]
                 , div
                     [ Attr.class "flex items-center gap-2 text-xs text-slate-300 bg-white/5 p-3 rounded-xl border border-white/10"
                     , Attr.attribute "data-testid" "help-walk-keys"
                     ]
-                    [ FeatherIcons.flag |> FeatherIcons.withSize 18 |> FeatherIcons.toHtml [ Attr.class "text-sky-300 shrink-0" ]
+                    [ FeatherIcons.flag |> FeatherIcons.withSize 18 |> FeatherIcons.toHtml [ SA.class "text-sky-300 shrink-0" ]
                     , span [] [ text (T.walkKeysHelp language) ]
                     ]
                 , div
                     [ Attr.class "flex items-center gap-2 text-xs text-slate-300 bg-white/5 p-3 rounded-xl border border-white/10"
                     , Attr.attribute "data-testid" "help-land-party"
                     ]
-                    [ FeatherIcons.cornerDownLeft |> FeatherIcons.withSize 18 |> FeatherIcons.toHtml [ Attr.class "text-amber-300 shrink-0" ]
+                    [ FeatherIcons.cornerDownLeft |> FeatherIcons.withSize 18 |> FeatherIcons.toHtml [ SA.class "text-amber-300 shrink-0" ]
                     , span [] [ text (T.landPartyHelp language) ]
                     ]
                 , div [ Attr.class "flex items-center justify-between text-xs text-slate-300 bg-white/5 p-3 rounded-xl border border-white/10" ]
                     [ div [ Attr.class "flex items-center gap-2" ]
-                        [ FeatherIcons.smartphone |> FeatherIcons.withSize 18 |> FeatherIcons.toHtml [ Attr.class "text-sky-300" ]
-                        , FeatherIcons.rotateCw |> FeatherIcons.withSize 16 |> FeatherIcons.toHtml [ Attr.class "text-slate-400" ]
+                        [ FeatherIcons.smartphone |> FeatherIcons.withSize 18 |> FeatherIcons.toHtml [ SA.class "text-sky-300" ]
+                        , FeatherIcons.rotateCw |> FeatherIcons.withSize 16 |> FeatherIcons.toHtml [ SA.class "text-slate-400" ]
                         ]
-                    , FeatherIcons.anchor |> FeatherIcons.withSize 18 |> FeatherIcons.toHtml [ Attr.class "text-amber-300" ]
+                    , FeatherIcons.anchor |> FeatherIcons.withSize 18 |> FeatherIcons.toHtml [ SA.class "text-amber-300" ]
                     ]
                 ]
             ]
@@ -1637,7 +1641,7 @@ sailControl { sailLevel, state, wind, language, actions } =
                 , Attr.style "touch-action" "none"
                 , Events.preventDefaultOn "pointerdown" (Decode.succeed ( msg, True ))
                 , Attr.class
-                    ("w-[60px] h-11 flex items-center justify-center rounded-xl border-2 backdrop-blur-md shadow-lg "
+                    ("w-[60px] h-11 flex items-center justify-center rounded-xl border-2 shadow-lg "
                         ++ (if enabled then
                                 "bg-slate-900/75 border-white/20 active:bg-sky-600 active:border-sky-300 text-white"
 

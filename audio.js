@@ -11,8 +11,9 @@
  *   (`audio-ambience.js`): a gust of wind swelling and dying away, a wave
  *   rolling in and breaking, a hull creak when heeling, a far-off gull.
  * - Music (`audio-music.js`): a glockenspiel-led 6/8 pirate jig in Dorian, a
- *   16-bar loop with seeded ornaments, at a low level while the voyage is
- *   on, faded out when it is not.
+ *   16-bar loop with seeded ornaments, alternating with 2/4 sections of a
+ *   traditional sea shanty (led by a tin whistle, with a snare), at a low level while the voyage is on, faded out
+ *   when it is not.
  * - One-shot sounds (`playSfx`, see `SOUNDS`): the events of `Sails.Sound`.
  *   The shared `Game.Audio` events (`impact`, `checkpoint`, ...) still work.
  * - UI clicks: a soft wooden tick for any button pressed on the page.
@@ -247,21 +248,105 @@ function plunk(v, t, s) {
 }
 
 /**
- * A cannon shot in four layers: a bright muzzle crack (near only), a deep
- * sine "boom" dropping in pitch, a darkening blast of pink noise, and a
- * later, softer rumble rolling away over the water. A far shot loses the
- * crack and the highs, comes a moment late and rolls on longer.
+ * The random spread of one cannon shot, so a broadside never sounds like
+ * one sample repeated: `pitch` scales every frequency (plus or minus 7 %),
+ * `level` the loudness (plus or minus 12 %), `tail` the length of the roll
+ * over the water (plus or minus 15 %). Pure; exported for the tests.
  */
-function cannonBoom(v, t, s, far) {
+export function shotVariation(random = Math.random) {
+  const spread = (pct) => 1 + (random() * 2 - 1) * pct
+  return { pitch: spread(0.07), level: spread(0.12), tail: spread(0.15) }
+}
+
+/**
+ * The rumble of a shot rolling off over the water: pink noise through a
+ * lowpass that darkens as it goes, swelling in a moment after the blast,
+ * with one softer second swell (the echo coming back off the water) before
+ * it dies away. One source, one filter, one gain.
+ */
+function overWater(v, t, { dur, f, peak }) {
+  const src = v.source(v.ctx.createBufferSource())
+  src.buffer = v.pink
+  const lp = v.node(v.ctx.createBiquadFilter())
+  lp.type = 'lowpass'
+  lp.Q.value = 0.5
+  lp.frequency.setValueAtTime(f, t)
+  lp.frequency.exponentialRampToValueAtTime(f * 0.4, t + dur * 0.45)
+  lp.frequency.exponentialRampToValueAtTime(90, t + dur)
+  const p = Math.max(0.0002, peak)
+  const g = v.node(v.ctx.createGain())
+  g.gain.setValueAtTime(0.0001, t)
+  g.gain.exponentialRampToValueAtTime(p, t + 0.06)
+  g.gain.exponentialRampToValueAtTime(p * 0.35, t + dur * 0.35)
+  g.gain.exponentialRampToValueAtTime(p * 0.5, t + dur * 0.45)
+  g.gain.exponentialRampToValueAtTime(0.0001, t + dur)
+  src.connect(lp)
+  lp.connect(g)
+  g.connect(v.out)
+  const room = Math.max(0, (v.pink.duration ?? 1) - dur - 0.05)
+  src.start(t, Math.random() * room)
+  src.stop(t + dur + 0.03)
+}
+
+/**
+ * A cannon shot in four layers (five near): a very short highpassed white
+ * noise crack (1 ms attack, about 25 ms), a deep sine body whose pitch
+ * drops fast (150 to 42 Hz in 90 ms), a blast of pink noise darkening from
+ * 2.4 kHz, the gun carriage knocking back (near only), and a rumble rolling
+ * off over the water (`overWater`). Each shot varies a little
+ * (`shotVariation`). A far shot comes a moment late, loses the crack and
+ * the highs and rolls on longer.
+ */
+function cannonBoom(v, t, s, far, shot = shotVariation()) {
   const at = far ? t + 0.05 : t
+  const k = shot.pitch
+  const l = s * shot.level
   if (!far) {
-    noise(v, { t: at, dur: 0.07, type: 'bandpass', f: vary(2600), f2: 1100, Q: 0.8, peak: 0.34 * s, attack: 0.001 })
+    noise(v, { buffer: v.white, t: at, dur: 0.025, type: 'highpass', f: 1800 * k, f2: 1200 * k, Q: 0.7, peak: 0.5 * l, attack: 0.001 })
     // The gun carriage knocking back on the deck.
-    tone(v, { type: 'triangle', f: vary(210), f2: 170, t: at + 0.05, attack: 0.002, decay: 0.08, peak: 0.12 * s })
+    tone(v, { type: 'triangle', f: 210 * k, f2: 170 * k, t: at + 0.06, attack: 0.002, decay: 0.07, peak: 0.1 * l })
   }
-  thud(v, at, vary(far ? 95 : 125), (far ? 0.38 : 0.7) * s, far ? 0.55 : 0.45)
-  noise(v, { buffer: v.pink, t: at, dur: far ? 0.7 : 0.55, type: 'lowpass', f: far ? 520 : 2200, f2: 150, peak: (far ? 0.42 : 0.6) * s, attack: far ? 0.02 : 0.002 })
-  noise(v, { buffer: v.pink, t: at + (far ? 0.2 : 0.14), dur: far ? 1.1 : 0.85, type: 'lowpass', f: 380, f2: 100, peak: (far ? 0.2 : 0.22) * s, attack: 0.12 })
+  tone(v, { type: 'sine', f: (far ? 110 : 150) * k, f2: (far ? 38 : 42) * k, t: at, attack: 0.0015, decay: far ? 0.6 : 0.5, peak: (far ? 0.4 : 0.78) * l, glide: far ? 0.14 : 0.09 })
+  noise(v, { buffer: v.pink, t: at, dur: far ? 0.45 : 0.3, type: 'lowpass', f: (far ? 650 : 2400) * k, f2: 220, peak: (far ? 0.4 : 0.55) * l, attack: far ? 0.015 : 0.0015 })
+  overWater(v, at + (far ? 0.12 : 0.08), { dur: (far ? 1.0 : 0.75) * shot.tail, f: (far ? 420 : 650) * k, peak: (far ? 0.2 : 0.24) * l })
+}
+
+/**
+ * A cannonball striking timber: a short white-noise crack (bandpassed at
+ * 2.5 kHz, gone in about 35 ms) and the wood's resonance, the same noise
+ * plus a triangle tone at `f` (180 to 400 Hz) rung through a narrow
+ * bandpass (Q 7) for about 0.12 s. One noise source feeds both, so the
+ * whole hit is six nodes.
+ */
+function timberHit(v, t, f, peak) {
+  const src = v.source(v.ctx.createBufferSource())
+  src.buffer = v.white
+  const crackBp = v.node(v.ctx.createBiquadFilter())
+  crackBp.type = 'bandpass'
+  crackBp.frequency.setValueAtTime(vary(2500, 0.1), t)
+  crackBp.Q.value = 0.9
+  const crack = envGain(v, t, peak * 0.8, 0.0008, 0.035)
+  src.connect(crackBp)
+  crackBp.connect(crack)
+  crack.connect(v.out)
+  const bodyBp = v.node(v.ctx.createBiquadFilter())
+  bodyBp.type = 'bandpass'
+  bodyBp.frequency.setValueAtTime(f, t)
+  bodyBp.Q.value = 7
+  const body = envGain(v, t, peak, 0.002, 0.12)
+  src.connect(bodyBp)
+  bodyBp.connect(body)
+  body.connect(v.out)
+  const osc = v.source(v.ctx.createOscillator())
+  osc.type = 'triangle'
+  osc.frequency.setValueAtTime(f, t)
+  osc.frequency.exponentialRampToValueAtTime(f * 0.88, t + 0.12)
+  osc.connect(bodyBp)
+  const room = Math.max(0, (v.white.duration ?? 1) - 0.2)
+  src.start(t, Math.random() * room)
+  src.stop(t + 0.16)
+  osc.start(t)
+  osc.stop(t + 0.16)
 }
 
 /* ── Ambience: single gusts, waves and creaks (see `audio-ambience.js`) ── */
@@ -370,6 +455,51 @@ function glock(v, t, midi, peak, ring) {
   }
 }
 
+/**
+ * A tin whistle (the shanty lead), held for `length` seconds: a triangle
+ * (a nearly pure flute tone with a little odd-harmonic edge) that scoops up
+ * a few cents into the note, like a tongued "cut", with a gentle vibrato on
+ * long notes (frequency automation only, no extra oscillator), plus a breath
+ * of white noise bandpassed just above the note, loudest at the "chiff" of
+ * the onset. Five nodes a note.
+ */
+function whistle(v, t, midi, peak, length) {
+  const f = midiToHz(midi)
+  const osc = v.source(v.ctx.createOscillator())
+  osc.type = 'triangle'
+  osc.frequency.setValueAtTime(f * 0.985, t)
+  osc.frequency.exponentialRampToValueAtTime(f, t + 0.03)
+  if (length > 0.35) {
+    // Vibrato of about 5.5 Hz and 0.5 %, coming in after the note settles.
+    const rate = 5.5
+    for (let at = 0.18, k = 0; at < length - 0.05; at += 1 / (rate * 2), k++) {
+      osc.frequency.linearRampToValueAtTime(f * (k % 2 === 0 ? 1.005 : 0.995), t + at)
+    }
+  }
+  const g = v.node(v.ctx.createGain())
+  const p = Math.max(0.0002, peak)
+  const hold = Math.max(0.03, length - 0.04)
+  g.gain.setValueAtTime(0.0001, t)
+  g.gain.exponentialRampToValueAtTime(p, t + 0.018)
+  g.gain.exponentialRampToValueAtTime(p * 0.8, t + hold)
+  g.gain.exponentialRampToValueAtTime(0.0001, t + length + 0.06)
+  osc.connect(g)
+  g.connect(v.out)
+  osc.start(t)
+  osc.stop(t + length + 0.09)
+  noise(v, { t, dur: Math.min(0.5, length + 0.04), type: 'bandpass', f: f * 1.6, Q: 1.4, peak: peak * 0.22, attack: 0.006 })
+}
+
+/**
+ * A small field snare: a burst of white noise through a broad bandpass
+ * (the wires, ~3.2 kHz falling to 2 kHz) and a damped triangle "skin" tone
+ * dropping 200 to 150 Hz. Five nodes a hit.
+ */
+function snare(v, t, peak, length) {
+  noise(v, { t, dur: Math.max(0.05, length), type: 'bandpass', f: 3200, f2: 2000, Q: 0.8, peak, attack: 0.0012 })
+  tone(v, { type: 'triangle', f: 200, f2: 150, t, attack: 0.001, decay: Math.max(0.03, length * 0.45), peak: peak * 0.7 })
+}
+
 /** A softer celesta: a sine with a faint octave, a rounder mallet. */
 function celesta(v, t, midi, peak, ring) {
   const f = midiToHz(midi)
@@ -438,21 +568,23 @@ function shipsBell(v, t, peak) {
  * Priority decides which voices may be stolen when the pool is full.
  */
 export const SOUNDS = {
-  // The player's own broadside: a round toy "pomf" with a little pop.
-  cannon: [0.42, 2, (v, t, { strength }) => cannonBoom(v, t, Math.min(1, strength), false)],
+  // The player's own broadside: a crack, a deep falling boom, a blast and a
+  // roll over the water, a little different every shot.
+  cannon: [0.95, 2, (v, t, { strength }) => cannonBoom(v, t, Math.min(1, strength), false)],
   // A pirate or patrol ship firing: the same, quieter and muffled by distance.
-  enemyCannon: [0.4, 1, (v, t) => cannonBoom(v, t, 0.32, true)],
+  enemyCannon: [1.3, 1, (v, t) => cannonBoom(v, t, 0.32, true)],
   // A ball dropping in the sea: a plunk, a fizz and one bubble.
   splash: [0.6, 1, (v, t, { strength }) => plunk(v, t, Math.min(1, 0.4 + strength * 0.6))],
-  // A ball striking a ship: two wooden knocks and a few bricks rattling.
+  // A ball striking a ship: a timber crack, a short thump of the hull and a
+  // few bricks rattling.
   hitShip: [0.32, 2, (v, t) => {
-    woodKnock(v, t, vary(330), 0.42)
-    woodKnock(v, t + 0.045, vary(250), 0.28)
+    timberHit(v, t, vary(320, 0.12), 0.42)
+    thud(v, t, vary(115), 0.22, 0.12)
     clatter(v, { t: t + 0.01, count: 3, spread: 0.09, lo: 1800, hi: 3200, peak: 0.12 })
   }],
-  // A ball striking a harbour pier: a deeper plank knock and a thump.
+  // A ball striking a harbour pier: a deeper plank crack and a thump.
   hitDock: [0.36, 2, (v, t) => {
-    woodKnock(v, t, vary(190), 0.45)
+    timberHit(v, t, vary(200, 0.1), 0.45)
     thud(v, t, 110, 0.32, 0.2)
     clatter(v, { t: t + 0.02, count: 2, spread: 0.08, lo: 1500, hi: 2600, peak: 0.1 })
   }],
@@ -481,7 +613,7 @@ export const SOUNDS = {
   hullHit: [0.36, 2, (v, t, { strength }) => {
     const s = Math.min(1, strength)
     thud(v, t, 120, 0.45 * s, 0.25)
-    woodKnock(v, t, vary(240), 0.3 * s)
+    timberHit(v, t, vary(250, 0.12), 0.3 * s)
     clatter(v, { t: t + 0.02, count: 2, spread: 0.1, lo: 1600, hi: 2800, peak: 0.1 * s })
   }],
   // The player's ship breaks up: a crumble and a sad little "wah-wah-wah".
@@ -778,6 +910,12 @@ export function createAudioEngine(initialMuted = false, { lowMemory = false } = 
         break
       case 'glock':
         startVoice(musicPool, 'glock', t, length + 0.05, 3, musicBus, (v) => glock(v, t, note.midi, 0.3 * vel, length))
+        break
+      case 'whistle':
+        startVoice(musicPool, 'whistle', t, length + 0.1, 3, musicBus, (v) => whistle(v, t, note.midi, 0.16 * vel, length))
+        break
+      case 'snare':
+        startVoice(musicPool, 'snare', t, length + 0.05, 1, musicBus, (v) => snare(v, t, 0.2 * vel, length))
         break
       case 'harmony':
         startVoice(musicPool, 'harmony', t, length + 0.05, 1, musicBus, (v) => celesta(v, t, note.midi, 0.14 * vel, length))

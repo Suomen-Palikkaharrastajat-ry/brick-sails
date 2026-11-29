@@ -26,7 +26,6 @@ import Html exposing (Html, button, div, h1, p, span, text)
 import Html.Attributes as Attr
 import Html.Events exposing (onClick)
 import I18n exposing (Language)
-import Sails.Coins as Coins
 import Sails.Ending as Ending exposing (Ending)
 import Sails.I18n as T
 import Sails.Types exposing (Course, CourseProgress, LeaderboardEntry)
@@ -80,8 +79,10 @@ viewResults { course, progress, boatName, personalBest, ending, crew, language, 
         stars =
             ending.stars
 
+        -- The target the stars were counted against: a sea with fewer
+        -- hostile ships to sink has a lower one (`Sails.Difficulty`).
         coinTarget =
-            Coins.courseTarget course
+            ending.coinTarget
 
         crewWaiting =
             case crew of

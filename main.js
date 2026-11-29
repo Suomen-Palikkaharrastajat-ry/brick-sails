@@ -8,6 +8,7 @@ import { initVoyageFlag } from './voyage-flag.js'
 import { initWebglRelease } from './webgl-release.js'
 import { installBufferCache } from './webgl-buffer-cache.js'
 import { initCrashGuard } from './crash-guard.js'
+import { createVoyageSnapshotStore } from './voyage-snapshot.js'
 import { initWebglRecovery } from './webgl-recovery.js'
 import { createNotice } from './notice.js'
 import { Elm } from './src/Main.elm'
@@ -124,8 +125,41 @@ try {
 // After the app's first subscriptions are in place.
 setTimeout(() => ports?.buildHistoryLoaded?.send(savedBuildHistory), 0)
 
+// The shipyard's sea setting (`Sails.Difficulty`: how many other ships, and
+// whether they are hostile), saved on every change and handed back at
+// start-up. Blocked storage leaves the default, the full hostile fleet.
+const DIFFICULTY_KEY = 'palikkakehys.sails.difficulty'
+ports?.saveDifficulty?.subscribe((value) => {
+  try {
+    window.localStorage.setItem(DIFFICULTY_KEY, String(value ?? ''))
+  } catch {
+    // Not saved; the setting holds for this visit.
+  }
+})
+let savedDifficulty = ''
+try {
+  savedDifficulty = window.localStorage.getItem(DIFFICULTY_KEY) || ''
+} catch {
+  savedDifficulty = ''
+}
+setTimeout(() => ports?.difficultyLoaded?.send(savedDifficulty), 0)
+
+// The voyage snapshot (`Sails.VoyageSnapshot` JSON, saved by Elm while a voyage
+// races and cleared when it ends normally): after a crash, this load hands it
+// back to Elm, which resumes it only when the same course is started
+// (`Ports.voyageSnapshotFound`). The default storage is localStorage.
+const voyageSnapshots = createVoyageSnapshotStore()
+ports?.saveVoyageSnapshot?.subscribe((json) => {
+  voyageSnapshots.save(String(json ?? ''))
+})
+ports?.clearVoyageSnapshot?.subscribe(() => voyageSnapshots.clear())
+
 if (safeMode) {
   setTimeout(() => ports?.safeModeChanged?.send(true), 0)
+  setTimeout(() => {
+    const snapshot = voyageSnapshots.load()
+    if (typeof snapshot === 'string') ports?.voyageSnapshotFound?.send(snapshot)
+  }, 0)
   notice.show(
     document.documentElement.lang.startsWith('en')
       ? 'The game restarted after a crash: lighter graphics for now.'

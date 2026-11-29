@@ -7,6 +7,7 @@ module Sails.Pirates exposing
     , collisionRadius
     , fleet
     , fleetSize
+    , fleetWith
     , harbourClearance
     , hitRadius
     , hitsToSink
@@ -14,6 +15,7 @@ module Sails.Pirates exposing
     , kindOf
     , patrolRoutes
     , patrolSeparation
+    , peacefulTint
     , reach
     , reloadSeconds
     , sailTint
@@ -53,6 +55,12 @@ fast all come from a seed.
   - A cannon ball that comes within a ship's `hitRadius` (by kind) sinks it
     for the rest of the run, counts as a ship sunk and wins
     `Sails.Coins.pirateSunk` coins.
+
+A sea set to fewer ships (`Sails.Difficulty`) places the first ships of the
+same order (`fleetWith`), some of them peaceful: a peaceful ship patrols and
+is bumped off as a hostile one, but it never boards or fires, and the
+boat's cannons neither aim at it nor hit it (`Pages.Sail` keeps the two
+apart). It sails under `peacefulTint` sails.
 
 -}
 
@@ -213,6 +221,15 @@ sailTint pirate =
 
         RedCoats ->
             vec3 0.82 0.16 0.12
+
+
+{-| Sail colour of a peaceful ship (`fleetWith`), whatever its faction:
+plain off-white canvas, so it is told apart from the faction tints of the
+hostile ships at a glance.
+-}
+peacefulTint : Vec3
+peacefulTint =
+    vec3 0.92 0.9 0.82
 
 
 {-| Model a pirate's vessel is drawn with (see `Sails.NpcShips`), by its
@@ -420,12 +437,51 @@ apart a b =
 for each faction (Pirates, BlueCoats, RedCoats) of two different kinds
 (`fleetOrder`), each on a patrol spot near its stronghold island where
 there is one left, else on any spot left, every one `patrolSeparation`
-from the others.
+from the others. All of them are hostile.
 -}
 fleet : Int -> Course -> List Pirate
 fleet seed course =
+    place fleetOrder seed course
+        |> List.map Tuple.second
+        |> List.sortBy .id
+
+
+{-| The ships of a race with this seed on a sea of `hostileShips` hostile
+and `peacefulShips` peaceful ships (see `Sails.Difficulty.fleetConfig`): the
+first ships of `fleetOrder`, placed as `fleet` places them, the hostile
+ones first. Together they are at most `fleetSize`, so a full hostile fleet
+is `fleet` itself and a smaller one its first ships; negative counts are 0.
+-}
+fleetWith : { a | hostileShips : Int, peacefulShips : Int } -> Int -> Course -> { hostile : List Pirate, peaceful : List Pirate }
+fleetWith counts seed course =
     let
-        pick ( f, kind ) ( chosen, available, s ) =
+        hostileCount =
+            clamp 0 fleetSize counts.hostileShips
+
+        peacefulCount =
+            clamp 0 (fleetSize - hostileCount) counts.peacefulShips
+
+        placed =
+            place (List.take (hostileCount + peacefulCount) fleetOrder) seed course
+
+        ships keep =
+            placed
+                |> List.filter (\( order, _ ) -> keep order)
+                |> List.map Tuple.second
+                |> List.sortBy .id
+    in
+    { hostile = ships (\order -> order < hostileCount)
+    , peaceful = ships (\order -> order >= hostileCount)
+    }
+
+
+{-| Place these ships in turn (see `fleet`), each with its index in the
+list. A ship with no spot left is left out (its index with it).
+-}
+place : List ( Faction, ShipKind ) -> Int -> Course -> List ( Int, Pirate )
+place ships seed course =
+    let
+        pick ( order, ( f, kind ) ) ( chosen, available, s ) =
             let
                 ( r, s1 ) =
                     random s
@@ -454,18 +510,20 @@ fleet seed course =
             in
             case List.drop i candidates of
                 route :: _ ->
-                    ( { route
-                        | faction = f
-                        , kind = kind
-                        , phase = phase
-                        , direction =
-                            if way < 0.5 then
-                                1
+                    ( ( order
+                      , { route
+                            | faction = f
+                            , kind = kind
+                            , phase = phase
+                            , direction =
+                                if way < 0.5 then
+                                    1
 
-                            else
-                                -1
-                        , lapSeconds = baseLapSeconds kind + 3 * pace
-                      }
+                                else
+                                    -1
+                            , lapSeconds = baseLapSeconds kind + 3 * pace
+                        }
+                      )
                         :: chosen
                     , List.filter (apart route) available
                     , s4
@@ -475,9 +533,9 @@ fleet seed course =
                     ( chosen, available, s4 )
 
         ( picked, _, _ ) =
-            List.foldl pick ( [], patrolRoutes course, clamp 1 (modulus - 1) seed ) fleetOrder
+            List.foldl pick ( [], patrolRoutes course, clamp 1 (modulus - 1) seed ) (List.indexedMap Tuple.pair ships)
     in
-    List.sortBy .id picked
+    picked
 
 
 {-| The shortest lap (s) of a kind of ship round its circle: the small

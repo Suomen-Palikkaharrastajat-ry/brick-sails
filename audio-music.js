@@ -10,19 +10,33 @@
  * - One written 16-bar tune (`TUNE`: an A and a B strain of eight bars,
  *   19.2 s), whose last bar is a pickup back into its first, so it loops
  *   seamlessly. Chords: Dm, C, G, Am (i, VII, IV, v).
- * - Voices: `glock` (the lead, a glockenspiel / celesta bell), `harmony` (a
- *   softer celesta a third below), `bass` (plucked "oom"), `chord` (a short
- *   squeezebox "pah-pah" on the off-beats), `knock` (a woodblock) and `bell`
- *   (high sparkles).
+ * - Voices: `glock` (the jig lead, a glockenspiel / celesta bell), `whistle`
+ *   (the shanty lead, a breathy tin whistle), `harmony` (a softer celesta a
+ *   third below), `bass` (plucked "oom"), `chord` (a short squeezebox
+ *   "pah-pah" on the off-beats), `knock` (a woodblock), `snare` (a small
+ *   field snare, shanty sections only) and `bell` (high sparkles).
  * - Passes of the loop change texture in a cycle of four (`PASS_KINDS`):
  *   full, shanty (with harmony and woodblock), full again, then a light
- *   breather (glockenspiel, soft bass and sparkles only). After each cycle
- *   (64 bars, about 77 s) the key steps D, G, C Dorian, always at a loop
- *   boundary.
+ *   breather (glockenspiel, soft bass and sparkles only). After each key
+ *   cycle (four jig passes and two shanty sections, see below) the key
+ *   steps D, G, C Dorian, always at a section boundary.
  * - The first pass plays the tune as written; later passes add seeded
  *   ornaments on the weak eighths (neighbour notes, a passing note after a
  *   long one), while the strong beats stay put, so the tune is always
  *   recognisable but never quite verbatim.
+ * - Shanty sections (`SCHEDULE`, `SHANTIES`): after every second jig pass a
+ *   16-bar "heave" section plays a traditional sea shanty (public domain,
+ *   written here as note data) in 2/4. The bar stays 1.2 s, so the beat is
+ *   the jig's dotted quarter (100 a minute), but it splits in two eighths
+ *   instead of three: a clear change of feel, with no tempo jump. Each key
+ *   cycle is jig, jig, shanty, jig, jig, shanty (96 bars, about 115 s), and
+ *   the key still moves only at the end of a cycle. In a shanty bar `step`
+ *   counts in jig eighths too, so a 2/4 sixteenth is 0.75 of a step.
+ * - A shanty is led by a tin whistle (sung shanties are usually backed by a
+ *   whistle, fiddle or squeezebox; the squeezebox already plays the
+ *   off-beats) and kept steady by a snare: a backbeat on beat two of every
+ *   2/4 bar (so beats two and four of each pair of bars, with the woodblock),
+ *   and a soft ghost note a sixteenth before the last beat of each phrase.
  */
 
 /** Seconds per eighth note: a dotted-quarter pulse of 100 per minute. */
@@ -34,10 +48,19 @@ export const STEPS_PER_BAR = 6
 /** Seconds per bar. */
 export const BAR_SECONDS = EIGHTH * STEPS_PER_BAR
 
-/** Bars in one loop of the tune, and loops before the key moves. */
+/** Bars in one loop of the tune, and jig loops before the key moves. */
 export const LOOP_BARS = 16
 export const PASSES_PER_KEY = 4
-export const KEY_BARS = LOOP_BARS * PASSES_PER_KEY
+
+/**
+ * The sections of one key cycle, each `LOOP_BARS` long: a jig pass, or a
+ * `heave` section playing a shanty. Four jig passes, so `PASS_KINDS` still
+ * rotates once per key.
+ */
+export const SCHEDULE = ['jig', 'jig', 'heave', 'jig', 'jig', 'heave']
+
+/** Bars in one key cycle: the key moves after this many. */
+export const KEY_BARS = LOOP_BARS * SCHEDULE.length
 
 /** MIDI tonic (D4) and the key offsets (semitones) it moves through. */
 export const TONIC = 62
@@ -79,6 +102,56 @@ export const TUNE = [
   [[0, 14, 3], [3, 11, 2], [5, 10, 1]],
 ]
 
+/** Sixteenths per 2/4 shanty bar, and jig steps (eighths) per sixteenth. */
+export const UNITS_PER_BAR = 8
+export const STEP_PER_UNIT = STEPS_PER_BAR / UNITS_PER_BAR
+
+/**
+ * The shanties, traditional and public domain, written down here from the
+ * traditional tune (no recording, arrangement or lyric is used). Each has
+ * `bars`, one list per 2/4 bar of `[unit, degree, sixteenths]` (degrees as
+ * in `TUNE`: 7 is D5, 6 the C below it), the chord of each bar (a scale
+ * degree, as in `CHORDS`), the degree of its home note (`home`), and the
+ * first bar of the crew's "response" (`response`: lead with harmony; the
+ * bars before it are the "call", a lone lead). A phrase is 8 or 16 bars;
+ * one of 8 plays twice per section.
+ *
+ * Only tunes whose traditional melody is known well enough to write down
+ * note for note are here; the others of the allowed list ("Haul Away Joe",
+ * "Leave Her Johnny", "Johnny I Hardly Knew Ya", "Randy Dandy O") can be
+ * added the same way from a traditional transcription.
+ */
+export const SHANTIES = [
+  {
+    // "What Shall We Do with the Drunken Sailor", D Dorian: verse, then
+    // chorus ("Way hay and up she rises ... early in the morning").
+    name: 'Drunken Sailor',
+    home: 7,
+    response: 8,
+    bars: [
+      // Verse
+      [[0, 11, 2], [2, 11, 1], [3, 11, 1], [4, 11, 2], [6, 11, 1], [7, 11, 1]],
+      [[0, 11, 2], [2, 7, 2], [4, 9, 2], [6, 11, 2]],
+      [[0, 10, 2], [2, 10, 1], [3, 10, 1], [4, 10, 2], [6, 10, 1], [7, 10, 1]],
+      [[0, 10, 2], [2, 6, 2], [4, 8, 2], [6, 10, 2]],
+      [[0, 11, 2], [2, 11, 1], [3, 11, 1], [4, 11, 2], [6, 11, 1], [7, 11, 1]],
+      [[0, 11, 2], [2, 12, 2], [4, 13, 2], [6, 14, 2]],
+      [[0, 13, 2], [2, 11, 2], [4, 10, 2], [6, 8, 2]],
+      [[0, 7, 4], [4, 7, 4]],
+      // Chorus
+      [[0, 11, 4], [4, 11, 4]],
+      [[0, 11, 2], [2, 7, 2], [4, 9, 2], [6, 11, 2]],
+      [[0, 10, 4], [4, 10, 4]],
+      [[0, 10, 2], [2, 6, 2], [4, 8, 2], [6, 10, 2]],
+      [[0, 11, 4], [4, 11, 4]],
+      [[0, 11, 2], [2, 12, 2], [4, 13, 2], [6, 14, 2]],
+      [[0, 13, 2], [2, 11, 2], [4, 10, 2], [6, 8, 2]],
+      [[0, 7, 4], [4, 7, 4]],
+    ],
+    chords: [0, 0, 6, 6, 0, 0, 6, 0, 0, 0, 6, 6, 0, 0, 6, 0],
+  },
+]
+
 /** Lowest and highest tune degree an ornament may reach. */
 const DEGREE_RANGE = [7, 16]
 
@@ -87,6 +160,7 @@ export const RANGES = {
   bass: [36, 57],
   chord: [55, 74],
   glock: [72, 98],
+  whistle: [72, 98],
   harmony: [67, 96],
   bell: [84, 104],
 }
@@ -164,6 +238,89 @@ function triad(key, root, low) {
 const clampDegree = (d) => (d < DEGREE_RANGE[0] ? DEGREE_RANGE[0] + 1 : d > DEGREE_RANGE[1] ? DEGREE_RANGE[1] - 1 : d)
 
 /**
+ * Where `bar` falls: `{ kind, key, pass, heave, inSection }`. `pass` counts
+ * jig passes from the start (so `passKind(pass)` is its texture), `heave`
+ * counts shanty sections, `inSection` is the bar within its section.
+ */
+export function sectionOf(bar) {
+  const b = Math.max(0, Math.floor(bar))
+  const cycle = Math.floor(b / KEY_BARS)
+  const slot = Math.floor((b % KEY_BARS) / LOOP_BARS)
+  const before = SCHEDULE.slice(0, slot)
+  const jigsBefore = before.filter((k) => k === 'jig').length
+  return {
+    kind: SCHEDULE[slot],
+    key: keyOf(b),
+    pass: cycle * PASSES_PER_KEY + jigsBefore,
+    heave: cycle * (SCHEDULE.length - PASSES_PER_KEY) + (slot - jigsBefore),
+    inSection: b % LOOP_BARS,
+  }
+}
+
+/** The shanty that heave section `heave` plays. */
+export function shantyOf(heave) {
+  return SHANTIES[heave % SHANTIES.length]
+}
+
+/** Bars per shanty phrase: the snare's ghost note marks the end of each. */
+export const PHRASE_BARS = 8
+
+/**
+ * Octave (in degrees: 0, 7 or -7) that keeps the whole of `shanty`, and its
+ * harmony a third below, inside the whistle and harmony ranges in `key`.
+ */
+export function shantyShift(shanty, key) {
+  const degrees = shanty.bars.flat().map(([, d]) => d)
+  const fits = (shift) =>
+    degrees.every((d) => {
+      const m = degreeMidi(d + shift, key)
+      const h = degreeMidi(d + shift - 2, key)
+      return m >= RANGES.whistle[0] && m <= RANGES.whistle[1] && h >= RANGES.harmony[0] && h <= RANGES.harmony[1]
+    })
+  return [0, 7, -7].find(fits) ?? 0
+}
+
+/**
+ * Bar `inSection` of a heave section playing `shanty` in `key`: the whistle
+ * lead as written (a sung tune is steady, so no ornaments), a harmony a third
+ * below on the beats of the response bars, a duple "oom-pah" bass, squeezebox
+ * stabs on the off-beat eighths, a woodblock and a snare on the heave (beat
+ * two), and a ghost snare a sixteenth before the last beat of each phrase.
+ * A whistle note is held for its written length (less a breath), not rung.
+ */
+function heaveBar(shanty, key, inSection) {
+  const i = inSection % shanty.bars.length
+  const shift = shantyShift(shanty, key)
+  const response = i >= shanty.response
+  const phraseEnd = i === shanty.bars.length - 1
+  const phraseLast = i % PHRASE_BARS === PHRASE_BARS - 1
+  const root = shanty.chords[i]
+  const chord = triad(key, root, 57)
+  const events = []
+  for (const [unit, degree, len] of shanty.bars[i]) {
+    const beat = unit === 0 || unit === 4
+    events.push({
+      step: unit * STEP_PER_UNIT,
+      voice: 'whistle',
+      midi: degreeMidi(degree + shift, key),
+      length: phraseEnd && unit === 4 ? 0.62 : Math.max(0.08, len * STEP_PER_UNIT * EIGHTH - 0.03),
+      vel: beat ? 0.8 : 0.6,
+    })
+    if (response && beat) {
+      events.push({ step: unit * STEP_PER_UNIT, voice: 'harmony', midi: degreeMidi(degree + shift - 2, key), length: 0.6, vel: 0.42 })
+    }
+  }
+  events.push({ step: 0, voice: 'bass', midi: fit(degreeMidi(root, key) - 24, RANGES.bass), length: 0.4, vel: 0.85 })
+  events.push({ step: 4 * STEP_PER_UNIT, voice: 'bass', midi: fit(degreeMidi(root + 4, key) - 24, RANGES.bass), length: 0.35, vel: 0.7 })
+  events.push({ step: 2 * STEP_PER_UNIT, voice: 'chord', midi: chord, length: 0.14, vel: 0.5 })
+  events.push({ step: 6 * STEP_PER_UNIT, voice: 'chord', midi: chord, length: 0.14, vel: 0.45 })
+  events.push({ step: 4 * STEP_PER_UNIT, voice: 'knock', midi: null, length: 0.07, vel: 0.75 })
+  events.push({ step: 4 * STEP_PER_UNIT, voice: 'snare', midi: null, length: 0.16, vel: 0.7 })
+  if (phraseLast) events.push({ step: 3 * STEP_PER_UNIT, voice: 'snare', midi: null, length: 0.08, vel: 0.22 })
+  return events
+}
+
+/**
  * The tune notes of loop bar `inLoop` on pass `pass`: `[step, degree,
  * eighths, ornament]`. Pass 0 is as written; later ones are ornamented on
  * weak eighths only.
@@ -192,15 +349,17 @@ export function tuneBar(seed, pass, inLoop) {
 
 /**
  * The notes of `bar`: a list of `{ step, voice, midi, length, vel }`, where
- * `step` is the eighth (0..5) the note starts on, `length` its ring in
- * seconds and `vel` its loudness (0..1). `chord` has a list of three notes
- * for `midi`; `knock` (unpitched) has `midi: null`.
+ * `step` is the jig eighth (0..5, fractional in a shanty bar) the note
+ * starts on, `length` its ring in seconds and `vel` its loudness (0..1). `chord` has a list of three notes
+ * for `midi`; `knock` and `snare` (unpitched) have `midi: null`.
  */
 export function composeBar(seed, bar) {
   const b = Math.max(0, Math.floor(bar))
-  const key = keyOf(b)
-  const pass = Math.floor(b / LOOP_BARS)
-  const inLoop = b % LOOP_BARS
+  const section = sectionOf(b)
+  const key = section.key
+  if (section.kind === 'heave') return heaveBar(shantyOf(section.heave), key, section.inSection)
+  const pass = section.pass
+  const inLoop = section.inSection
   const kind = passKind(pass)
   const root = CHORDS[inLoop]
   const next = rng(hash(seed, b, 3))

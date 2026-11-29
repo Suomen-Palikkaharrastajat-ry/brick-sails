@@ -218,13 +218,25 @@ suite =
                     view solo
                         |> Query.findAll [ testId "hud-room-qr" ]
                         |> Query.count (Expect.equal 0)
-            , test "keeps the mute and help buttons" <|
+            , test "keeps the mute button, with no help button" <|
                 \_ ->
                     part "hud-top-right" solo
                         |> Expect.all
                             [ Query.has [ testId "hud-mute" ]
-                            , Query.has [ testId "hud-help" ]
+                            , Query.findAll [ testId "hud-help" ] >> Query.count (Expect.equal 0)
                             ]
+            , test "the H and ? keys open the help and close it again" <|
+                \_ ->
+                    let
+                        press code m =
+                            Tuple.first (Sail.update (KeyDown code) m)
+                    in
+                    Expect.all
+                        [ \_ -> view (press "KeyH" solo) |> Query.has [ testId "help-panel" ]
+                        , \_ -> view (press "Slash" solo) |> Query.has [ testId "help-panel" ]
+                        , \_ -> view (press "KeyH" (press "KeyH" solo)) |> Query.findAll [ testId "help-panel" ] |> Query.count (Expect.equal 0)
+                        ]
+                        ()
             , test "opens no room QR dialog" <|
                 \_ ->
                     view (toggle solo)

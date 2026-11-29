@@ -27,8 +27,9 @@ import Sails.Wreck as Wreck
 
 
 {-| A finished voyage: seconds since it ended, its score (the coins it
-won), the time it took (shown, not ranked), its stars (1 to 3) and whether
-it beat the personal best held when the run started.
+won), the time it took (shown, not ranked), its stars (1 to 3), whether
+it beat the personal best held when the run started, and the coin target
+its stars were counted against (the result card's next goal).
 -}
 type alias Ending =
     { timer : Float
@@ -36,12 +37,14 @@ type alias Ending =
     , seconds : Float
     , stars : Int
     , isNewRecord : Bool
+    , coinTarget : Int
     }
 
 
 {-| The ending of a run that has just finished on a course with this coin
-target (`Sails.Coins.courseTarget`), against the personal best (coins) held
-when it started. Only more coins beat it.
+target (`Sails.Coins.courseTargetWith`, for the hostile ships of its sea),
+against the personal best (coins) held when it started. Only more coins
+beat it.
 
 The score and the record count every coin, the land treasure's too, but the
 stars count the sea's alone: the coins less `Sails.Coins.treasureChest` for
@@ -69,6 +72,7 @@ start { coinTarget, personalBest } progress =
 
             Nothing ->
                 True
+    , coinTarget = coinTarget
     }
 
 

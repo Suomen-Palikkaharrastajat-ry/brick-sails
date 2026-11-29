@@ -8,6 +8,7 @@ module Pages.Build exposing
     , StepSize(..)
     , document
     , history
+    , hullLocked
     , init
     , modalKeyDecoder
     , previewRequests
@@ -128,9 +129,9 @@ type Modal
     = ShareModal
 
 
-{-| Editor state: the studio, the hull it stands on, whether the hull is locked,
-the colour for new parts, the part pictures received so far (by
-`PartCard.thumbnailKey`), the active drawer tab (`catalogOpen` and `hullsOpen`
+{-| Editor state: the studio, the hull it stands on (locked while it is still
+one grouped piece, see `hullLocked`), the colour for new parts, the part
+pictures received so far (by `PartCard.thumbnailKey`), the active drawer tab (`catalogOpen` and `hullsOpen`
 stay in sync with `activeTab`), the catalog filter, paste buffer, and the
 palette row (`activePart` and `recentParts`).
 
@@ -156,7 +157,6 @@ moves take (`StepSize`), back to `Stud` whenever the mode closes.
 type alias Model =
     { studio : Core.Model
     , base : Base
-    , baseLocked : Bool
     , colour : Int
     , language : Language
     , width : Int
@@ -231,7 +231,6 @@ type Msg
     | ToggleCatalog
     | ToggleHulls
     | SelectHull Base
-    | ToggleBaseLock
     | PasteTextChanged String
     | SubmitPaste
     | CopyBuildCode
@@ -307,7 +306,6 @@ init config base doc =
         model =
             { studio = fittedStudio
             , base = base
-            , baseLocked = True
             , colour = Editor.defaultColour
             , language = config.language
             , width = config.width
@@ -519,9 +517,6 @@ endsPaletteTap msg =
             True
 
         SelectHull _ ->
-            True
-
-        ToggleBaseLock ->
             True
 
         PaletteLeft ->
@@ -766,7 +761,11 @@ updateModel msg model =
         StudioMsg studioMsg ->
             let
                 ( next, cmd, events ) =
-                    runCoreEvents (Core.update studioMsg) model
+                    if releasesHull studioMsg model then
+                        runStudio False (Core.update studioMsg) model
+
+                    else
+                        runCoreEvents (Core.update studioMsg) model
             in
             if List.any isDoubleClick events then
                 stay ( openMoveMode next, cmd )
@@ -1042,40 +1041,6 @@ updateModel msg model =
         ModelPreviewLoaded picture ->
             ( { model | previews = Dict.insert picture.key picture.url model.previews }, Cmd.none, Stay )
 
-        ToggleBaseLock ->
-            if model.baseLocked then
-                let
-                    doc =
-                        Core.getDocument model.studio
-
-                    maybeBasePlacement =
-                        Document.mainPlacements doc
-                            |> List.filter (Editor.isBasePlacement model.base)
-                            |> List.head
-                in
-                case maybeBasePlacement of
-                    Just basePlacement ->
-                        let
-                            unlockedModel =
-                                { model | baseLocked = False, notice = Nothing }
-
-                            ( selected, selCmd ) =
-                                runCore (Core.update (Core.Select (Set.singleton basePlacement.id))) unlockedModel
-
-                            ( exploded, expCmd ) =
-                                runCore (Core.update Core.ExplodeSelection) selected
-                        in
-                        ( { exploded | baseLocked = False, notice = Nothing }
-                        , Cmd.batch [ selCmd, expCmd ]
-                        , Stay
-                        )
-
-                    Nothing ->
-                        ( { model | baseLocked = False, notice = Nothing }, Cmd.none, Stay )
-
-            else
-                ( { model | baseLocked = True, notice = Nothing }, Cmd.none, Stay )
-
         PasteTextChanged textVal ->
             ( { model | pasteText = textVal, pasteError = Nothing }, Cmd.none, Stay )
 
@@ -1296,8 +1261,8 @@ openTab tab model =
 
 {-| Replace the build with `doc` standing on `base` (a starter hull, a pasted
 build or a saved one): the studio is reset (its undo history too), the view
-fitted and the drawer closed. The hull is locked when the build still holds it
-in one piece.
+fitted and the drawer closed. The hull is locked (`hullLocked`) when the
+build still holds it as one grouped piece.
 -}
 loadBuild : Base -> Document -> Model -> ( Model, Cmd Msg )
 loadBuild base doc model =
@@ -1312,7 +1277,7 @@ loadBuild base doc model =
             setTab BuildBricksTab model
 
         updated =
-            { closed | studio = fittedStudio, base = base, baseLocked = Editor.baseIntact base doc }
+            { closed | studio = fittedStudio, base = base }
     in
     ( updated
     , Cmd.batch
@@ -1353,9 +1318,9 @@ addPartIn colour file model =
         )
 
 
-{-| Run a studio step, unless the hull is locked and the step would split it:
-then the step is dropped (its model, commands and events) and the player is
-told why.
+{-| Run a studio step, unless the hull is locked (`hullLocked`) and the step
+would split it: then the step is dropped (its model, commands and events) and
+the player is told why.
 -}
 runCore : (Core.Model -> ( Core.Model, Cmd Core.Msg, List Core.Event )) -> Model -> ( Model, Cmd Msg )
 runCore step model =
@@ -1370,14 +1335,22 @@ runCore step model =
 double-clicks on the canvas, for the movement mode).
 -}
 runCoreEvents : (Core.Model -> ( Core.Model, Cmd Core.Msg, List Core.Event )) -> Model -> ( Model, Cmd Msg, List Core.Event )
-runCoreEvents step model =
+runCoreEvents =
+    runStudio True
+
+
+{-| Run a studio step; when `guarded`, drop it if it would split the locked
+hull (`runCore`).
+-}
+runStudio : Bool -> (Core.Model -> ( Core.Model, Cmd Core.Msg, List Core.Event )) -> Model -> ( Model, Cmd Msg, List Core.Event )
+runStudio guarded step model =
     let
         ( studio, cmd, events ) =
             step model.studio
 
         isAllowed =
-            not model.baseLocked
-                || not (List.any (Editor.isBasePlacement model.base) (Document.mainPlacements (Core.getDocument model.studio)))
+            not guarded
+                || not (hullLocked model)
                 || Editor.baseIntact model.base (Core.getDocument studio)
     in
     if isAllowed then
@@ -1584,19 +1557,49 @@ moveSelected size direction studio =
     ( Core.setNudgeSteps builderNudgeSteps moved, cmd, events )
 
 
-{-| Whether `placement` is the locked starter hull.
+{-| Whether the starter hull is locked: the build still holds it as one
+grouped piece (the main model references the hull submodel). Every starter
+hull comes grouped (`Sails.Editor.bases`), so a hull is locked from the start
+and needs no lock of its own: the grouping lock (`groupLockButton`) is its
+lock. Pressing it on the selected hull releases the hull into its bricks
+(`releasesHull`); every other edit that would split the hull is dropped
+(`runCore`). A hull released into loose bricks is no longer a hull to lock:
+its bricks are edited like any other.
+-}
+hullLocked : Model -> Bool
+hullLocked model =
+    Document.mainPlacements (Core.getDocument model.studio)
+        |> List.any (Editor.isBasePlacement model.base)
+
+
+{-| Whether a studio message is the player pressing the grouping lock on the
+selected hull, LOCKED on that one group: the one edit allowed to release the
+hull into its bricks.
+-}
+releasesHull : Core.Msg -> Model -> Bool
+releasesHull msg model =
+    case msg of
+        Core.ToggleGroupLock ->
+            Core.groupLock model.studio
+                == Core.GroupLockLocked
+                && baseSelected model
+
+        _ ->
+            False
+
+
+{-| Whether `placement` is the locked starter hull (the reference to the
+grouped hull submodel, which exists only while the hull is locked).
 -}
 isLockedBase : Model -> Document.Placement -> Bool
 isLockedBase model placement =
-    model.baseLocked && Editor.isBasePlacement model.base placement
+    Editor.isBasePlacement model.base placement
 
 
 baseSelected : Model -> Bool
 baseSelected model =
-    model.baseLocked
-        && (Core.getPlacements model.studio
-                |> List.any (\p -> Set.member p.id model.studio.selection && Editor.isBasePlacement model.base p)
-           )
+    Core.getPlacements model.studio
+        |> List.any (\p -> Set.member p.id model.studio.selection && Editor.isBasePlacement model.base p)
 
 
 requestThumbnails : Model -> Cmd Msg
@@ -1858,6 +1861,7 @@ topBar model =
             , Attr.style "flex" "1"
             , Attr.style "min-width" "0"
             , Attr.style "overflow-x" "auto"
+            , Attr.style "overflow-y" "hidden"
             ]
             [ tabBtn BasesTab "data-hulls-toggle" (tr lang "Starter hulls" "Aloitusrungot") FeatherIcons.anchor
             , tabBtn ShareTab "data-share-toggle" (T.shareTab lang) FeatherIcons.share2
@@ -1893,8 +1897,9 @@ noticeView model =
             text ""
 
 
-{-| The lock controls at the far right of the palette row (matching Brick
-Racer): the grouping lock, then the hull lock.
+{-| The lock controls at the far right of the palette row: the grouping lock.
+The starter hull comes as one grouped piece, so the grouping lock also locks
+and releases the hull (`hullLocked`) and the hull needs no lock of its own.
 -}
 lockControls : Model -> Html Msg
 lockControls model =
@@ -1905,7 +1910,6 @@ lockControls model =
         , Attr.style "flex-shrink" "0"
         ]
         [ groupLockButton model
-        , lockButton model
         ]
 
 
@@ -2010,91 +2014,6 @@ groupLockButton model =
         [ icon
             |> FeatherIcons.withSize 18
             |> FeatherIcons.toHtml []
-        ]
-
-
-{-| Hull lock toggle: locks the starter hull so edits cannot split it. A shield
-with a small "Hull" caption, so it is not mistaken for the grouping lock.
--}
-lockButton : Model -> Html Msg
-lockButton model =
-    let
-        lang =
-            model.language
-
-        locked =
-            model.baseLocked
-
-        label =
-            if locked then
-                T.hullLockedLabel lang
-
-            else
-                T.hullUnlockedLabel lang
-    in
-    button
-        [ Attr.type_ "button"
-        , onClick ToggleBaseLock
-        , Attr.attribute "data-testid" "base-lock"
-        , Attr.attribute "aria-pressed"
-            (if locked then
-                "true"
-
-             else
-                "false"
-            )
-        , Attr.style "display" "inline-flex"
-        , Attr.style "flex-direction" "column"
-        , Attr.style "gap" "1px"
-        , Attr.style "padding" "0"
-        , Attr.style "touch-action" "manipulation"
-        , Attr.style "align-items" "center"
-        , Attr.style "justify-content" "center"
-        , Attr.style "width" "40px"
-        , Attr.style "height" "40px"
-        , Attr.style "flex-shrink" "0"
-        , Attr.style "border-radius" "12px"
-        , Attr.style "border"
-            (if locked then
-                "1px solid rgba(255, 255, 255, 0.2)"
-
-             else
-                "1px solid #f59e0b"
-            )
-        , Attr.style "background"
-            (if locked then
-                "rgba(15, 23, 42, 0.82)"
-
-             else
-                "rgba(245, 158, 11, 0.25)"
-            )
-        , Attr.style "color"
-            (if locked then
-                "#cbd5e1"
-
-             else
-                "#fbbf24"
-            )
-        , Attr.style "cursor" "pointer"
-        , Attr.style "pointer-events" "auto"
-        , Attr.title label
-        , Attr.attribute "aria-label" label
-        ]
-        [ (if locked then
-            FeatherIcons.shield
-
-           else
-            FeatherIcons.shieldOff
-          )
-            |> FeatherIcons.withSize 16
-            |> FeatherIcons.toHtml []
-        , span
-            [ Attr.style "font-size" "9px"
-            , Attr.style "line-height" "1"
-            , Attr.style "font-weight" "600"
-            , Attr.attribute "aria-hidden" "true"
-            ]
-            [ text (T.hullLockCaption lang) ]
         ]
 
 
@@ -4226,7 +4145,7 @@ baseName lang base =
 
 keepBaseText : Language -> String
 keepBaseText lang =
-    tr lang "The hull stays in one piece." "Runko pysyy yhtenä kappaleena."
+    tr lang "The hull stays in one piece. To take it apart, select it and press the group lock." "Runko pysyy yhtenä kappaleena. Pura se valitsemalla runko ja painamalla ryhmälukkoa."
 
 
 keepBaseColours : Language -> String

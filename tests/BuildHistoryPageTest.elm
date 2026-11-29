@@ -161,7 +161,7 @@ suite =
                         Expect.all
                             [ \m -> Expect.equal first.id m.base.id
                             , \m -> Expect.equal (partCount edited) (partCount m)
-                            , \m -> Expect.equal True m.baseLocked
+                            , \m -> Expect.equal True (Build.hullLocked m)
                             , \m -> Expect.equal BuildBricksTab m.activeTab
                             ]
                             restored

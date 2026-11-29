@@ -9,10 +9,11 @@ module Pages.Shipyard exposing
 the boat bobbing on the water with its name and loading state, the two main
 buttons (build or edit your own ship, set sail), a track randomization section
 (a dice button that rolls a new world and three icons for biome, season and
-weather that each step through their values on click, with the right-aligned
-map code + seed and copy button below), and online play as icon buttons (host a
-room of two or eight, or join one by code). Every player sails on their own
-screen.
+weather that each step through their values on click, then a gauge for how
+hostile the sea is (`Sails.Difficulty`) that steps through its four settings,
+with the right-aligned map code + seed and copy button below), and online
+play as icon buttons (host a room of two or eight, or join one by code).
+Every player sails on their own screen.
 -}
 
 import Component.Navbar as Navbar
@@ -25,6 +26,7 @@ import Html.Attributes as Attr
 import Html.Events exposing (onBlur, onClick, onInput)
 import I18n exposing (Language)
 import Json.Decode as Decode
+import Sails.Difficulty as Difficulty exposing (Difficulty)
 import Sails.I18n as T
 import Sails.MenuIcons as MenuIcons
 import Sails.Render as Render
@@ -51,6 +53,7 @@ type alias ShipyardActions msg =
     , onPickBiome : Pick Biome -> msg
     , onPickSeason : Pick Season -> msg
     , onPickWeather : Pick WeatherKind -> msg
+    , onPickDifficulty : Difficulty -> msg
     , onSelectTab : MenuTab -> msg
     , onEditSeed : msg
     , onSeedInput : String -> msg
@@ -91,6 +94,7 @@ viewShipyard :
     , hulls : List { id : String, name : String }
     , canEditShip : Bool
     , selection : Selection
+    , difficulty : Difficulty
     , seedText : String
     , seedEditing : Bool
     , menuTab : MenuTab
@@ -282,7 +286,9 @@ viewActionButtons { language, hulls, canEditShip, actions } =
 
 
 {-| Track randomization: a dice icon to randomize track, visualized with three
-icons representing the feature axes (biome, season, weather) that cycle when clicked.
+icons representing the feature axes (biome, season, weather) that cycle when clicked,
+and after them the sea setting's gauge (`difficultyButton`), which the dice leaves
+as it is.
 Below the icon row is the right-aligned code + seed without explanation and a small
 icon to copy it to clipboard. Clicking the code + seed enables inline editing.
 -}
@@ -290,6 +296,7 @@ viewTrackSection :
     { a
         | language : Language
         , selection : Selection
+        , difficulty : Difficulty
         , seedText : String
         , seedEditing : Bool
         , actions : ShipyardActions msg
@@ -363,6 +370,8 @@ viewTrackSection cfg =
                     , icon = MenuIcons.weather world.weather
                     , onPick = cfg.actions.onPickWeather (cycle (MapParams.allowedWeathers world.biome world.season) cfg.selection.weather world.weather)
                     }
+                , span [ Attr.class "w-px h-8 bg-white/15 mx-1", Attr.attribute "aria-hidden" "true" ] []
+                , difficultyButton cfg.language cfg.difficulty cfg.actions.onPickDifficulty
                 ]
             , div [ Attr.class "flex items-center justify-end gap-1.5 pt-1", Attr.attribute "data-testid" "track-seed-row" ]
                 [ if cfg.seedEditing then
@@ -441,6 +450,28 @@ worldButton language { label, valueName, pick, icon, onPick } =
         , Attr.class ("w-12 h-12 flex items-center justify-center rounded-xl border cursor-pointer transition-all " ++ look)
         ]
         [ icon |> FeatherIcons.withSize 22 |> FeatherIcons.toHtml [ Attr.attribute "aria-hidden" "true" ] ]
+
+
+{-| The sea setting's button (`Sails.Difficulty`): a gauge whose needle
+shows the setting, from an empty sea to the full hostile fleet. It is always
+the player's choice, never left to chance, so it has the chosen look. A
+press steps to the next setting, wrapping round to an empty sea.
+-}
+difficultyButton : Language -> Difficulty -> (Difficulty -> msg) -> Html msg
+difficultyButton language difficulty onPick =
+    let
+        description =
+            T.difficultyLabel language ++ ": " ++ T.difficultyName language difficulty
+    in
+    button
+        [ Attr.type_ "button"
+        , onClick (onPick (Difficulty.next difficulty))
+        , Attr.title description
+        , Attr.attribute "aria-label" description
+        , Attr.attribute "data-testid" "track-difficulty-button"
+        , Attr.class "w-12 h-12 flex items-center justify-center rounded-xl border cursor-pointer transition-all bg-brand-yellow/20 border-brand-yellow/60 text-brand-yellow"
+        ]
+        [ MenuIcons.difficulty difficulty |> FeatherIcons.withSize 22 |> FeatherIcons.toHtml [ Attr.attribute "aria-hidden" "true" ] ]
 
 
 {-| The next pick of a world setting: steps from the currently shown value to

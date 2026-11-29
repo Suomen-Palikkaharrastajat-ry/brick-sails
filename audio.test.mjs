@@ -137,7 +137,7 @@ FakeContext.created = 0
 
 globalThis.window = { AudioContext: FakeContext }
 
-const { createAudioEngine, resolveSound, SOUNDS, AMBIENCE_VOICES, SFX_LIMITS, MUSIC_LIMITS } = await import('./audio.js')
+const { createAudioEngine, resolveSound, shotVariation, SOUNDS, AMBIENCE_VOICES, SFX_LIMITS, MUSIC_LIMITS } = await import('./audio.js')
 
 const sailing = {
   active: true,
@@ -208,6 +208,45 @@ test('every gust, wave and creak plays and then frees all of its nodes', () => {
   }
   engine.playAmbience({ kind: 'nope', dur: 1, strength: 1, hz: 400 })
   assert.equal(engine.sfxPool.size, 0)
+})
+
+test('cannon shots and hits stay small and free every node they make', () => {
+  const { engine, ctx } = unlocked()
+  const baseline = ctx.liveNodes()
+  const caps = { cannon: 16, enemyCannon: 14, hitShip: 12, hitDock: 12, hullHit: 12 }
+  for (const [kind, cap] of Object.entries(caps)) {
+    for (const strength of [0.3, 1]) {
+      const created = ctx.created
+      engine.playSfx({ type: kind, strength })
+      const made = ctx.created - created
+      assert.ok(made > 0, `${kind} made no nodes`)
+      assert.ok(made <= cap, `${kind} made ${made} nodes`)
+      ctx.advance(3)
+      assert.equal(ctx.liveNodes(), baseline, `${kind} left nodes connected`)
+      assert.equal(engine.sfxPool.size, 0, `${kind} kept its voice`)
+    }
+  }
+  // A quick broadside: overlapping shots and hits all free their nodes too.
+  for (let i = 0; i < 12; i++) {
+    engine.playSfx({ type: i % 2 ? 'hitShip' : 'cannon' })
+    ctx.advance(0.07)
+  }
+  ctx.advance(3)
+  assert.equal(ctx.liveNodes(), baseline)
+  assert.equal(engine.sfxPool.size, 0)
+})
+
+test('no two cannon shots are alike, but each stays near the design', () => {
+  const seen = new Set()
+  for (let i = 0; i < 50; i++) {
+    const { pitch, level, tail } = shotVariation()
+    assert.ok(pitch >= 0.93 && pitch <= 1.07, `pitch ${pitch}`)
+    assert.ok(level >= 0.88 && level <= 1.12, `level ${level}`)
+    assert.ok(tail >= 0.85 && tail <= 1.15, `tail ${tail}`)
+    seen.add(`${pitch}:${level}`)
+  }
+  assert.ok(seen.size > 45)
+  assert.deepEqual(shotVariation(() => 0.5), { pitch: 1, level: 1, tail: 1 })
 })
 
 test('no constant wind or sea: the fixed graph has no looping sources', () => {

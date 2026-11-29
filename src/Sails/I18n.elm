@@ -38,6 +38,8 @@ module Sails.I18n exposing
     , crewHeadline
     , crewTimeLabel
     , crewWaiting
+    , difficultyLabel
+    , difficultyName
     , dropAnchor
     , dropAnchorHint
     , editSeed
@@ -77,11 +79,8 @@ module Sails.I18n exposing
     , hostTitle
     , hullDamagedToast
     , hullLabel
-    , hullLockCaption
-    , hullLockedLabel
     , hullStateText
     , hullTitle
-    , hullUnlockedLabel
     , joinRace
     , joinRaceDesc
     , joinRaceTitle
@@ -133,6 +132,7 @@ module Sails.I18n exposing
     , removeBuildLabel
     , restartRace
     , restoreBuildLabel
+    , resumedVoyageToast
     , returnToShipButton
     , rollWorld
     , roomCodeLabel
@@ -207,6 +207,7 @@ the player reads is translated here.
 import Game.MapParams exposing (Biome(..), MapParams, Season(..), WeatherKind(..))
 import Game.MapPicker as MapPicker
 import I18n exposing (Language(..))
+import Sails.Difficulty exposing (Difficulty(..))
 import Sails.Types exposing (Faction(..))
 
 
@@ -355,6 +356,32 @@ mapPickerLabels lang =
     , seasonName = seasonName lang
     , weatherName = mapWeatherName lang
     }
+
+
+{-| The shipyard's fourth world button: how many other ships sail the
+sea, and whether they are hostile (`Sails.Difficulty`).
+-}
+difficultyLabel : Language -> String
+difficultyLabel lang =
+    pick lang "Muut laivat" "Other ships"
+
+
+{-| Shown name of a sea setting (`Sails.Difficulty`).
+-}
+difficultyName : Language -> Difficulty -> String
+difficultyName lang difficulty =
+    case difficulty of
+        NoNpcs ->
+            pick lang "Ei muita laivoja" "No other ships"
+
+        FriendlyNpcs ->
+            pick lang "Muutama rauhallinen laiva" "A few peaceful ships"
+
+        FewHostile ->
+            pick lang "Muutama vihollislaiva" "A few hostile ships"
+
+        Hostile ->
+            pick lang "Paljon vihollislaivoja" "Many hostile ships"
 
 
 {-| Results button that rolls a new seed with the same picks.
@@ -694,6 +721,14 @@ weatherName lang name =
 restartRace : Language -> String
 restartRace lang =
     pick lang "Aloita seikkailu alusta" "Restart voyage"
+
+
+{-| Toast when a voyage is resumed after a browser crash
+(`Main`, from the saved voyage snapshot).
+-}
+resumedVoyageToast : Language -> String
+resumedVoyageToast lang =
+    pick lang "Jatketaan purjehdusta siitä, mihin jäätiin" "Resuming your voyage where it stopped"
 
 
 backToBoats : Language -> String
@@ -1541,6 +1576,11 @@ allPhrases =
     , ( "season Winter", \l -> seasonName l Winter )
     , ( "map weather Snow", \l -> mapWeatherName l Snow )
     , ( "newMapButton", newMapButton )
+    , ( "difficultyLabel", difficultyLabel )
+    , ( "difficulty NoNpcs", \l -> difficultyName l NoNpcs )
+    , ( "difficulty FriendlyNpcs", \l -> difficultyName l FriendlyNpcs )
+    , ( "difficulty FewHostile", \l -> difficultyName l FewHostile )
+    , ( "difficulty Hostile", \l -> difficultyName l Hostile )
     , ( "faction Pirates", \l -> factionName l Pirates )
     , ( "faction BlueCoats", \l -> factionName l BlueCoats )
     , ( "faction RedCoats", \l -> factionName l RedCoats )
@@ -1604,6 +1644,7 @@ allPhrases =
     , ( "weather Calm", \l -> weatherName l "Calm before the storm" )
     , ( "weather Clearing", \l -> weatherName l "Clearing" )
     , ( "restartRace", restartRace )
+    , ( "resumedVoyageToast", resumedVoyageToast )
     , ( "backToBoats", backToBoats )
     , ( "exitRace", exitRace )
     , ( "steerLabel left", \l -> steerLabel l True )
@@ -1745,9 +1786,6 @@ allPhrases =
     , ( "groupLockedLabel", groupLockedLabel )
     , ( "groupOpenLabel", groupOpenLabel )
     , ( "groupDisabledLabel", groupDisabledLabel )
-    , ( "hullLockedLabel", hullLockedLabel )
-    , ( "hullUnlockedLabel", hullUnlockedLabel )
-    , ( "hullLockCaption", hullLockCaption )
     , ( "qrShareCaption", qrShareCaption )
     , ( "qrTooLarge", \l -> qrTooLarge l 1500 1273 )
     , ( "qrScanButton", qrScanButton )
@@ -1959,27 +1997,6 @@ groupOpenLabel lang =
 groupDisabledLabel : Language -> String
 groupDisabledLabel lang =
     pick lang "Valitse palikoita ryhmitelläksesi ne" "Select bricks to group them"
-
-
-{-| Hull lock button while the starter hull is locked.
--}
-hullLockedLabel : Language -> String
-hullLockedLabel lang =
-    pick lang "Runko lukittu (paina avataksesi rungon muokkaus)" "Hull locked (press to unlock and edit the hull)"
-
-
-{-| Hull lock button while the starter hull is unlocked.
--}
-hullUnlockedLabel : Language -> String
-hullUnlockedLabel lang =
-    pick lang "Runko avattu (paina lukitaksesi runko)" "Hull unlocked (press to lock the hull)"
-
-
-{-| Short caption under the hull lock icon.
--}
-hullLockCaption : Language -> String
-hullLockCaption lang =
-    pick lang "Runko" "Hull"
 
 
 

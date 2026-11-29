@@ -1,7 +1,9 @@
 port module Ports exposing
     ( buildHistoryLoaded
+    , clearVoyageSnapshot
     , clipboardRead
     , clipboardReadFailed
+    , difficultyLoaded
     , downloadStudioIo
     , modelThumbnailLoaded
     , playSfx
@@ -10,15 +12,19 @@ port module Ports exposing
     , requestThumbnails
     , safeModeChanged
     , saveBuildHistory
+    , saveDifficulty
+    , saveVoyageSnapshot
     , thumbnailLoaded
     , updateAudioState
     , voyageInProgress
+    , voyageSnapshotFound
     , windowBlurred
     )
 
 {-| Ports of Brick Sails whose payload is its own: the procedural Web Audio
 telemetry and one-shot sounds `audio.js` plays, the part and model pictures
-of the ship editor, its saved build history, reading a shared build from the
+of the ship editor, its saved build history, the saved sea setting
+(`Sails.Difficulty`), reading a shared build from the
 clipboard, downloading the build as a BrickLink Studio file and marking a
 voyage in progress (`voyage-flag.js`), the safe mode after a crash
 (`crash-guard.js`), and the window losing focus. Every other port the game uses is shared by the Brick
@@ -82,6 +88,19 @@ empty string when there is none or storage is blocked).
 port buildHistoryLoaded : (String -> msg) -> Sub msg
 
 
+{-| Save the shipyard's sea setting (`Sails.Difficulty.toString`) in
+localStorage (`main.js`).
+-}
+port saveDifficulty : String -> Cmd msg
+
+
+{-| The saved sea setting, sent by `main.js` once the app has started (an
+empty string when there is none or storage is blocked; `Main` then keeps
+`Sails.Difficulty.default`).
+-}
+port difficultyLoaded : (String -> msg) -> Sub msg
+
+
 {-| Read the text on the clipboard (`navigator.clipboard.readText` in
 `main.js`), for the ship editor's paste button. The answer comes back as
 `clipboardRead` or `clipboardReadFailed`.
@@ -112,6 +131,27 @@ sessionStorage flag (`voyage-flag.js`), so a page load that finds it still set
 knows the browser killed the tab mid-voyage.
 -}
 port voyageInProgress : Bool -> Cmd msg
+
+
+{-| Keep the voyage's snapshot (`Sails.VoyageSnapshot.toJsonString`) in
+localStorage (`voyage-snapshot.js`), so a crashed page can resume the voyage.
+Sent while racing, every few seconds of voyage time and when the window loses
+focus.
+-}
+port saveVoyageSnapshot : String -> Cmd msg
+
+
+{-| Remove the saved voyage snapshot: the voyage ended normally, or it has
+just been resumed.
+-}
+port clearVoyageSnapshot : () -> Cmd msg
+
+
+{-| The snapshot saved before a crash, sent by `main.js` once the app has
+started, only when the previous page did not end normally (`crash-guard.js`).
+Nothing is resumed until the player starts the same course (`Main`).
+-}
+port voyageSnapshotFound : (String -> msg) -> Sub msg
 
 
 {-| The window lost focus (`blur` on `window` in `main.js`): the key-ups of

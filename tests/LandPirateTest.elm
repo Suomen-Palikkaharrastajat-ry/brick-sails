@@ -6,7 +6,9 @@ module LandPirateTest exposing (suite)
 lands two pirates on the shore point facing it, who walk at the party at
 0.8 times its pace. A pirate within 1.5 m catches the party: it pays
 `Coins.pirateBoarded` (never below 0) and goes aboard, keeping the treasure
-it dug up. One band per visit; an outrunning party is not caught.
+it dug up. One band per visit; an outrunning party is not caught. A sea
+with no hostile fleet at all lands the island garrison instead (see
+`LandGarrisonTest`).
 -}
 
 import Expect
@@ -243,7 +245,6 @@ suite =
                 Expect.all
                     [ \_ -> Expect.equal Pirates fresh.playerFaction
                     , \_ -> Expect.equal False (landed (apply (seconds 20) sunk))
-                    , \_ -> Expect.equal False (landed (apply (seconds 20) (landingWith [])))
                     ]
                     ()
         , test "the band comes from the nearest hostile ship, not a nearer ship of the player's faction" <|
