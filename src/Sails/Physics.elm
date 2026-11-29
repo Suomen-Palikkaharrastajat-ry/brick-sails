@@ -34,6 +34,7 @@ module Sails.Physics exposing
     , fireCannonAt
     , fireCannons
     , fireTowardsFrom
+    , flownOn
     , grassHeight
     , harbourRadius
     , helmCurve
@@ -1790,6 +1791,30 @@ bumpShip shipRadius ship state =
 
     else
         state
+
+
+{-| A ball flown on by `seconds` of its own flight, as if it had been fired
+that long ago: a crewmate's shot that took that long to reach this page. Only
+the ballistic arc; `stepProjectiles` checks the water on the next frame, so a
+ball already under the sea splashes then.
+-}
+flownOn : Float -> Cannonball -> Cannonball
+flownOn seconds ball =
+    let
+        p =
+            Vec3.toRecord ball.position
+
+        v =
+            Vec3.toRecord ball.velocity
+
+        t =
+            max 0 seconds
+    in
+    { ball
+        | position = vec3 (p.x + v.x * t) (p.y + v.y * t - 0.5 * gravity * t * t) (p.z + v.z * t)
+        , velocity = vec3 v.x (v.y - gravity * t) v.z
+        , age = ball.age + t
+    }
 
 
 {-| Balls from the pirate ships that reach the boat at `boat` (its deck

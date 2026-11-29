@@ -3,6 +3,7 @@ module Sails.Crew exposing
     , allInPort
     , boardedEvent
     , cannonShotEvent
+    , crewAtEvent
     , heardCrews
     , heardMoorings
     , heardShots
@@ -34,6 +35,7 @@ import Json.Decode as Decode
 import Json.Encode as Encode
 import Math.Vector3 as Vec3 exposing (Vec3, vec3)
 import Sails.LandParty as LandParty
+import Sails.Physics as Physics
 import Sails.Types exposing (Cannonball)
 
 
@@ -182,8 +184,8 @@ cannonShotEvent at ball =
 {-| The crewmates' cannon shots a room state tells of, as balls flying from
 where they left (`id` 0: the page numbers them).
 -}
-heardShots : RoomState -> List Cannonball
-heardShots room =
+heardShots : Float -> RoomState -> List Cannonball
+heardShots clock room =
     room.events
         |> List.filter (\e -> e.kind == cannonShotKind && e.slot /= room.mySlot)
         |> List.map
@@ -191,14 +193,29 @@ heardShots room =
                 let
                     field name =
                         Decode.decodeValue (Decode.field name Decode.float) e.data |> Result.withDefault 0
+
+                    -- The shot left at the sender's crew clock `e.at`; the
+                    -- crew clocks run from the same room start, so the gap
+                    -- is the time it spent on its way (capped: an older one
+                    -- is not worth flying on).
+                    transit =
+                        min maxTransit (max 0 (clock - e.at))
                 in
-                { id = 0
-                , sourceSlot = e.slot
-                , position = e.position
-                , velocity = vec3 (field "vx") (field "vy") (field "vz")
-                , age = 0
-                }
+                Physics.flownOn transit
+                    { id = 0
+                    , sourceSlot = e.slot
+                    , position = e.position
+                    , velocity = vec3 (field "vx") (field "vy") (field "vz")
+                    , age = 0
+                    }
             )
+
+
+{-| The longest flight (seconds) a shot is flown on by when it arrives.
+-}
+maxTransit : Float
+maxTransit =
+    1.5
 
 
 landedKind : String
@@ -217,12 +234,30 @@ boardedKind =
 -}
 landedEvent : Float -> Int -> Vec3 -> Float -> Encode.Value
 landedEvent at island landingSpot heading =
+    partyEvent landedKind at island landingSpot heading
+
+
+{-| Where the land party ashore is now, sent again as it walks (about twice a
+second, see `crewAtEvent`'s caller), so the crewmates see it walk.
+-}
+crewAtEvent : Float -> Int -> Vec3 -> Float -> Encode.Value
+crewAtEvent at island position heading =
+    partyEvent crewAtKind at island position heading
+
+
+partyEvent : String -> Float -> Int -> Vec3 -> Float -> Encode.Value
+partyEvent kind at island position heading =
     Multiplayer.encodeEvent
-        { kind = landedKind
+        { kind = kind
         , at = at
-        , position = landingSpot
+        , position = position
         , fields = [ ( "island", Encode.int island ), ( "heading", Encode.float heading ) ]
         }
+
+
+crewAtKind : String
+crewAtKind =
+    "crewAt"
 
 
 {-| The room event that tells the crew this ship's land party is back aboard
@@ -243,7 +278,7 @@ heardCrews room crews =
         |> List.filter (\e -> e.slot /= room.mySlot)
         |> List.foldl
             (\e acc ->
-                if e.kind == landedKind then
+                if e.kind == landedKind || e.kind == crewAtKind then
                     let
                         field name decoder =
                             Decode.decodeValue (Decode.field name decoder) e.data

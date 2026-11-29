@@ -1902,7 +1902,7 @@ updateVoyage msg model =
                 -- The crewmates' cannon shots fly on here, and their land
                 -- parties stand on their islands (or are gone).
                 numberedShots =
-                    List.indexedMap (\i b -> { b | id = model.nextCannonId + i }) (Crew.heardShots room)
+                    List.indexedMap (\i b -> { b | id = model.nextCannonId + i }) (Crew.heardShots model.crewClock room)
 
                 withWrecks =
                     { model
@@ -3158,6 +3158,20 @@ tick dt model =
                 Cmd.none
 
         -- This ship was just wrecked in a room: the crew sees it break up.
+        -- The party ashore is sent about twice a second as it walks, so the
+        -- crewmates see it move.
+        crewAtCmd =
+            case ( landParty, model.multiplayer ) of
+                ( Ashore shore, Just _ ) ->
+                    if floor (crewClock * 2) /= floor ((crewClock - dt) * 2) then
+                        GamePorts.sendMultiplayerEvents [ Crew.crewAtEvent crewClock shore.island shore.position shore.heading ]
+
+                    else
+                        Cmd.none
+
+                _ ->
+                    Cmd.none
+
         boardedCmd =
             if boarded && model.multiplayer /= Nothing then
                 GamePorts.sendMultiplayerEvents [ Crew.boardedEvent crewClock state.position ]
@@ -3284,7 +3298,7 @@ tick dt model =
                 Nothing ->
                     Nothing
       }
-    , Cmd.batch (audioCmd :: telemetryCmd :: mooredCmd :: wreckedCmd :: boardedCmd :: sfxCmds)
+    , Cmd.batch (audioCmd :: telemetryCmd :: mooredCmd :: wreckedCmd :: boardedCmd :: crewAtCmd :: sfxCmds)
     )
 
 

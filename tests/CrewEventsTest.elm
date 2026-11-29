@@ -9,6 +9,7 @@ ship's own shots are not flown again.
 import Dict
 import Expect
 import Game.Multiplayer exposing (Role(..), RoomEvent, RoomState, RoomStatus(..))
+import Json.Decode as Decode
 import Json.Encode as Encode
 import Math.Vector3 as Vec3 exposing (Vec3, vec3)
 import Sails.Crew as Crew
@@ -35,7 +36,13 @@ event's encoded value (the fields `Crew` reads are at its top level).
 -}
 received : Int -> String -> Vec3 -> Encode.Value -> RoomEvent
 received slot kind position encoded =
-    { slot = slot, id = kind ++ String.fromInt slot, kind = kind, at = 0, position = position, data = encoded }
+    { slot = slot
+    , id = kind ++ String.fromInt slot
+    , kind = kind
+    , at = Decode.decodeValue (Decode.field "at" Decode.float) encoded |> Result.withDefault 0
+    , position = position
+    , data = encoded
+    }
 
 
 ball : Cannonball
@@ -53,7 +60,7 @@ suite =
     describe "crew room events"
         [ test "a crewmate's cannon shot flies on from where it left, with its velocity" <|
             \_ ->
-                case Crew.heardShots (room [ received 2 "cannonShot" (vec3 1 2 3) (Crew.cannonShotEvent 3.0 ball) ]) of
+                case Crew.heardShots 3.0 (room [ received 2 "cannonShot" (vec3 1 2 3) (Crew.cannonShotEvent 3.0 ball) ]) of
                     [ shot ] ->
                         Expect.all
                             [ \s -> s.sourceSlot |> Expect.equal 2
@@ -66,7 +73,7 @@ suite =
                         Expect.fail ("expected one shot, got " ++ String.fromInt (List.length other))
         , test "this ship's own shots are not flown again" <|
             \_ ->
-                Crew.heardShots (room [ received 1 "cannonShot" (vec3 1 2 3) (Crew.cannonShotEvent 3.0 ball) ])
+                Crew.heardShots 3.0 (room [ received 1 "cannonShot" (vec3 1 2 3) (Crew.cannonShotEvent 3.0 ball) ])
                     |> Expect.equal []
         , test "a crewmate's landing stands the party on its island until it boards" <|
             \_ ->
@@ -83,6 +90,31 @@ suite =
                             |> Expect.equal True
                     ]
                     ()
+        , test "a shot that took time to arrive is flown on by that time" <|
+            \_ ->
+                case Crew.heardShots 3.5 (room [ received 2 "cannonShot" (vec3 1 2 3) (Crew.cannonShotEvent 3.0 ball) ]) of
+                    [ shot ] ->
+                        Expect.all
+                            [ \s -> Vec3.getX s.position |> Expect.within (Expect.Absolute 0.001) 3
+                            , \s -> Vec3.getZ s.position |> Expect.within (Expect.Absolute 0.001) 6
+                            , \s -> s.age |> Expect.within (Expect.Absolute 0.001) 0.5
+                            ]
+                            shot
+
+                    other ->
+                        Expect.fail ("expected one shot, got " ++ String.fromInt (List.length other))
+        , test "a walking crewmate's party is moved to where it is now" <|
+            \_ ->
+                let
+                    landed =
+                        Crew.heardCrews (room [ received 2 "landed" (vec3 10 0 20) (Crew.landedEvent 4.0 3 (vec3 10 0 20) 90) ]) Dict.empty
+
+                    walked =
+                        Crew.heardCrews (room [ received 2 "crewAt" (vec3 12 0 22) (Crew.crewAtEvent 5.0 3 (vec3 12 0 22) 45) ]) landed
+                in
+                Dict.get 2 walked
+                    |> Maybe.map (\shore -> ( Vec3.toRecord shore.position, shore.heading, shore.island ))
+                    |> Expect.equal (Just ( { x = 12, y = 0, z = 22 }, 45, 3 ))
         , test "a wrecked crewmate's party is gone too" <|
             \_ ->
                 let
