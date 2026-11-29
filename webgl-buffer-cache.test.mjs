@@ -136,3 +136,24 @@ test('installBufferCache puts the factory where the patched package looks', () =
   assert.equal(factory.caches.length, 0)
   assert.equal(globalThis.setInterval, timers)
 })
+
+test('installBufferCache passes its options to every cache (the safe mode frees sooner)', () => {
+  const factory = installBufferCache({}, { idleSweeps: 1 })
+  const { gl, deleted } = fakeGl()
+  const cache = factory(gl)
+  const idle = {}
+  const drawn = {}
+  cache.set(idle, entry('idle'))
+  cache.set(drawn, entry('drawn'))
+  // Two sweeps with frames, `idle` never drawn again: freed after one idle sweep,
+  // far sooner than the default IDLE_SWEEPS.
+  for (let i = 0; i < 2; i++) {
+    cache.get(drawn)
+    cache.sweep()
+  }
+  assert.ok(IDLE_SWEEPS > 2)
+  assert.equal(cache.has(idle), false)
+  assert.equal(cache.has(drawn), true)
+  assert.ok(deleted.includes('idle-index'))
+  cache.dispose()
+})

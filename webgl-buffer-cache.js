@@ -151,13 +151,15 @@ export const GLOBAL_NAME = '__brickWebglBufferCache'
 /**
  * Make the factory available to the patched package. Every cache made is
  * kept in `caches` while it is live, for checking from the console:
- * `__brickWebglBufferCache.caches.map((c) => c.stats())`.
+ * `__brickWebglBufferCache.caches.map((c) => c.stats())`. `options` go to
+ * every cache (`idleSweeps`: the safe mode after a crash frees undrawn
+ * meshes sooner, see main.js).
  */
-export function installBufferCache(target = globalThis) {
+export function installBufferCache(target = globalThis, options = {}) {
   try {
     const caches = []
     const factory = (gl) => {
-      const cache = createBufferCache(gl)
+      const cache = createBufferCache(gl, globalThis, options)
       const dispose = cache.dispose
       cache.dispose = () => {
         dispose()

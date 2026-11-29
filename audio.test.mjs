@@ -295,6 +295,27 @@ test('the music plays while sailing and stops when the voyage ends', () => {
   assert.equal(ctx.liveNodes(), baseline)
 })
 
+test('in the safe mode after a crash (lowMemory) no music plays, sounds still do', () => {
+  const engine = createAudioEngine(false, { lowMemory: true })
+  engine.unlock()
+  const ctx = engine.ctx
+  for (let frame = 0; frame < 60 * 10; frame++) {
+    engine.updateContinuous(sailing)
+    assert.equal(engine.musicPool.size, 0, 'a music note was scheduled')
+    ctx.advance(1 / 60)
+  }
+  const created = ctx.created
+  engine.playSfx({ type: 'cannon' })
+  assert.ok(ctx.created > created, 'the cannon made no sound')
+})
+
+test('an iOS-interrupted context is resumed on the next sound', () => {
+  const { engine, ctx } = unlocked()
+  ctx.state = 'interrupted'
+  engine.playSfx({ type: 'bell' })
+  assert.equal(ctx.state, 'running')
+})
+
 test('muting stops every voice at once', () => {
   const { engine, ctx } = unlocked()
   for (let i = 0; i < 10; i++) engine.playSfx({ type: 'bell' })

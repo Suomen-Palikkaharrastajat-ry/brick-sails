@@ -154,6 +154,7 @@ type alias Model =
     , buildHistory : History
     , linkedShip : Maybe String
     , draft : Maybe ( Editor.Base, Document )
+    , safeMode : Bool
     }
 
 
@@ -190,6 +191,7 @@ type Msg
     | RollWorld
     | UsePreviousMap
     | BuildHistoryLoaded String
+    | SafeModeChanged Bool
     | NoOp
 
 
@@ -263,6 +265,7 @@ init flags =
             , buildHistory = BuildHistory.empty
             , linkedShip = Nothing
             , draft = Nothing
+            , safeMode = False
             }
 
         hasPayload =
@@ -418,6 +421,7 @@ newSail : Maybe Multiplayer.RoomState -> Model -> Sail.SailModel
 newSail room model =
     Sail.initSail model.language model.boat model.course model.audioMuted (personalBest model) room model.tilt model.viewportWidth model.viewportHeight
         |> Sail.setShareBase model.baseUrl
+        |> Sail.setSafeMode model.safeMode
 
 
 silenceAudio : Cmd msg
@@ -595,6 +599,9 @@ update msg model =
                 }
             , Cmd.none
             )
+
+        SafeModeChanged on ->
+            ( { model | safeMode = on, sailModel = Maybe.map (Sail.setSafeMode on) model.sailModel }, Cmd.none )
 
         UsePreviousMap ->
             case model.lastMap of
@@ -1278,6 +1285,7 @@ subscriptions model =
         , GamePorts.qrCodeScanned QrCodeScanned
         , GamePorts.qrScannerError QrScannerError
         , Ports.buildHistoryLoaded BuildHistoryLoaded
+        , Ports.safeModeChanged SafeModeChanged
         , case ( model.builder, model.viewMode, model.sailModel ) of
             ( Just build, _, _ ) ->
                 Sub.map BuildMsg (Build.subscriptions build)

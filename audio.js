@@ -585,8 +585,11 @@ export const SOUNDS = {
   }],
 }
 
-export function createAudioEngine(initialMuted = false) {
+export function createAudioEngine(initialMuted = false, { lowMemory = false } = {}) {
   const engine = new BaseAudioEngine(initialMuted)
+  // Safe mode after a crash (crash-guard.js, main.js): no music, the
+  // busiest user of audio nodes; effects and ambience still play.
+  engine.lowMemory = Boolean(lowMemory)
 
   const sfxPool = new VoicePool(SFX_LIMITS)
   const musicPool = new VoicePool(MUSIC_LIMITS)
@@ -643,7 +646,12 @@ export function createAudioEngine(initialMuted = false) {
   function ready() {
     if (!gestured) return null
     if (typeof document !== 'undefined' && document.hidden) return null
-    return engine.ensureContext()
+    const ctx = engine.ensureContext()
+    // iOS Safari puts the context in 'interrupted' (a call, Siri, another
+    // app's audio, the page coming back from the background); the shared
+    // base only resumes a 'suspended' one, so the game would stay silent.
+    if (ctx && ctx.state === 'interrupted') ctx.resume?.().catch?.(() => {})
+    return ctx
   }
 
   /**
@@ -834,8 +842,12 @@ export function createAudioEngine(initialMuted = false) {
     ambience = planned.state
     for (const event of planned.events) engine.playAmbience(event)
 
-    musicBus?.gain.setTargetAtTime(MUSIC_LEVEL, now, 0.8)
-    scheduleMusic(now)
+    if (engine.lowMemory) {
+      stopMusic(now)
+    } else {
+      musicBus?.gain.setTargetAtTime(MUSIC_LEVEL, now, 0.8)
+      scheduleMusic(now)
+    }
 
     if (nextGullAt === Infinity) nextGullAt = now + 10 + Math.random() * 20
     if (now >= nextGullAt) {

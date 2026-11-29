@@ -8,6 +8,7 @@ port module Ports exposing
     , readClipboard
     , requestModelThumbnails
     , requestThumbnails
+    , safeModeChanged
     , saveBuildHistory
     , thumbnailLoaded
     , updateAudioState
@@ -19,7 +20,8 @@ port module Ports exposing
 telemetry and one-shot sounds `audio.js` plays, the part and model pictures
 of the ship editor, its saved build history, reading a shared build from the
 clipboard, downloading the build as a BrickLink Studio file and marking a
-voyage in progress (`voyage-flag.js`), and the window losing focus. Every other port the game uses is shared by the Brick
+voyage in progress (`voyage-flag.js`), the safe mode after a crash
+(`crash-guard.js`), and the window losing focus. Every other port the game uses is shared by the Brick
 Frame games and lives in `Game.Ports`.
 -}
 
@@ -116,3 +118,11 @@ port voyageInProgress : Bool -> Cmd msg
 keys held then go elsewhere, so the voyage lets go of its held controls.
 -}
 port windowBlurred : (() -> msg) -> Sub msg
+
+
+{-| The previous page did not end normally (iOS killed it, most likely for
+memory, and reloaded it): `main.js` sends `True` once at start-up
+(`crash-guard.js`), and this load draws the voyage's canvas at a lower
+resolution (`Pages.Sail.setSafeMode`).
+-}
+port safeModeChanged : (Bool -> msg) -> Sub msg

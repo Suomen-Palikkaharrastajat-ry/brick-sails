@@ -7,6 +7,9 @@ import { createAudioEngine } from './audio.js'
 import { initVoyageFlag } from './voyage-flag.js'
 import { initWebglRelease } from './webgl-release.js'
 import { installBufferCache } from './webgl-buffer-cache.js'
+import { initCrashGuard } from './crash-guard.js'
+import { initWebglRecovery } from './webgl-recovery.js'
+import { createNotice } from './notice.js'
 import { Elm } from './src/Main.elm'
 
 // The page language follows the game's (Finnish unless a ?lang= link or a
@@ -14,6 +17,15 @@ import { Elm } from './src/Main.elm'
 // player's language. The game's FI / EN switch saves its choice through
 // `storeLanguage`; the page follows it there too.
 document.documentElement.lang = readLanguage()
+
+// The boot guard (crash-guard.js): when the previous page did not end
+// normally (iOS killed it, most likely for memory, and reloaded it), this
+// load starts in safe mode: the 3D canvas at a lower resolution
+// (`Ports.safeModeChanged`), undrawn meshes freed sooner and no music. One
+// load only; the next normal start is back to full detail.
+const crashGuard = initCrashGuard()
+const safeMode = crashGuard.safeMode
+const notice = createNotice()
 
 // Phones play in landscape. On the first touch, ask for fullscreen and lock the
 // screen to landscape where the browser allows it (fullscreen and a user gesture
@@ -44,7 +56,7 @@ if (window.matchMedia?.('(pointer: coarse)').matches) {
 // and the game keeps its meshes for the whole voyage. The build swaps in a
 // cache that frees the buffers of meshes left undrawn (webgl-buffer-cache.js,
 // webgl-kernel-patch.mjs); it has to be in place before the first canvas.
-installBufferCache()
+installBufferCache(globalThis, safeMode ? { idleSweeps: 2 } : {})
 
 // A build link in the page URL (`#b/...` or `#model=...`) is loaded as the
 // player's own ship; without one the four built-in boats are offered.
@@ -52,7 +64,7 @@ const { ports, qrScanner } = bootGame({
   elm: Elm.Main,
   env: import.meta.env,
   storagePrefix: 'sails',
-  createAudioEngine,
+  createAudioEngine: (muted) => createAudioEngine(muted, { lowMemory: safeMode }),
   playerPrefix: 'Sailor ',
   // Phones always steer by tilt (there is no toggle); the on-screen buttons
   // are only the fallback when the sensor is missing or permission is
@@ -71,8 +83,11 @@ initWebglRelease()
 
 // The sail canvas handles a lost WebGL context itself (`Pages.Sail`: the
 // voyage waits, a toast says the graphics are being restored, and a restored
-// context gets a fresh canvas). These only log it, for crash reports. The
+// context gets a fresh canvas). The shipyard preview and the ship editor
+// cannot: their lost context is recovered by a reload, at most twice in five
+// minutes (webgl-recovery.js). These only log it, for crash reports. The
 // events do not bubble, hence the capture phase.
+initWebglRecovery({ guard: crashGuard, notice })
 window.addEventListener('webglcontextlost', () => console.warn('[brick-sails] WebGL context lost'), true)
 window.addEventListener('webglcontextrestored', () => console.warn('[brick-sails] WebGL context restored'), true)
 
@@ -108,6 +123,15 @@ try {
 }
 // After the app's first subscriptions are in place.
 setTimeout(() => ports?.buildHistoryLoaded?.send(savedBuildHistory), 0)
+
+if (safeMode) {
+  setTimeout(() => ports?.safeModeChanged?.send(true), 0)
+  notice.show(
+    document.documentElement.lang.startsWith('en')
+      ? 'The game restarted after a crash: lighter graphics for now.'
+      : 'Peli käynnistyi uudelleen kaatumisen jälkeen: kevyempi grafiikka tällä kertaa.',
+  )
+}
 
 // The ship editor's paste button: read a shared build (a link or LDraw text)
 // from the clipboard. The browser may refuse (no permission, no API, an

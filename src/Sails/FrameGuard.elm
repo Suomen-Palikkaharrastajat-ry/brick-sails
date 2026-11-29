@@ -1,7 +1,7 @@
 module Sails.FrameGuard exposing
     ( FrameGuard
-    , init, record, scaled
-    , slowFrameMs, fastFrameMs, slowSeconds, fastSeconds, scaleStep, minRenderScale
+    , init, record, scaled, limit
+    , slowFrameMs, fastFrameMs, slowSeconds, fastSeconds, scaleStep, minRenderScale, safeModeScale
     )
 
 {-| A frame-rate guard for the 3D canvas: when frames stay slow for a while
@@ -13,9 +13,13 @@ are aimed in CSS pixels, `Sails.CannonPick`).
 
 At full speed the scale stays 1 and the canvas is exactly as before.
 
+A guard can be `limit`ed to a lower ceiling: the safe mode after a crash
+(`crash-guard.js`, `Pages.Sail.setSafeMode`) draws at `safeModeScale` at
+most, so the canvas and its depth buffer take about half the GPU memory.
+
 @docs FrameGuard
-@docs init, record, scaled
-@docs slowFrameMs, fastFrameMs, slowSeconds, fastSeconds, scaleStep, minRenderScale
+@docs init, record, scaled, limit
+@docs slowFrameMs, fastFrameMs, slowSeconds, fastSeconds, scaleStep, minRenderScale, safeModeScale
 
 -}
 
@@ -66,6 +70,14 @@ minRenderScale =
     0.55
 
 
+{-| The highest canvas scale (per side) in the safe mode after a crash:
+about half the pixels of the full size.
+-}
+safeModeScale : Float
+safeModeScale =
+    0.7
+
+
 {-| Frames longer than this (ms) are not counted: a hidden tab coming back,
 or a pause while part models are built, says nothing about the drawing.
 -}
@@ -83,13 +95,15 @@ smoothing =
 
 
 {-| The average frame time (`averageMs`), how long it has been slow or fast
-(seconds), and the canvas `scale` (1 is the full CSS size).
+(seconds), the canvas `scale` (1 is the full CSS size) and the highest scale
+it may step back up to (`ceiling`, 1 unless `limit`ed).
 -}
 type alias FrameGuard =
     { averageMs : Float
     , slowFor : Float
     , fastFor : Float
     , scale : Float
+    , ceiling : Float
     }
 
 
@@ -97,7 +111,19 @@ type alias FrameGuard =
 -}
 init : FrameGuard
 init =
-    { averageMs = 1000 / 60, slowFor = 0, fastFor = 0, scale = 1 }
+    { averageMs = 1000 / 60, slowFor = 0, fastFor = 0, scale = 1, ceiling = 1 }
+
+
+{-| Never draw above `ceiling` (kept between `minRenderScale` and 1): the
+scale drops to it at once, and fast frames step back up only to it.
+-}
+limit : Float -> FrameGuard -> FrameGuard
+limit ceiling guard =
+    let
+        top =
+            clamp minRenderScale 1 ceiling
+    in
+    { guard | ceiling = top, scale = min top guard.scale }
 
 
 {-| Count one frame of `dtMs` milliseconds.
@@ -136,17 +162,19 @@ record dtMs guard =
             , slowFor = 0
             , fastFor = 0
             , scale = max minRenderScale (guard.scale - scaleStep)
+            , ceiling = guard.ceiling
             }
 
-        else if fastFor >= fastSeconds && guard.scale < 1 then
+        else if fastFor >= fastSeconds && guard.scale < guard.ceiling then
             { averageMs = average
             , slowFor = 0
             , fastFor = 0
-            , scale = min 1 (guard.scale + scaleStep)
+            , scale = min guard.ceiling (guard.scale + scaleStep)
+            , ceiling = guard.ceiling
             }
 
         else
-            { averageMs = average, slowFor = slowFor, fastFor = fastFor, scale = guard.scale }
+            { averageMs = average, slowFor = slowFor, fastFor = fastFor, scale = guard.scale, ceiling = guard.ceiling }
 
 
 {-| A canvas side (CSS pixels) at the guard's scale, at least 1 pixel.

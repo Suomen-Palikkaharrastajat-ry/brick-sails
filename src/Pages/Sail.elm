@@ -5,6 +5,7 @@ module Pages.Sail exposing
     , graphicsGaveUp
     , initSail
     , multiplayerTelemetry
+    , setSafeMode
     , setShareBase
     , subscriptions
     , update
@@ -584,6 +585,19 @@ page's own address; any hash of it is dropped, see `Sails.QrShare.shareUrl`).
 setShareBase : String -> SailModel -> SailModel
 setShareBase base model =
     { model | shareBase = base }
+
+
+{-| The safe mode after a crash (`crash-guard.js` in `main.js`, through
+`Main`): the 3D canvas is drawn at `FrameGuard.safeModeScale` at most, for
+the whole voyage and its restarts. `False` leaves the voyage as it is.
+-}
+setSafeMode : Bool -> SailModel -> SailModel
+setSafeMode on model =
+    if on then
+        { model | frameGuard = FrameGuard.limit FrameGuard.safeModeScale model.frameGuard }
+
+    else
+        model
 
 
 {-| The hash of a room's invitation link, as the copy-link button shares it
@@ -3488,12 +3502,15 @@ viewRace model callbacks maybeRoom =
 
 {-| Listeners on the 3D canvas for its WebGL context. A lost context is
 `preventDefault`ed so the browser may restore it (mobile browsers drop the
-context under memory pressure or when the tab is backgrounded).
+context under memory pressure or when the tab is backgrounded). The canvas is
+marked as restoring itself, so `webgl-recovery.js` (which reloads the page
+for the other canvases) leaves it alone.
 -}
 graphicsEvents : List (Html.Attribute SailMsg)
 graphicsEvents =
     [ preventDefaultOn "webglcontextlost" (onShownCanvas ( GraphicsLost, True ))
     , on "webglcontextrestored" (onShownCanvas GraphicsRestored)
+    , Attr.attribute "data-webgl-recovery" "self"
     ]
 
 

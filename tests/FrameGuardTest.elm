@@ -53,4 +53,37 @@ suite =
                     |> frames 3000 (1000 / 60)
                     |> .scale
                     |> Expect.within (Expect.Absolute 1.0e-9) 1
+        , test "a limited guard (the safe mode after a crash) starts at its ceiling" <|
+            \_ ->
+                FrameGuard.init
+                    |> FrameGuard.limit FrameGuard.safeModeScale
+                    |> (\g -> FrameGuard.scaled g 1000)
+                    |> Expect.equal (round (1000 * FrameGuard.safeModeScale))
+        , test "fast frames never step a limited guard above its ceiling" <|
+            \_ ->
+                FrameGuard.init
+                    |> FrameGuard.limit FrameGuard.safeModeScale
+                    |> frames 3000 (1000 / 60)
+                    |> .scale
+                    |> Expect.within (Expect.Absolute 1.0e-9) FrameGuard.safeModeScale
+        , test "a limited guard still steps down on slow frames, and back up to the ceiling" <|
+            \_ ->
+                let
+                    slowed =
+                        FrameGuard.init
+                            |> FrameGuard.limit FrameGuard.safeModeScale
+                            |> frames 120 50
+                in
+                Expect.all
+                    [ \g -> g.scale |> Expect.lessThan FrameGuard.safeModeScale
+                    , \g -> frames 3000 (1000 / 60) g |> .scale |> Expect.within (Expect.Absolute 1.0e-9) FrameGuard.safeModeScale
+                    ]
+                    slowed
+        , test "the ceiling is kept between the floor and full size" <|
+            \_ ->
+                Expect.all
+                    [ \_ -> (FrameGuard.limit 0.1 FrameGuard.init).ceiling |> Expect.within (Expect.Absolute 1.0e-9) FrameGuard.minRenderScale
+                    , \_ -> (FrameGuard.limit 3 FrameGuard.init).scale |> Expect.within (Expect.Absolute 1.0e-9) 1
+                    ]
+                    ()
         ]
