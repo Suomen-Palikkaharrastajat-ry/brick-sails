@@ -97,6 +97,19 @@ suite =
                     , \m -> sailedLink m |> Expect.equal (sailedLink start)
                     ]
                     loaded
+        , test "a room link is joined, not replaced by the last build" <|
+            \_ ->
+                let
+                    start =
+                        Tuple.first (Main.init (flagsWith "#room=ABCD"))
+
+                    ( _, ( second, secondCode ) ) =
+                        hulls
+
+                    loaded =
+                        Tuple.first (Main.update (BuildHistoryLoaded (historyWith [ ( second, secondCode ) ])) start)
+                in
+                loaded.awaitingLastBuild |> Expect.equal False
         , test "without a saved build the starter hull stays" <|
             \_ ->
                 let

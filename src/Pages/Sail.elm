@@ -1867,7 +1867,14 @@ updateVoyage msg model =
                     , moorings = Dict.remove (mySlot model) model.moorings
                     , crewTime = model.crewTime
                 }
-            , GamePorts.calibrateTilt ()
+            , Cmd.batch
+                [ GamePorts.calibrateTilt ()
+                , if isAshore model && model.multiplayer /= Nothing then
+                    GamePorts.sendMultiplayerEvents [ Crew.boardedEvent model.crewClock model.state.position ]
+
+                  else
+                    Cmd.none
+                ]
             )
 
         CopyShareUrl ->

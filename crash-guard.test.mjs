@@ -288,3 +288,22 @@ test('judgePrevious does not count a record whose owner tab is alive', () => {
   assert.equal(judgePrevious(record, 1000, new Set(['a'])).abnormal, false)
   assert.equal(judgePrevious(record, 1000, new Set(['b'])).abnormal, true)
 })
+
+test('a page closed while the boot waits for the other tabs is recorded as closed', async () => {
+  const p = page()
+  const pending = p.boot()
+  p.fire('win:pagehide')
+  await pending
+  assert.equal(readRecord(p.storage).phase, 'closed')
+  assert.equal((await p.boot()).safeMode, false)
+})
+
+test('a page hidden while the boot waits is recorded as hidden, not as a crash', async () => {
+  const p = page()
+  const pending = p.boot()
+  p.doc.hidden = true
+  p.fire('doc:visibilitychange')
+  await pending
+  assert.equal(readRecord(p.storage).phase, 'hidden')
+  assert.equal((await p.boot()).safeMode, false)
+})

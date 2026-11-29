@@ -282,7 +282,10 @@ init flags =
             , buildHistory = BuildHistory.empty
             , linkedShip = Nothing
             , draft = Nothing
-            , awaitingLastBuild = not hasPayload
+
+            -- A room link is not a build: the page is joining a room, not waiting
+            -- for its last build.
+            , awaitingLastBuild = not hasPayload && not (String.contains "room=" flags.initialHash)
             , safeMode = False
             , pendingSnapshot = Nothing
             , voyageSavedAt = Nothing

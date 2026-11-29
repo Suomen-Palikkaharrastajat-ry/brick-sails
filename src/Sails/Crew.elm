@@ -211,11 +211,14 @@ heardShots clock room =
             )
 
 
-{-| The longest flight (seconds) a shot is flown on by when it arrives.
+{-| The longest flight (seconds) a shot is flown on by when it arrives. Crew
+clocks drift apart (a hidden or slow page loses frames), so a larger gap says
+more about the drift than the flight: a shot is flown on at most this far, so
+a drifted one is not pushed under the sea.
 -}
 maxTransit : Float
 maxTransit =
-    1.5
+    0.4
 
 
 landedKind : String
@@ -269,8 +272,8 @@ boardedEvent at position =
 
 
 {-| The crewmates' land parties as this page shows them: a party that landed
-is standing on its island (`LandParty.Shore`, at rest); one that boarded, or a
-ship wrecked, is gone. Keyed by the ship's slot.
+is standing on its island (`LandParty.Shore`); one that boarded, a ship
+wrecked, or a crewmate who left the room is gone. Keyed by the ship's slot.
 -}
 heardCrews : RoomState -> Dict Int LandParty.Shore -> Dict Int LandParty.Shore
 heardCrews room crews =
@@ -307,4 +310,4 @@ heardCrews room crews =
                 else
                     acc
             )
-            crews
+            (Dict.filter (\slot _ -> List.any (\p -> p.slot == slot) room.players) crews)

@@ -8,7 +8,7 @@ ship's own shots are not flown again.
 
 import Dict
 import Expect
-import Game.Multiplayer exposing (Role(..), RoomEvent, RoomState, RoomStatus(..))
+import Game.Multiplayer exposing (RemotePlayer, Role(..), RoomEvent, RoomState, RoomStatus(..))
 import Json.Decode as Decode
 import Json.Encode as Encode
 import Math.Vector3 as Vec3 exposing (Vec3, vec3)
@@ -17,15 +17,39 @@ import Sails.Types exposing (Cannonball)
 import Test exposing (Test, describe, test)
 
 
+{-| A crewmate in `slot` who is in the room.
+-}
+crewmate : Int -> RemotePlayer
+crewmate slot =
+    { slot = slot
+    , id = "p" ++ String.fromInt slot
+    , name = "Crewmate"
+    , vehicleId = ""
+    , vehicleReady = False
+    , vehicleLoaded = False
+    , position = vec3 0 0 0
+    , rotation = vec3 0 0 0
+    , speed = 0
+    , progress = 0
+    , finished = False
+    , finishTime = Nothing
+    }
+
+
 room : List RoomEvent -> RoomState
 room events =
+    roomWith [ crewmate 2 ] events
+
+
+roomWith : List RemotePlayer -> List RoomEvent -> RoomState
+roomWith players events =
     { roomId = "ABCD"
     , courseId = "course"
     , role = HostCommentator
     , mySlot = 1
     , status = InRace
     , countdown = 0
-    , players = []
+    , players = players
     , maxPlayers = 4
     , events = events
     }
@@ -95,9 +119,9 @@ suite =
                 case Crew.heardShots 3.5 (room [ received 2 "cannonShot" (vec3 1 2 3) (Crew.cannonShotEvent 3.0 ball) ]) of
                     [ shot ] ->
                         Expect.all
-                            [ \s -> Vec3.getX s.position |> Expect.within (Expect.Absolute 0.001) 3
-                            , \s -> Vec3.getZ s.position |> Expect.within (Expect.Absolute 0.001) 6
-                            , \s -> s.age |> Expect.within (Expect.Absolute 0.001) 0.5
+                            [ \s -> Vec3.getX s.position |> Expect.within (Expect.Absolute 0.001) 2.6
+                            , \s -> Vec3.getZ s.position |> Expect.within (Expect.Absolute 0.001) 5.4
+                            , \s -> s.age |> Expect.within (Expect.Absolute 0.001) 0.4
                             ]
                             shot
 
@@ -115,6 +139,15 @@ suite =
                 Dict.get 2 walked
                     |> Maybe.map (\shore -> ( Vec3.toRecord shore.position, shore.heading, shore.island ))
                     |> Expect.equal (Just ( { x = 12, y = 0, z = 22 }, 45, 3 ))
+        , test "a crewmate who left the room takes their party with them" <|
+            \_ ->
+                let
+                    standing =
+                        Crew.heardCrews (room [ received 2 "landed" (vec3 10 0 20) (Crew.landedEvent 4.0 3 (vec3 10 0 20) 90) ]) Dict.empty
+                in
+                Crew.heardCrews (roomWith [] []) standing
+                    |> Dict.isEmpty
+                    |> Expect.equal True
         , test "a wrecked crewmate's party is gone too" <|
             \_ ->
                 let

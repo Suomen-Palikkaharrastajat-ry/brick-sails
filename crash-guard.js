@@ -142,6 +142,31 @@ export async function initCrashGuard({
   const tab = newTabId()
   const previous = readRecord(storage)
 
+  // Visibility and closing during the wait for the other tabs are remembered
+  // and applied once this load has written its record, so they are not lost.
+  let ready = false
+  let early = null
+  try {
+    doc?.addEventListener?.('visibilitychange', () => {
+      if (!ready) {
+        if (doc.hidden) early = 'hidden'
+        return
+      }
+      if (record.phase === 'boot' && !doc.hidden) return
+      set(doc.hidden ? 'hidden' : 'run')
+    })
+    win?.addEventListener?.('pagehide', () => {
+      if (ready) set('closed')
+      else early = 'closed'
+    })
+    win?.addEventListener?.('pageshow', (event) => {
+      // Back from the back/forward cache: the same page runs on.
+      if (ready && event?.persisted) set(doc?.hidden ? 'hidden' : 'run')
+    })
+  } catch {
+    // Without the hooks the guard may over-report; it only picks safe mode.
+  }
+
   // Other tabs answer a ping with their own tab id; collect them for `waitMs`.
   const live = new Set()
   try {
@@ -179,6 +204,9 @@ export async function initCrashGuard({
     writeRecord(record, storage)
   }
 
+  ready = true
+  if (early) set(early)
+
   if (verdict.abnormal) {
     try {
       log(
@@ -193,15 +221,6 @@ export async function initCrashGuard({
     timers.setTimeout?.(() => {
       if (record.phase === 'boot') set(doc?.hidden ? 'hidden' : 'run')
     }, STARTED_AFTER_MS)
-    doc?.addEventListener?.('visibilitychange', () => {
-      if (record.phase === 'boot' && !doc.hidden) return
-      set(doc.hidden ? 'hidden' : 'run')
-    })
-    win?.addEventListener?.('pagehide', () => set('closed'))
-    win?.addEventListener?.('pageshow', (event) => {
-      // Back from the back/forward cache: the same page runs on.
-      if (event?.persisted) set(doc?.hidden ? 'hidden' : 'run')
-    })
   } catch {
     // Without the hooks the guard may over-report; it only picks safe mode.
   }

@@ -1731,8 +1731,8 @@ stepProjectiles sea dt time balls =
     List.foldl stepOne ( [], [] ) balls
 
 
-{-| Balls hitting ships: the pirate ships (`Sails.Pirates`), never a
-crewmate's ship in a room. A ball hits a ship within that ship's `radius`
+{-| Balls hitting the pirate ships (`Sails.Pirates`): never a crewmate's ship,
+whose hull is in its own game. A ball hits a ship within that ship's `radius`
 (m) of its position, so a big frigate is easier to hit than a small sloop
 (see `Sails.Pirates.hitRadius`). Returns surviving balls, flashes and the
 slots hit.
