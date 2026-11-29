@@ -34,6 +34,8 @@ import Sails.Types exposing (Boat, Course, LeaderboardEntry)
 
 type alias ShipyardActions msg =
     { onStartSailing : msg
+    , onContinueSavedGame : msg
+    , onDeleteSavedGame : msg
     , onStartHostMultiplayer : SessionMode -> msg
     , onJoinMultiplayer : String -> msg
     , onRoomCodeChanged : String -> msg
@@ -85,6 +87,7 @@ viewShipyard :
     , difficulty : Difficulty
     , seedText : String
     , seedEditing : Bool
+    , hasSavedGame : Bool
     , actions : ShipyardActions msg
     }
     -> Html msg
@@ -185,9 +188,11 @@ viewHero :
         , viewportWidth : Int
         , viewportHeight : Int
         , language : Language
+        , hasSavedGame : Bool
+        , actions : ShipyardActions msg
     }
     -> Html msg
-viewHero { boat, mesh, loading, course, time, viewportWidth, viewportHeight, language } =
+viewHero { boat, mesh, loading, course, time, viewportWidth, viewportHeight, language, hasSavedGame, actions } =
     let
         heroWidth =
             clamp 288 1024 (viewportWidth - 32)
@@ -204,6 +209,12 @@ viewHero { boat, mesh, loading, course, time, viewportWidth, viewportHeight, lan
         , div [ Attr.class "absolute top-3 left-3 flex items-center gap-2 pointer-events-none" ]
             [ span [ Attr.class "px-3 py-1.5 rounded-xl bg-brand/90 border border-white/20 text-xs font-bold" ]
                 [ text (T.boatName language boat.name) ]
+            , if hasSavedGame then
+                span [ Attr.class "px-3 py-1.5 rounded-xl bg-amber-400 text-brand text-xs font-bold", Attr.attribute "data-testid" "saved-game-badge" ]
+                    [ text (T.savedGameBadge language) ]
+
+              else
+                text ""
             , case ( mesh, loading ) of
                 ( Nothing, Just l ) ->
                     span [ Attr.class "px-3 py-1.5 rounded-xl bg-sky-600/90 text-xs font-semibold" ]
@@ -212,6 +223,19 @@ viewHero { boat, mesh, loading, course, time, viewportWidth, viewportHeight, lan
                 _ ->
                     text ""
             ]
+        , if hasSavedGame then
+            button
+                [ Attr.type_ "button"
+                , onClick actions.onDeleteSavedGame
+                , Attr.title (T.deleteSavedGame language)
+                , Attr.attribute "aria-label" (T.deleteSavedGame language)
+                , Attr.attribute "data-testid" "delete-saved-game-button"
+                , Attr.class "absolute top-3 right-3 w-11 h-11 flex items-center justify-center rounded-xl bg-slate-900/80 border border-white/20 text-white cursor-pointer pointer-events-auto active:bg-rose-700"
+                ]
+                [ FeatherIcons.trash2 |> FeatherIcons.withSize 20 |> FeatherIcons.toHtml [] ]
+
+          else
+            text ""
         , div [ Attr.class "absolute bottom-2 left-2 flex items-center gap-3 px-2.5 py-1.5 rounded-lg bg-brand/70 text-[11px] pointer-events-none" ]
             [ statBar FeatherIcons.fastForward (T.speedLabel language) ((boat.topSpeed - 7) / 3.2)
             , statBar FeatherIcons.rotateCw (T.turnLabel language) ((boat.turnRate - 50) / 80)
@@ -228,10 +252,11 @@ viewActionButtons :
         | language : Language
         , hulls : List { id : String, name : String }
         , canEditShip : Bool
+        , hasSavedGame : Bool
         , actions : ShipyardActions msg
     }
     -> Html msg
-viewActionButtons { language, hulls, canEditShip, actions } =
+viewActionButtons { language, hulls, canEditShip, hasSavedGame, actions } =
     let
         builderButton =
             if canEditShip then
@@ -239,6 +264,21 @@ viewActionButtons { language, hulls, canEditShip, actions } =
 
             else
                 List.head hulls |> Maybe.map (\hull -> ( actions.onStartBuild hull.id, T.buildOwnShip language ))
+
+        -- With a saved game waiting, the set-sail button continues it.
+        sailMsg =
+            if hasSavedGame then
+                actions.onContinueSavedGame
+
+            else
+                actions.onStartSailing
+
+        sailLabel =
+            if hasSavedGame then
+                T.continueSavedGame language
+
+            else
+                T.setSail language
     in
     div [ Attr.class "flex flex-col sm:flex-row gap-3 w-full", Attr.attribute "data-testid" "action-buttons" ]
         [ case builderButton of
@@ -259,15 +299,15 @@ viewActionButtons { language, hulls, canEditShip, actions } =
                 text ""
         , button
             [ Attr.type_ "button"
-            , onClick actions.onStartSailing
-            , Attr.title (T.setSail language)
-            , Attr.attribute "aria-label" (T.setSail language)
+            , onClick sailMsg
+            , Attr.title sailLabel
+            , Attr.attribute "aria-label" sailLabel
             , Attr.attribute "data-tilt-start" ""
             , Attr.attribute "data-testid" "sail-action-button"
             , Attr.class "flex-1 min-h-[52px] flex items-center justify-center gap-2.5 py-3.5 px-6 rounded-xl bg-brand-yellow text-brand font-extrabold text-base uppercase tracking-widest cursor-pointer transition-all shadow-lg shadow-brand-yellow/30 active:brightness-110"
             ]
             [ FeatherIcons.play |> FeatherIcons.withSize 22 |> FeatherIcons.toHtml []
-            , span [] [ text (T.setSail language) ]
+            , span [] [ text sailLabel ]
             ]
         ]
 

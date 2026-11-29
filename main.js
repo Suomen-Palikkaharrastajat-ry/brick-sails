@@ -178,6 +178,15 @@ setTimeout(() => ports?.difficultyLoaded?.send(savedDifficulty), 0)
 // back to Elm, which resumes it only when the same course is started
 // (`Ports.voyageSnapshotFound`). The default storage is localStorage.
 const voyageSnapshots = createVoyageSnapshotStore()
+
+// The saved game (Save game): kept until the player deletes it or the voyage
+// ends, so it never expires.
+const savedGames = createVoyageSnapshotStore({ key: 'palikkakehys.sails.savedGame', maxAgeMs: Infinity })
+ports?.saveSavedGame?.subscribe((json) => {
+  savedGames.save(json)
+})
+ports?.deleteSavedGame?.subscribe(() => savedGames.clear())
+setTimeout(() => ports?.savedGameLoaded?.send(savedGames.load() ?? ''), 0)
 ports?.saveVoyageSnapshot?.subscribe((json) => {
   voyageSnapshots.save(String(json ?? ''))
 })

@@ -3,6 +3,7 @@ port module Ports exposing
     , clearVoyageSnapshot
     , clipboardRead
     , clipboardReadFailed
+    , deleteSavedGame
     , difficultyLoaded
     , downloadStudioIo
     , modelThumbnailLoaded
@@ -14,7 +15,9 @@ port module Ports exposing
     , safeModeChanged
     , saveBuildHistory
     , saveDifficulty
+    , saveSavedGame
     , saveVoyageSnapshot
+    , savedGameLoaded
     , setMusicMuted
     , thumbnailLoaded
     , updateAudioState
@@ -133,6 +136,22 @@ sessionStorage flag (`voyage-flag.js`), so a page load that finds it still set
 knows the browser killed the tab mid-voyage.
 -}
 port voyageInProgress : Bool -> Cmd msg
+
+
+{-| Keep the saved game (`Sails.SavedGame.toJsonString`) in localStorage
+(`main.js`). It stays until the player deletes it or the voyage ends.
+-}
+port saveSavedGame : String -> Cmd msg
+
+
+{-| Delete the saved game from localStorage.
+-}
+port deleteSavedGame : () -> Cmd msg
+
+
+{-| The saved game the browser kept, sent once at start-up ("" when none).
+-}
+port savedGameLoaded : (String -> msg) -> Sub msg
 
 
 {-| Keep the voyage's snapshot (`Sails.VoyageSnapshot.toJsonString`) in

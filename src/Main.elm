@@ -94,6 +94,7 @@ import Sails.QrShare as QrShare
 import Sails.Records as Records
 import Sails.Render as Render
 import Sails.Room as SailsRoom
+import Sails.SavedGame as SavedGame exposing (SavedGame)
 import Sails.Scenery as Scenery
 import Sails.ShipMesh as ShipMesh exposing (ShipMesh)
 import Sails.Types exposing (Boat, BoatKind(..), Course, ViewMode(..))
@@ -169,6 +170,7 @@ type alias Model =
     , -- The voyage time of the last saved snapshot (`Nothing`: the next
       -- chance saves one). Saves come every `voyageSaveInterval` seconds.
       voyageSavedAt : Maybe Float
+    , savedGame : Maybe SavedGame
     }
 
 
@@ -181,6 +183,9 @@ type Msg
     | MultiplayerError String
     | MultiplayerVehicleLoaded { id : String, payload : String }
     | ReturnToShipyard
+    | SavedGameLoaded String
+    | ContinueSavedGame
+    | DeleteSavedGame
     | ToggleMute
     | ToggleMusic
     | MusicMutedLoaded Bool
@@ -289,6 +294,7 @@ init flags =
             , safeMode = False
             , pendingSnapshot = Nothing
             , voyageSavedAt = Nothing
+            , savedGame = Nothing
             }
 
         hasPayload =
@@ -508,6 +514,39 @@ matchingSnapshot model =
 voyageSaveInterval : Float
 voyageSaveInterval =
     5
+
+
+{-| Keep the voyage the player leaves at anchor as their saved game. A voyage
+that ended (finished or wrecked) has nothing left to save, so its saved game is
+deleted. A voyage in a room is not saved: the room keeps its own crew.
+-}
+keepSavedGame : Model -> ( Model, Cmd Msg )
+keepSavedGame model =
+    case model.sailModel of
+        Just sail ->
+            if sail.multiplayer /= Nothing then
+                ( model, Cmd.none )
+
+            else if sail.progress.finished || Hull.wrecked sail.hull then
+                ( { model | savedGame = Nothing }, Ports.deleteSavedGame () )
+
+            else if sail.anchored then
+                case Sail.captureSnapshot sail of
+                    Just snapshot ->
+                        let
+                            saved =
+                                { mapHash = Ingest.encodeMapHash sail.course.map Nothing, snapshot = snapshot }
+                        in
+                        ( { model | savedGame = Just saved }, Ports.saveSavedGame (SavedGame.toJsonString saved) )
+
+                    Nothing ->
+                        ( model, Cmd.none )
+
+            else
+                ( model, Cmd.none )
+
+        Nothing ->
+            ( model, Cmd.none )
 
 
 {-| Keep the voyage snapshot for a browser crash (`Ports.saveVoyageSnapshot`,
@@ -872,9 +911,47 @@ update msg model =
                         ( { model | remoteShips = Dict.insert vehicle.id RemoteUnusable model.remoteShips }, Cmd.none )
 
         ReturnToShipyard ->
-            ( { model | viewMode = ViewShipyard, sailModel = Nothing, roomCodeInput = "" }
-            , Cmd.batch [ GamePorts.leaveMultiplayerRoom (), silenceAudio ]
+            let
+                ( kept, savedCmd ) =
+                    keepSavedGame model
+            in
+            ( { kept | viewMode = ViewShipyard, sailModel = Nothing, roomCodeInput = "" }
+            , Cmd.batch [ GamePorts.leaveMultiplayerRoom (), silenceAudio, savedCmd ]
             )
+
+        SavedGameLoaded json ->
+            ( { model | savedGame = SavedGame.fromJsonString json }, Cmd.none )
+
+        ContinueSavedGame ->
+            case model.savedGame |> Maybe.andThen (\saved -> Ingest.mapFromHash saved.mapHash |> Maybe.map (\map -> ( map, saved.snapshot ))) of
+                Just ( map, snapshot ) ->
+                    let
+                        selection =
+                            exactSelection map
+
+                        onMap =
+                            { model
+                                | selection = selection
+                                , course = courseOf selection
+                                , seedText = MapParams.toCode (MapParams.resolve selection)
+                            }
+
+                        restored =
+                            Sail.restoreSnapshot snapshot (newSail Nothing onMap)
+                    in
+                    ( { onMap
+                        | viewMode = ViewSailing
+                        , sailModel = Just { restored | toast = Just ( SailsI18n.resumedVoyageToast model.language, 4 ) }
+                        , voyageSavedAt = Just restored.simTime
+                      }
+                    , GamePorts.calibrateTilt ()
+                    )
+
+                Nothing ->
+                    ( model, Cmd.none )
+
+        DeleteSavedGame ->
+            ( { model | savedGame = Nothing }, Ports.deleteSavedGame () )
 
         ToggleMute ->
             ( { model
@@ -1457,6 +1534,7 @@ subscriptions model =
         , Ports.musicMutedLoaded MusicMutedLoaded
         , Ports.safeModeChanged SafeModeChanged
         , Ports.voyageSnapshotFound VoyageSnapshotFound
+        , Ports.savedGameLoaded SavedGameLoaded
         , case ( model.builder, model.viewMode, model.sailModel ) of
             ( Just build, _, _ ) ->
                 Sub.map BuildMsg (Build.subscriptions build)
@@ -1507,8 +1585,11 @@ view model =
                 , difficulty = model.difficulty
                 , seedText = model.seedText
                 , seedEditing = model.seedEditing
+                , hasSavedGame = model.savedGame /= Nothing
                 , actions =
                     { onStartSailing = StartSailing
+                    , onContinueSavedGame = ContinueSavedGame
+                    , onDeleteSavedGame = DeleteSavedGame
                     , onStartHostMultiplayer = StartHostMultiplayer
                     , onJoinMultiplayer = JoinMultiplayer
                     , onRoomCodeChanged = RoomCodeChanged

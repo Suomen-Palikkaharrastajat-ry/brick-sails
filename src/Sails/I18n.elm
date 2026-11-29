@@ -24,6 +24,7 @@ module Sails.I18n exposing
     , coinsGained
     , coinsLabel
     , coinsScoreLabel
+    , continueSavedGame
     , copyButton
     , copyLink
     , copyRoomLink
@@ -32,6 +33,7 @@ module Sails.I18n exposing
     , crewHeadline
     , crewTimeLabel
     , crewWaiting
+    , deleteSavedGame
     , difficultyLabel
     , difficultyName
     , dropAnchor
@@ -106,6 +108,7 @@ module Sails.I18n exposing
     , sailAgain
     , sailLevelName
     , sailStatusLabel
+    , savedGameBadge
     , seasonName
     , setSail
     , shareCodeLabel
@@ -1709,3 +1712,24 @@ roomQrTitle lang =
 roomQrCaption : Language -> String
 roomQrCaption lang =
     pick lang "Skannaa koodi puhelimella tai syötä huoneen koodi:" "Scan the code with a phone, or enter the room code:"
+
+
+{-| The badge on the boat preview of a saved game.
+-}
+savedGameBadge : Language -> String
+savedGameBadge lang =
+    pick lang "Tallennettu peli" "Saved game"
+
+
+{-| The set-sail button while a saved game waits: it continues that game.
+-}
+continueSavedGame : Language -> String
+continueSavedGame lang =
+    pick lang "Jatka peliä" "Continue game"
+
+
+{-| The button that deletes the saved game.
+-}
+deleteSavedGame : Language -> String
+deleteSavedGame lang =
+    pick lang "Poista tallennettu peli" "Delete saved game"
