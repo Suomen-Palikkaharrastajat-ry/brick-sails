@@ -1,6 +1,5 @@
 module Pages.Shipyard exposing
-    ( MenuTab(..)
-    , ShipyardActions
+    ( ShipyardActions
     , seedInputId
     , viewShipyard
     )
@@ -8,8 +7,7 @@ module Pages.Shipyard exposing
 {-| Start screen: the shared app header (title and mute), a framed preview of
 the boat bobbing on the water with its name and loading state, the two main
 buttons (build or edit your own ship, set sail), a track randomization section
-(a dice button that rolls a new world and three icons for biome, season and
-weather that each step through their values on click, then a gauge for how
+(three icons for biome, season and weather that each step through their values on click, then a gauge for how
 hostile the sea is (`Sails.Difficulty`) that steps through its four settings,
 with the right-aligned map code + seed and copy button below), and online
 play as icon buttons (host a room of two or eight, or join one by code).
@@ -34,13 +32,6 @@ import Sails.ShipMesh exposing (ShipMesh)
 import Sails.Types exposing (Boat, Course, LeaderboardEntry)
 
 
-{-| The two panels of the menu card: the course, or the world it is on.
--}
-type MenuTab
-    = CourseTab
-    | WorldTab
-
-
 type alias ShipyardActions msg =
     { onStartSailing : msg
     , onStartHostMultiplayer : SessionMode -> msg
@@ -54,14 +45,11 @@ type alias ShipyardActions msg =
     , onPickSeason : Pick Season -> msg
     , onPickWeather : Pick WeatherKind -> msg
     , onPickDifficulty : Difficulty -> msg
-    , onSelectTab : MenuTab -> msg
     , onEditSeed : msg
     , onSeedInput : String -> msg
     , onCommitSeed : msg
     , onCopyMapLink : msg
     , onKeepFocus : msg
-    , onRollWorld : msg
-    , onUsePreviousMap : Maybe msg
     }
 
 
@@ -97,7 +85,6 @@ viewShipyard :
     , difficulty : Difficulty
     , seedText : String
     , seedEditing : Bool
-    , menuTab : MenuTab
     , actions : ShipyardActions msg
     }
     -> Html msg
@@ -285,10 +272,9 @@ viewActionButtons { language, hulls, canEditShip, actions } =
         ]
 
 
-{-| Track randomization: a dice icon to randomize track, visualized with three
-icons representing the feature axes (biome, season, weather) that cycle when clicked,
-and after them the sea setting's gauge (`difficultyButton`), which the dice leaves
-as it is.
+{-| Track selection: three icons representing the feature axes (biome,
+season, weather) that cycle when clicked, and after them the sea setting's
+gauge (`difficultyButton`).
 Below the icon row is the right-aligned code + seed without explanation and a small
 icon to copy it to clipboard. Clicking the code + seed enables inline editing.
 -}
@@ -339,17 +325,7 @@ viewTrackSection cfg =
         , div
             [ Attr.class "flex-1 flex flex-col justify-between gap-2 min-w-0" ]
             [ div [ Attr.class "flex flex-wrap items-center justify-center sm:justify-start gap-3", Attr.attribute "data-testid" "track-axes-row" ]
-                [ button
-                    [ Attr.type_ "button"
-                    , onClick cfg.actions.onRollWorld
-                    , Attr.title (T.rollWorld cfg.language)
-                    , Attr.attribute "aria-label" (T.rollWorld cfg.language)
-                    , Attr.attribute "data-testid" "track-dice-button"
-                    , Attr.class "w-12 h-12 flex items-center justify-center rounded-xl bg-brand-yellow text-brand cursor-pointer active:brightness-110 shadow-md transition-all"
-                    ]
-                    [ MenuIcons.dice |> FeatherIcons.withSize 26 |> FeatherIcons.toHtml [ Attr.attribute "aria-hidden" "true" ] ]
-                , span [ Attr.class "w-px h-8 bg-white/15 mx-1", Attr.attribute "aria-hidden" "true" ] []
-                , worldButton cfg.language
+                [ worldButton cfg.language
                     { label = labels.biome
                     , valueName = labels.biomeName world.biome
                     , pick = cfg.selection.biome

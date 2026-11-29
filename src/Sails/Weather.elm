@@ -6,8 +6,6 @@ module Sails.Weather exposing
     , Weather
     , clearProfile
     , conditions
-    , developed
-    , fair
     , init
     , label
     , seedFrom
@@ -199,25 +197,6 @@ init profile seed0 =
     }
 
 
-{-| A fully developed spell of the storm profile that lasts a long time,
-for tests.
--}
-developed : Spell -> Weather
-developed spell =
-    let
-        w =
-            init stormProfile 1
-
-        on s =
-            if s == spell then
-                1
-
-            else
-                0
-    in
-    { w | spell = spell, left = 1.0e9, squall = on Squall, thunder = on Thunderstorm, lull = on Lull }
-
-
 {-| Seconds it takes a spell to set in or clear.
 -}
 easeSeconds : Float
@@ -338,13 +317,6 @@ step dt w =
 gust : Float -> Float
 gust t =
     0.5 * sin (t * 1.7) + 0.3 * sin (t * 0.63 + 1.3) + 0.2 * sin (t * 3.1 + 0.4)
-
-
-{-| Fair weather in a wind: the normal sea, no rain, no clouds.
--}
-fair : Wind -> Conditions
-fair wind =
-    { wind = wind, sea = 1, rain = 0, gloom = 0, flash = 0, bolt = 0, fog = 1, precip = RainFall }
 
 
 {-| The wind, sea and look of the weather, over the course wind `base`.

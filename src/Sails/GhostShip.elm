@@ -10,7 +10,6 @@ module Sails.GhostShip exposing
     , patrolClearanceOf
     , patrolFor
     , patrolIn
-    , spectralTint
     , stateAt
     , step
     )
@@ -57,13 +56,6 @@ init course =
     , active = False
     , banished = False
     }
-
-
-{-| Ethereal glowing trans-green spectral tint for rendering the Ghost Ship.
--}
-spectralTint : Vec3
-spectralTint =
-    vec3 0.18 0.98 0.52
 
 
 {-| Virtual cannon target slot for the ghost ship, avoiding collisions with

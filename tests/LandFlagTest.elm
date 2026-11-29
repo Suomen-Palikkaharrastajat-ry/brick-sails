@@ -129,9 +129,12 @@ suite =
 
                     rock =
                         { x = Vec3.getX boat + 4, z = isle.z, radius = 1.5, height = 2, role = Skerry }
+
+                    shoreDistance isl =
+                        sqrt ((Vec3.getX boat - isl.x) ^ 2 + (Vec3.getZ boat - isl.z) ^ 2) - isl.radius
                 in
                 Expect.all
-                    [ \_ -> Expect.equal (Just 0) (LandParty.nearestIsland [ rock, isle ] boat |> Maybe.map Tuple.first)
+                    [ \_ -> Expect.lessThan (shoreDistance isle) (shoreDistance rock)
                     , \_ -> Expect.equal (Just ( 1, isle )) (LandParty.landingIsland [ rock, isle ] boat)
                     , \_ -> Expect.equal True (LandParty.canLand (facts [ rock, isle ] boat))
                     ]

@@ -59,13 +59,31 @@ if (window.matchMedia?.('(pointer: coarse)').matches) {
 // webgl-kernel-patch.mjs); it has to be in place before the first canvas.
 installBufferCache(globalThis, safeMode ? { idleSweeps: 2 } : {})
 
+// The music's mute (the HUD's music button), saved per viewer like the
+// effects mute (the shared runtime's `audioMuted` key). Blocked storage means
+// the music plays. It is read here for the audio engine, and handed to Elm
+// after start-up (`Ports.musicMutedLoaded`).
+const MUSIC_MUTED_KEY = 'palikkakehys.sails.musicMuted'
+function readMusicMuted() {
+  try {
+    return window.localStorage.getItem(MUSIC_MUTED_KEY) === '1'
+  } catch {
+    return false
+  }
+}
+const savedMusicMuted = readMusicMuted()
+let audioEngine = null
+
 // A build link in the page URL (`#b/...` or `#model=...`) is loaded as the
 // player's own ship; without one the four built-in boats are offered.
 const { ports, qrScanner } = bootGame({
   elm: Elm.Main,
   env: import.meta.env,
   storagePrefix: 'sails',
-  createAudioEngine: (muted) => createAudioEngine(muted, { lowMemory: safeMode }),
+  createAudioEngine: (muted) => {
+    audioEngine = createAudioEngine(muted, { lowMemory: safeMode, musicMuted: savedMusicMuted })
+    return audioEngine
+  },
   playerPrefix: 'Sailor ',
   // Phones always steer by tilt (there is no toggle); the on-screen buttons
   // are only the fallback when the sensor is missing or permission is
@@ -104,6 +122,17 @@ ports?.storeLanguage?.subscribe((lang) => {
 // from. The hull pictures do not wait behind the dock's part pictures
 // (see thumbnails.js).
 initGameThumbnails(ports,import.meta.env.VITE_LDRAW_BASE || 'https://catalog.palikkaharrastajat.fi/raw')
+
+ports?.setMusicMuted?.subscribe((muted) => {
+  const next = Boolean(muted)
+  audioEngine?.setMusicMuted?.(next)
+  try {
+    window.localStorage.setItem(MUSIC_MUTED_KEY, next ? '1' : '0')
+  } catch {
+    // Not saved; the setting holds for this visit.
+  }
+})
+setTimeout(() => ports?.musicMutedLoaded?.send(savedMusicMuted), 0)
 
 // The ship editor's build history (`Game.BuildHistory`): saved on every change,
 // handed back to Elm at start-up. Storage may be blocked (private mode, full

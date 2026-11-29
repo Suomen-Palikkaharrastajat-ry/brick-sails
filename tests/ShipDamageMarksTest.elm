@@ -8,6 +8,7 @@ The bars share one pool, capped at `DamageMarks.poolSize`, and are gone
 `DamageMarks.markSeconds` after the hit.
 -}
 
+import Dict
 import Expect
 import Game.Multiplayer exposing (RemotePlayer, Role(..), RoomState, RoomStatus(..))
 import I18n exposing (Language(..))
@@ -15,6 +16,8 @@ import Math.Vector3 as Vec3 exposing (Vec3, vec3)
 import Pages.Sail as Sail exposing (SailModel, SailMsg(..))
 import Sails.Archipelago as Archipelago
 import Sails.Boats as Boats
+import Sails.CameraRig as CameraRig
+import Sails.CannonPick as CannonPick
 import Sails.DamageMarks as DamageMarks
 import Sails.GhostShip as GhostShip
 import Sails.Harbours as Harbours
@@ -121,6 +124,33 @@ above at m =
     List.map (\k -> Vec3.getY k.position - Vec3.getY at) m.damageMarks
 
 
+{-| Where on an 800 x 600 screen (y down from the top) the follow camera of
+`m` shows `point`, if in front of it.
+-}
+screenY : SailModel -> Vec3 -> Maybe Float
+screenY m point =
+    CannonPick.projectToScreen (CameraRig.followView m.follow) 800 600 point
+        |> Maybe.map .y
+
+
+onScreen : Maybe Float -> Bool
+onScreen y =
+    case y of
+        Just v ->
+            v >= 0 && v <= 600
+
+        Nothing ->
+            False
+
+
+{-| The bar over pirate `p` as the view places it (`DamageMarks.inSight`),
+for an NPC frigate's size (9.8 m long, about 15 m tall).
+-}
+pirateBarInSight : SailModel -> Pirate -> Vec3
+pirateBarInSight m p =
+    DamageMarks.inSight (CameraRig.followView m.follow) 5.4 15 (Pirates.stateAt m.simTime p).position
+
+
 suite : Test
 suite =
     describe "Durability bars over every shootable thing"
@@ -222,6 +252,56 @@ suite =
                         [ \m -> Expect.lessThan 100 (Hull.percent m.hull)
                         , \m -> Expect.equal [ ( "ship:1", Hull.percent m.hull, 100 ) ] (marks m)
                         ]
+        , test "a hit pirate's bar shows on screen with its hits left, not over its masts out of view" <|
+            \_ ->
+                case underWay.pirates of
+                    p :: _ ->
+                        shoot [ ball 1 900 (Vec3.add (pirateAt underWay p) (vec3 0 1.5 0)) ] underWay
+                            |> Expect.all
+                                [ \m -> Expect.equal [ 2 / 3 ] (List.map DamageMarks.fraction m.damageMarks)
+                                , \m -> Expect.equal [ False ] (List.map (.position >> screenY m >> onScreen) m.damageMarks)
+                                , \m -> Expect.equal True (onScreen (screenY m (pirateBarInSight m p)))
+                                ]
+
+                    [] ->
+                        Expect.fail "no pirates"
+        , test "every pirate's bar the camera can see is on screen, at least the docks' height over the water" <|
+            \_ ->
+                underWay.pirates
+                    |> List.filter (\p -> onScreen (screenY underWay (Vec3.add (Pirates.stateAt underWay.simTime p).position (vec3 0 4.2 0))))
+                    |> List.map (\p -> ( onScreen (screenY underWay (pirateBarInSight underWay p)), Vec3.getY (pirateBarInSight underWay p) - Vec3.getY (Pirates.stateAt underWay.simTime p).position >= 4.2 - 1.0e-6 ))
+                    |> (\seen -> ( List.isEmpty seen, List.all (\b -> b == ( True, True )) seen ))
+                    |> Expect.equal ( False, True )
+        , test "a sunk pirate's bar goes with it: no bar markSeconds after the last hit" <|
+            \_ ->
+                case underWay.pirates of
+                    p :: _ ->
+                        List.foldl (\i m -> shoot [ ball 1 (900 + i) (Vec3.add (pirateAt m p) (vec3 0 1.5 0)) ] m) underWay (List.range 1 Pirates.hitsToSink)
+                            |> steps (ceiling (DamageMarks.markSeconds / frame) + 1)
+                            |> Expect.all
+                                [ \m -> Expect.equal [ p.id ] m.piratesSunk
+                                , \m -> Expect.equal [] (marks m)
+                                ]
+
+                    [] ->
+                        Expect.fail "no pirates"
+        , test "a peaceful ship is never shot: no bar, no hits" <|
+            \_ ->
+                let
+                    m0 =
+                        { underWay | traffic = underWay.pirates, pirates = [] }
+                in
+                case m0.traffic of
+                    p :: _ ->
+                        shoot [ ball 1 900 (Vec3.add (pirateAt m0 p) (vec3 0 1.5 0)) ] m0
+                            |> Expect.all
+                                [ \m -> Expect.equal [] (List.filter (\( key, _, _ ) -> String.startsWith "ship:" key) (marks m))
+                                , \m -> Expect.equal Dict.empty m.pirateHits
+                                , \m -> Expect.equal 1 (List.length m.cannonballs)
+                                ]
+
+                    [] ->
+                        Expect.fail "no ships"
         , test "the bars are gone markSeconds after the hit" <|
             \_ ->
                 case underWay.pirates of

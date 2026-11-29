@@ -22,8 +22,27 @@ import Sails.Scenery as Scenery
 import Sails.ShipMesh as ShipMesh
 import Sails.Types exposing (CourseProgress, Faction(..), HarbourKind(..), SailingState, Wind)
 import Sails.Weather as Weather exposing (Spell(..), Weather)
+import SailsTest
 import Test exposing (Test, describe, test)
 import WebGL
+
+
+{-| A fully developed spell of the storm profile that lasts a long time.
+-}
+developed : Spell -> Weather
+developed spell =
+    let
+        w =
+            Weather.init Weather.stormProfile 1
+
+        on s =
+            if s == spell then
+                1
+
+            else
+                0
+    in
+    { w | spell = spell, left = 1.0e9, squall = on Squall, thunder = on Thunderstorm, lull = on Lull }
 
 
 course : Sails.Types.Course
@@ -176,7 +195,7 @@ raceIn seatCourse weather0 area limit =
                             { dt = 0.02
                             , time = progress.elapsedSeconds
                             , steer = clamp -1 1 (-(Physics.angleDiff bearing state.heading) / 25)
-                            , throttle = Physics.harbourThrottle seatCourse.waypoints progress state
+                            , throttle = SailsTest.harbourThrottle seatCourse.waypoints progress state
                             , sea = now.sea
                             , sail = area
                             }
@@ -325,7 +344,7 @@ treasureHunt seatCourse limit =
 
                     next =
                         Physics.stepBoat
-                            { dt = 0.02, time = progress.elapsedSeconds, steer = clamp -1 1 (-(Physics.angleDiff bearing state.heading) / 25), throttle = Physics.harbourThrottle seatCourse.waypoints progress state, sea = 1, sail = 1 }
+                            { dt = 0.02, time = progress.elapsedSeconds, steer = clamp -1 1 (-(Physics.angleDiff bearing state.heading) / 25), throttle = SailsTest.harbourThrottle seatCourse.waypoints progress state, sea = 1, sail = 1 }
                             seatCourse.wind
                             Boats.default
                             seatCourse.islands
@@ -485,10 +504,10 @@ suite =
                 \_ ->
                     let
                         windOf spell =
-                            (Weather.conditions course.wind (Weather.developed spell)).wind.speed
+                            (Weather.conditions course.wind (developed spell)).wind.speed
 
                         seaOf spell =
-                            (Weather.conditions course.wind (Weather.developed spell)).sea
+                            (Weather.conditions course.wind (developed spell)).sea
                     in
                     Expect.all
                         [ \_ -> Expect.greaterThan (course.wind.speed * 1.5) (windOf Thunderstorm)
@@ -558,8 +577,8 @@ suite =
                                 |> Tuple.second
                     in
                     Expect.all
-                        [ \_ -> Expect.atLeast 2 (bolts (Weather.developed Thunderstorm))
-                        , \_ -> Expect.equal 0 (bolts (Weather.developed Squall))
+                        [ \_ -> Expect.atLeast 2 (bolts (developed Thunderstorm))
+                        , \_ -> Expect.equal 0 (bolts (developed Squall))
                         ]
                         ()
             , test "every seat's course stays finishable in a thunderstorm that never ends" <|
@@ -568,10 +587,10 @@ suite =
                         (\seatCourse ->
                             let
                                 reefed =
-                                    raceIn seatCourse (Weather.developed Thunderstorm) 0.65 400
+                                    raceIn seatCourse (developed Thunderstorm) 0.65 400
 
                                 full =
-                                    raceIn seatCourse (Weather.developed Thunderstorm) 1 400
+                                    raceIn seatCourse (developed Thunderstorm) 1 400
 
                                 fairRace =
                                     raceIn seatCourse (Weather.init Weather.stormProfile 1) 1 400
@@ -579,7 +598,7 @@ suite =
                             Expect.all
                                 [ \_ -> Expect.equal True reefed.finished
                                 , \_ -> Expect.equal True full.finished
-                                , \_ -> Expect.atMost (seatCourse.targetSeconds * 3) reefed.elapsedSeconds
+                                , \_ -> Expect.atMost (SailsTest.referenceSeconds seatCourse * 3) reefed.elapsedSeconds
                                 , \_ -> Expect.greaterThan fairRace.elapsedSeconds reefed.elapsedSeconds
                                 ]
                                 ()

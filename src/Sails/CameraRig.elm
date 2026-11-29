@@ -7,19 +7,12 @@ module Sails.CameraRig exposing
     , initFollow
     , jolt
     , knockShake
-    , lookAt
-    , setBroadsideBias
     , setCannonShotFocus
     , setShootFocus
     , stepFollow
     )
 
 {-| Camera placement for Brick Sails.
-
-`Render.Camera.Camera` stores its viewpoint as a `target` plus spherical
-`azimuth`, `elevation` and `distance`, with the eye at
-`target + eyeOffset`. `lookAt` converts a world-space eye and look-at point
-into those values.
 
 The game camera is a close chase camera, framed like Brick Racer's chase
 camera: it sits about one and a half boat lengths behind the boat, looking
@@ -28,8 +21,7 @@ down at about 24 degrees (0.42 rad, inside the racer's
 view) so the tall brick masts are seen from the side rather than end-on. It
 aims at the boat at mid-mast height, half a metre ahead as the racer aims
 just ahead of the car, follows the boat quickly, turns towards
-the next buoy and pulls back only a few metres when the buoy is far (the
-on-water arrow points at it before it comes into view). It stays centred on
+the next buoy and pulls back only a few metres when the buoy is far. It stays centred on
 the boat (it no longer slides towards the buoy), so the close camera keeps
 the hull on screen.
 As in Brick Racer, its aim leads a little towards the way the bow is turning
@@ -45,26 +37,6 @@ the 45 degree view.
 -}
 
 import Math.Vector3 as Vec3 exposing (Vec3, vec3)
-import Render.Camera exposing (Camera)
-
-
-{-| Place the camera eye at the first point, looking at the second.
--}
-lookAt : Vec3 -> Vec3 -> Camera -> Camera
-lookAt eye target cam =
-    let
-        offset =
-            Vec3.toRecord (Vec3.sub eye target)
-
-        dist =
-            max 0.001 (sqrt (offset.x * offset.x + offset.y * offset.y + offset.z * offset.z))
-    in
-    { cam
-        | target = target
-        , distance = dist
-        , elevation = asin (clamp -1 1 (offset.y / dist))
-        , azimuth = atan2 offset.x offset.z
-    }
 
 
 {-| Smoothed follow-camera state: the compass yaw the camera looks along,
@@ -84,7 +56,6 @@ type alias Follow =
     , clock : Float
     , broadsideBias : Float
     , shootFocusTimer : Float
-    , targetBroadsideBias : Float
     , shootBearing : Float
     , shotAlong : Bool
     , side : Float
@@ -126,7 +97,6 @@ initFollow boat heading =
     , clock = 0
     , broadsideBias = 0
     , shootFocusTimer = 0
-    , targetBroadsideBias = 0
     , shootBearing = 0
     , shotAlong = False
     , side = 1
@@ -207,13 +177,6 @@ knockShake speed =
     clamp 0 1 (max 0 (speed - 2.5) * 0.12)
 
 
-{-| Smoothly pivot camera towards a shot's world bearing (degrees) to frame the cannonballs.
--}
-setBroadsideBias : Float -> Follow -> Follow
-setBroadsideBias bearing follow =
-    setShootFocus bearing 1.8 follow
-
-
 {-| Smoothly pivot camera towards cannon shot direction and hold focus while shooting is active.
 `bearing` is the shot's world bearing in degrees (same convention as heading);
 each frame the bias is recomputed as `bearing - yaw`, so the camera keeps
@@ -229,7 +192,7 @@ setShootFocus bearing duration follow =
     }
 
 
-{-| `setShootFocus` for a shot from one built cannon (`Sails.Physics.fireFromMuzzle`),
+{-| `setShootFocus` for a shot from one built cannon (`Sails.Physics.fireCannonAt`),
 which may fire ahead or astern as well as to a side: while the timer runs the
 bias follows `cannonShotBias` instead of the broadside's 40 to 65 degrees, so
 the view turns to look along the shot's bearing and then swings back to the
@@ -431,12 +394,6 @@ stepFollow dt aspect boat heading speed next follow =
             follow.broadsideBias * max 0 (1 - 2.5 * dt)
     , shootFocusTimer =
         max 0 (follow.shootFocusTimer - dt)
-    , targetBroadsideBias =
-        if follow.shootFocusTimer > 0 then
-            shotBias
-
-        else
-            0
     , shootBearing = follow.shootBearing
     , shotAlong = follow.shotAlong
     , side =

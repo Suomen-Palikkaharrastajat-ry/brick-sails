@@ -1,6 +1,7 @@
 module Sails.OceanShader exposing
     ( Ctx
     , PropVertex
+    , fovY
     , islandEntity
     , makeCtx
     , oceanEntity
@@ -120,6 +121,8 @@ isleAt i isles =
     List.drop i isles |> List.head |> Maybe.withDefault noIsle
 
 
+{-| The camera's field of view, top to bottom, in degrees.
+-}
 fovY : Float
 fovY =
     45.0

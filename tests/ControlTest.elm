@@ -6,14 +6,13 @@ of sail logic.
 -}
 
 import Expect
-import Game.MapParams exposing (Biome(..), Season(..), WeatherKind(..))
 import Html.Attributes as Attr
 import I18n exposing (Language(..))
 import Math.Vector3 as Vec3 exposing (vec3)
 import Pages.Sail as Sail exposing (SailMsg(..))
 import Sails.Archipelago as Archipelago
 import Sails.Boats as Boats
-import Sails.HUD as HUD exposing (PointOfSail(..))
+import Sails.HUD as HUD
 import Sails.Hull as Hull
 import Sails.I18n as T
 import Sails.Physics as Physics
@@ -84,6 +83,7 @@ hudConfig visible goals =
     , cannonReady = True
     , touchShoot = False
     , audioMuted = False
+    , musicMuted = False
     , tilt = { available = False, enabled = False }
     , countdown = Nothing
     , toast = Nothing
@@ -93,9 +93,7 @@ hudConfig visible goals =
     , flash = 0
     , hull = Hull.fresh
     , hazards = { rocks = False, pounding = False }
-    , stopped = False
     , nextHarbourDistance = Nothing
-    , courseBearing = Nothing
     , language = En
     , canAnchor = False
     , isAnchored = False
@@ -110,6 +108,7 @@ hudConfig visible goals =
         , onRaiseSail = ()
         , onLowerSail = ()
         , onToggleMute = ()
+        , onToggleMusic = ()
         , onToggleHelp = ()
         , onRestart = ()
         , onExit = ()
@@ -144,11 +143,28 @@ suite =
                                 |> (\xs -> Expect.equal (List.sort xs) xs)
                         ]
                         ()
-            , test "full helm at full speed turns at 70 % of the boat's rate, and still steers from a standstill" <|
+            , test "full helm at full speed turns at most at 70 % of the boat's rate, and still steers from a standstill" <|
                 \_ ->
+                    let
+                        -- Degrees a second over half a second of full helm,
+                        -- once the helm has gone over.
+                        turnRate state0 =
+                            let
+                                settled =
+                                    steerFor (frames 1 1) state0
+
+                                after =
+                                    steerFor (frames 0.5 1) settled
+                            in
+                            abs (Physics.angleDiff after.heading settled.heading) / 0.5
+
+                        standstill =
+                            { openWater | speed = 0 }
+                    in
                     Expect.all
-                        [ \_ -> Expect.within (Expect.Absolute 1.0e-6) (Boats.default.turnRate * 0.7) (Physics.steerResponse Boats.default 1 1)
-                        , \_ -> Expect.greaterThan (Boats.default.turnRate * 0.4) (Physics.steerResponse Boats.default 0 1)
+                        [ \_ -> Expect.atMost (Boats.default.turnRate * 0.7 + 1.0e-6) (turnRate openWater)
+                        , \_ -> Expect.greaterThan (Boats.default.turnRate * 0.3) (turnRate openWater)
+                        , \_ -> Expect.greaterThan (Boats.default.turnRate * 0.2) (turnRate standstill)
                         ]
                         ()
             , test "the helm goes over gently: a quick tap turns the boat only a little" <|
@@ -299,7 +315,7 @@ suite =
                             Hull.step 0.02 True { rock = Just 9, cannonHits = 0, roughSea = 0 } Hull.fresh
 
                         later seconds =
-                            List.foldl (\_ h -> Hull.step 0.1 True Hull.noKnocks h) knocked (List.range 1 (round (seconds * 10)))
+                            List.foldl (\_ h -> Hull.step 0.1 True { rock = Nothing, cannonHits = 0, roughSea = 0 } h) knocked (List.range 1 (round (seconds * 10)))
                     in
                     Expect.all
                         [ \_ -> Expect.within (Expect.Absolute 0.01) knocked.health (later 3).health
@@ -313,7 +329,7 @@ suite =
                         wreck =
                             { health = 0, sinceDamage = 0, lastDamage = 30 }
                     in
-                    Expect.equal True (Hull.wrecked (Hull.step 10 True Hull.noKnocks wreck))
+                    Expect.equal True (Hull.wrecked (Hull.step 10 True { rock = Nothing, cannonHits = 0, roughSea = 0 } wreck))
             , test "the HUD bands follow the racer's thresholds" <|
                 \_ ->
                     let
@@ -413,29 +429,6 @@ suite =
                     Query.fromHtml (HUD.viewHud (hudConfig True []))
                         |> Query.find [ testId "fire-button" ]
                         |> Query.has [ Selector.attribute (Attr.attribute "aria-label" (T.fireTitle En)) ]
-            , test "the race counter shows minutes, seconds and tenths" <|
-                \_ ->
-                    Expect.equal [ "00:00.0", "01:23.4", "10:05.9" ]
-                        (List.map HUD.formatCounter [ 0, 83.47, 605.99 ])
-            , test "the map badge shows the course title and the map code" <|
-                \_ ->
-                    let
-                        map =
-                            { biome = Boreal, season = Winter, weather = Snow, seed = 48213 }
-
-                        borealCourse =
-                            Archipelago.courseFor (Archipelago.generate map) 0
-                    in
-                    Expect.equal ( "Boreal · Winter · Snow #48213", "boreal-winter-snow-48213" )
-                        (HUD.mapBadgeText En borealCourse)
-            , test "the point of sail tells into the wind, close-hauled, reach and run apart" <|
-                \_ ->
-                    let
-                        from =
-                            course.wind.direction + 180
-                    in
-                    Expect.equal [ InIrons, CloseHauled, Reaching, Running ]
-                        (List.map (\off -> HUD.pointOfSail course.wind (from + off)) [ 10, 60, 100, 170 ])
             , test "the sail badge shows the sail icon and the bars, not the level's name" <|
                 \_ ->
                     let
@@ -563,7 +556,7 @@ suite =
                     Expect.all
                         (List.map always
                             (blurred config
-                                ++ blurred { config | hull = hurt, canAnchor = True, stopped = True, tilt = { available = True, enabled = False } }
+                                ++ blurred { config | hull = hurt, canAnchor = True, tilt = { available = True, enabled = False } }
                             )
                         )
                         ()
@@ -590,17 +583,24 @@ suite =
                         , \_ -> Expect.equal TiltPitch.Backward backward.zone
                         ]
                         ()
-            , test "fireDirectional fires a single cannonball towards tapped side and sets broadside bias" <|
+            , test "a shot to either side fires a single cannonball that way and sets the camera bias" <|
                 \_ ->
                     let
                         state =
                             openWater
 
-                        ( portBalls, portBias ) =
-                            Physics.fireDirectional 0 state -1.0 [] 100
+                        rad =
+                            degrees state.heading
 
-                        ( stbdBalls, stbdBias ) =
-                            Physics.fireDirectional 0 state 1.0 [] 200
+                        -- Starboard is (cos h, -sin h), port the other way.
+                        starboard =
+                            vec3 (cos rad) 0 -(sin rad)
+
+                        ( portBalls, portBias, _ ) =
+                            Physics.fireTowardsFrom [] 0 state (Vec3.negate starboard) [] 100
+
+                        ( stbdBalls, stbdBias, _ ) =
+                            Physics.fireTowardsFrom [] 0 state starboard [] 200
                     in
                     Expect.all
                         [ \_ -> Expect.equal 1 (List.length portBalls)

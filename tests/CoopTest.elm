@@ -106,7 +106,7 @@ resultsText crew =
         , progress = progress
         , boatName = Boats.default.name
         , personalBest = Nothing
-        , ending = Ending.start { coinTarget = Coins.courseTarget Archipelago.defaultCourse, personalBest = Nothing } progress
+        , ending = Ending.start { coinTarget = Coins.courseTargetWith Pirates.fleetSize Archipelago.defaultCourse, personalBest = Nothing } progress
         , crew = crew
         , language = En
         , actions = { onSailAgain = (), onNewMap = (), onBackToMenu = () }

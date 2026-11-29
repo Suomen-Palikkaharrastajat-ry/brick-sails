@@ -49,7 +49,7 @@ beat it.
 The score and the record count every coin, the land treasure's too, but the
 stars count the sea's alone: the coins less `Sails.Coins.treasureChest` for
 each X the land party dug up (`CourseProgress.landFound`), as the land
-treasure is a bonus outside `Sails.Coins.courseTarget`.
+treasure is a bonus outside `Sails.Coins.courseTargetWith`.
 
 -}
 start : { coinTarget : Int, personalBest : Maybe Int } -> CourseProgress -> Ending

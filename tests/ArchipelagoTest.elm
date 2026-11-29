@@ -253,6 +253,13 @@ pairsOf xs =
 -- SUITE
 
 
+{-| Every kind of patrol ship, largest first.
+-}
+allKinds : List Pirates.ShipKind
+allKinds =
+    [ Pirates.Frigate, Pirates.Corvette, Pirates.Sloop ]
+
+
 suite : Test
 suite =
     describe "Archipelago"
@@ -428,7 +435,7 @@ suite =
                         )
             , test "no harbour turn is sharper than 150 degrees" <|
                 \_ -> everyMap (\_ courses -> List.all (\c -> List.all (\t -> t <= 150) (turnsOf c)) courses)
-            , test "every route is 850 to 1050 m long, and the target time follows its length" <|
+            , test "every route is 850 to 1050 m long" <|
                 \_ ->
                     everyMap
                         (\_ courses ->
@@ -438,7 +445,7 @@ suite =
                                         len =
                                             lengthOf c
                                     in
-                                    len >= 850 && len <= 1050 && c.targetSeconds == toFloat (round (len / 8.6))
+                                    len >= 850 && len <= 1050
                                 )
                                 courses
                         )
@@ -520,7 +527,7 @@ suite =
                                             Pirates.fleet 1 c
                                     in
                                     (List.length ships == Pirates.fleetSize)
-                                        && List.all (\k -> List.any (\p -> p.kind == k) ships) Pirates.allKinds
+                                        && List.all (\k -> List.any (\p -> p.kind == k) ships) allKinds
                                         && List.all (\p -> List.all (\i -> dist ( p.centreX, p.centreZ ) ( i.x, i.z ) - p.radius >= i.radius + 4 - 1.0e-6) c.islands) ships
                                 )
                                 courses
@@ -576,7 +583,7 @@ suite =
                         )
             ]
         , describe "sailing"
-            [ test "the autopilot finishes every route of twelve maps within twice the target time" <|
+            [ test "the autopilot finishes every route of twelve maps within twice the reference time" <|
                 \_ ->
                     sailedMaps
                         |> List.concatMap
@@ -586,9 +593,9 @@ suite =
                                         (\seat c ->
                                             let
                                                 run =
-                                                    SailsTest.autopilot c Boats.default (2 * c.targetSeconds)
+                                                    SailsTest.autopilot c Boats.default (2 * SailsTest.referenceSeconds c)
                                             in
-                                            if run.finished && run.elapsedSeconds <= 2 * c.targetSeconds then
+                                            if run.finished && run.elapsedSeconds <= 2 * SailsTest.referenceSeconds c then
                                                 Nothing
 
                                             else
@@ -604,12 +611,6 @@ suite =
                     sweepMaps
                         |> List.map World.windSpeed
                         |> List.filter (\w -> w < 3.5 || w > 11)
-                        |> Expect.equal []
-            , test "every island palette a map uses has a prop model" <|
-                \_ ->
-                    sweepMaps
-                        |> List.map (World.islandPalette >> .key)
-                        |> List.filter (\k -> not (List.any (\( name, _ ) -> name == k) World.islandModels))
                         |> Expect.equal []
             ]
         , describe "weather profiles"
@@ -647,7 +648,7 @@ suite =
                         wind =
                             { speed = 6.3, direction = 123 }
                     in
-                    Expect.equal (Weather.fair wind) (Weather.conditions wind (Weather.init Weather.clearProfile 9))
+                    Expect.equal { wind = wind, sea = 1, rain = 0, gloom = 0, flash = 0, bolt = 0, fog = 1, precip = Weather.RainFall } (Weather.conditions wind (Weather.init Weather.clearProfile 9))
             , test "fog weather still lets you see at least 250 m (the next harbour's beacon)" <|
                 \_ ->
                     let

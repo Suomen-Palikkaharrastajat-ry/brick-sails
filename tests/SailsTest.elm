@@ -1,4 +1,4 @@
-module SailsTest exposing (autopilot, suite)
+module SailsTest exposing (autopilot, harbourThrottle, referenceSeconds, suite)
 
 {-| Unit tests of Brick Sails: loading and analysing builds, the built-in
 boats, handling, water, sailing, docking and scoring, cannons and the follow
@@ -28,10 +28,11 @@ import Sails.Ingest as Ingest
 import Sails.IslandMesh as IslandMesh
 import Sails.OceanShader as Ocean
 import Sails.Physics as Physics
+import Sails.Pirates as Pirates
 import Sails.Render as Render
 import Sails.Scenery as Scenery
 import Sails.ShipMesh as ShipMesh
-import Sails.Types exposing (Boat, CourseProgress, IslandRole(..), SailingState)
+import Sails.Types exposing (Boat, CourseProgress, IslandRole(..), SailingState, Waypoint)
 import Sails.World as World
 import Test exposing (Test, describe, test)
 import WebGL
@@ -103,8 +104,45 @@ sail boat steer seconds state0 =
         (List.range 1 frames)
 
 
+{-| The time budget the autopilot tests allow on a course: its route (from
+the start through every harbour) at 8.6 m/s, in whole seconds.
+-}
+referenceSeconds : Sails.Types.Course -> Float
+referenceSeconds seatCourse =
+    let
+        points =
+            seatCourse.startPosition :: List.map .position seatCourse.waypoints
+
+        flatDistance a b =
+            Vec3.distance (Vec3.setY 0 a) (Vec3.setY 0 b)
+    in
+    toFloat (round (List.sum (List.map2 flatDistance points (List.drop 1 points)) / 8.6))
+
+
+{-| The autopilot's brake: 0 (the sails let fly, so the boat slows down)
+while it is inside the radius of the harbour it is docking at, 1 otherwise
+and once the course is done.
+-}
+harbourThrottle : List Waypoint -> CourseProgress -> SailingState -> Float
+harbourThrottle waypoints progress state =
+    if progress.finished then
+        1
+
+    else
+        case List.drop progress.currentWaypointIndex waypoints |> List.head of
+            Just wp ->
+                if Physics.horizontalDistance state.position wp.position <= wp.radius then
+                    0
+
+                else
+                    1
+
+            Nothing ->
+                1
+
+
 {-| Simple autopilot round a seat's course: steer at the next harbour,
-with the brake assist (`Physics.harbourThrottle`) to moor there, until the
+with the brake (`harbourThrottle`) to moor there, until the
 course is finished or the time limit runs out. Returns the progress.
 -}
 autopilot : Sails.Types.Course -> Boat -> Float -> CourseProgress
@@ -132,7 +170,7 @@ autopilot seatCourse boat limit =
                         clamp -1 1 (-(Physics.angleDiff bearing state.heading) / 25)
 
                     next =
-                        Physics.stepBoat { dt = 0.02, time = progress.elapsedSeconds, steer = steer, throttle = Physics.harbourThrottle seatCourse.waypoints progress state, sea = 1, sail = 1 } seatCourse.wind boat seatCourse.islands state
+                        Physics.stepBoat { dt = 0.02, time = progress.elapsedSeconds, steer = steer, throttle = harbourThrottle seatCourse.waypoints progress state, sea = 1, sail = 1 } seatCourse.wind boat seatCourse.islands state
 
                     ( nextProgress, _ ) =
                         Physics.stepProgress 0.02 next seatCourse.waypoints progress
@@ -521,7 +559,7 @@ suite =
                                         Just p ->
                                             Expect.all
                                                 [ \pr -> Expect.equal True pr.finished
-                                                , \pr -> Expect.atMost (course.targetSeconds * 1.3) pr.elapsedSeconds
+                                                , \pr -> Expect.atMost (referenceSeconds course * 1.3) pr.elapsedSeconds
                                                 ]
                                                 p
 
@@ -536,7 +574,7 @@ suite =
                         |> List.concatMap (\seatCourse -> List.map (\b -> (autopilot seatCourse b 200).elapsedSeconds) Boats.all)
                         |> List.minimum
                         |> Maybe.withDefault 0
-                        |> Expect.greaterThan course.targetSeconds
+                        |> Expect.greaterThan (referenceSeconds course)
             ]
         , describe "Docking and scoring"
             [ test "docking at a harbour: slow inside its radius for a moment docks; the last one finishes" <|
@@ -585,7 +623,7 @@ suite =
                 \_ ->
                     let
                         target =
-                            Coins.courseTarget course
+                            Coins.courseTargetWith Pirates.fleetSize course
                     in
                     Expect.all
                         [ \_ -> Expect.equal (5 * List.length course.waypoints + 25 * List.length course.treasures + 60) target
@@ -916,9 +954,6 @@ suite =
 
                         certifiedPier =
                             ShipMesh.buildScenery Scenery.metersPerLdu (Document.parse Scenery.pier.ldraw) sceneryCache
-
-                        certifiedIsland =
-                            BrickProps.build (World.islandModel (World.islandPalette Archipelago.defaultMap)) sceneryCache
                     in
                     Expect.all
                         [ \_ -> Expect.equal True certifiedShip.scene.bfcCertified
@@ -926,7 +961,6 @@ suite =
                         , \_ -> Expect.equal False uncertifiedShip.scene.bfcCertified
                         , \_ -> Expect.equal False uncertifiedShip.sails.bfcCertified
                         , \_ -> Expect.equal True certifiedPier.scene.bfcCertified
-                        , \_ -> Expect.equal True certifiedIsland.scene.bfcCertified
                         ]
                         ()
             , test "propDetailOptions strips studs, hollows and edges on island props while keeping foreground detail" <|
@@ -967,8 +1001,9 @@ suite =
                         palette =
                             World.islandPalette Archipelago.defaultMap
 
+                        -- An `island-*` prop: a brick with studs and edge lines.
                         islandSource =
-                            World.islandModel palette
+                            BrickModels.singlePart "3001.dat"
 
                         fullIsland =
                             BrickProps.build islandSource cache

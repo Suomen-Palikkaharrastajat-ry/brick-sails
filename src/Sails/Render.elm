@@ -40,7 +40,7 @@ the pirate flags), built once (`Props`) and drawn per piece with
 `Game.BrickProps`, stretched to the sizes the course and the physics use.
 The sea, the sky, and the stepped 4-tier island terrain shells
 (`Sails.IslandMesh`) have the shared brick look (`Game.BrickLook`). Only the
-rings round the harbours, the guide arrow, the rain and the lightning are
+rings round the harbours, the rain and the lightning are
 flat meshes. The towns and the treasure chest (`Sails.Scenery`) are brick
 models drawn like the boats.
 
@@ -247,7 +247,6 @@ renderWorld :
         { course : Course
         , nextIndex : Int
         , boats : List RenderBoat
-        , guide : Maybe { from : Vec3, to : Vec3 }
         , balls : List Cannonball
         , impacts : List CombatImpact
         , time : Float
@@ -1059,8 +1058,7 @@ tint3 c =
 
 
 {-| A harbour: a pier from the shore of the island it docks on out towards
-the harbour, with a pirate flag where it leaves the beach, a red and a
-green channel beacon either side of the approach, a pulsing ring and a
+the harbour, with a pirate flag where it leaves the beach, a pulsing ring and a
 spinning beacon over the next harbour to dock at and a grey ring round the
 ones already visited. The final harbour also has the pirate arch across the
 approach. A harbour's pier is solid and can be smashed (`Sails.Harbours`):
@@ -1173,36 +1171,8 @@ harbourEntities inView ctx width height scenery draw time nextIndex damage cours
 
                     Nothing ->
                         []
-
-            -- The channel beacons stand 12 m out along the approach, 6 m to
-            -- either side of it, in the open water off the shore.
-            portX =
-                p.x - 12 * dx + 6 * dz
-
-            portZ =
-                p.z - 12 * dz - 6 * dx
-
-            starboardX =
-                p.x - 12 * dx - 6 * dz
-
-            starboardZ =
-                p.z - 12 * dz + 6 * dx
-
-            channelBeacons =
-                (if inView (vec3 portX 0.35 portZ) 1.5 then
-                    [ ocean ctx (Mat4.makeTranslate3 portX 0.35 portZ |> Mat4.scale3 0.8 1 0.8) (vec3 0.95 0.15 0.15) ringMesh ]
-
-                 else
-                    []
-                )
-                    ++ (if inView (vec3 starboardX 0.35 starboardZ) 1.5 then
-                            [ ocean ctx (Mat4.makeTranslate3 starboardX 0.35 starboardZ |> Mat4.scale3 0.8 1 0.8) (vec3 0.15 0.9 0.2) ringMesh ]
-
-                        else
-                            []
-                       )
         in
-        pier ++ ring ++ channelBeacons
+        pier ++ ring
 
 
 {-| Islands generated procedurally as stepped 4-tier brick shells
@@ -1878,142 +1848,6 @@ treasureEntities inView ctx width height scenery time found treasures =
             )
 
 
-goalArrowEntities : Ctx -> Draw -> Float -> List RenderBoat -> Maybe { from : Vec3, to : Vec3 } -> List StandardState -> List Vec3 -> List WebGL.Entity
-goalArrowEntities ctx draw time boats guide standards enemies =
-    case List.head boats of
-        Just playerBoat ->
-            let
-                p =
-                    Vec3.toRecord playerBoat.state.position
-
-                bob =
-                    sin (time * 3.2) * 0.03
-
-                drawIndicator ( goalX, goalZ ) mesh radius =
-                    let
-                        dx =
-                            goalX - p.x
-
-                        dz =
-                            goalZ - p.z
-
-                        dist =
-                            sqrt (dx * dx + dz * dz)
-                    in
-                    if dist > 8.0 then
-                        let
-                            angle =
-                                atan2 dx dz
-
-                            ax =
-                                p.x + sin angle * radius
-
-                            az =
-                                p.z + cos angle * radius
-
-                            mat =
-                                Mat4.makeTranslate3 ax (0.12 + bob) az
-                                    |> Mat4.mul (Mat4.makeRotate angle (vec3 0 1 0))
-                        in
-                        [ ocean ctx mat (vec3 1 1 1) mesh ]
-
-                    else
-                        []
-
-                -- 1. Next Waypoint / Harbour (Emerald Green Portal, r = 2.1)
-                harbourArrow =
-                    case guide of
-                        Just g ->
-                            let
-                                b =
-                                    Vec3.toRecord g.to
-                            in
-                            drawIndicator ( b.x, b.z ) harbourIndicatorMesh 2.1
-
-                        Nothing ->
-                            []
-
-                -- 2. Nearest Lost Standard at Sea (Golden Star, r = 2.3)
-                nearestStandard =
-                    standards
-                        |> List.filterMap
-                            (\s ->
-                                case s of
-                                    AtSea _ spos _ ->
-                                        Just ( Physics.horizontalDistance playerBoat.state.position spos, spos )
-
-                                    _ ->
-                                        Nothing
-                            )
-                        |> List.sortBy Tuple.first
-                        |> List.head
-
-                standardArrow =
-                    case nearestStandard of
-                        Just ( d, spos ) ->
-                            if d < 350 then
-                                let
-                                    sr =
-                                        Vec3.toRecord spos
-                                in
-                                drawIndicator ( sr.x, sr.z ) standardIndicatorMesh 2.3
-
-                            else
-                                []
-
-                        Nothing ->
-                            []
-
-                -- 3. Nearest enemy ship (Crimson Crosshair, r = 2.5)
-                nearestTarget =
-                    enemies
-                        |> List.map (\e -> ( Physics.horizontalDistance playerBoat.state.position e, e ))
-                        |> List.sortBy Tuple.first
-                        |> List.head
-
-                targetArrow =
-                    case nearestTarget of
-                        Just ( d, tpos ) ->
-                            if d < 180 then
-                                let
-                                    tr =
-                                        Vec3.toRecord tpos
-                                in
-                                drawIndicator ( tr.x, tr.z ) targetIndicatorMesh 2.5
-
-                            else
-                                []
-
-                        Nothing ->
-                            []
-
-                -- 4. Ghost Ship (Spectral Cyan Wings, r = 2.7)
-                ghostArrow =
-                    case List.filter .isGhost (List.drop 1 boats) |> List.head of
-                        Just ghost ->
-                            let
-                                d =
-                                    Physics.horizontalDistance playerBoat.state.position ghost.state.position
-                            in
-                            if d < 400 && d > 8 then
-                                let
-                                    gr =
-                                        Vec3.toRecord ghost.state.position
-                                in
-                                drawIndicator ( gr.x, gr.z ) ghostIndicatorMesh 2.7
-
-                            else
-                                []
-
-                        Nothing ->
-                            []
-            in
-            harbourArrow ++ standardArrow ++ targetArrow ++ ghostArrow
-
-        Nothing ->
-            []
-
-
 {-| A flying cannonball and its trailing broadside smoke puff when in flight.
 -}
 ballEntity : Draw -> Cannonball -> List WebGL.Entity
@@ -2254,17 +2088,6 @@ ringMesh =
     WebGL.triangles (List.range 0 (n - 1) |> List.concatMap seg)
 
 
-arrowMesh : WebGL.Mesh PropVertex
-arrowMesh =
-    let
-        arm sign =
-            box ( -0.25, 0, -1.6 ) ( 0.25, 0.25, 0 ) white
-                |> transformTris (Mat4.makeRotate (sign * 0.75) (vec3 0 1 0))
-    in
-    WebGL.triangles
-        (arm 1 ++ arm -1 ++ (arm 1 ++ arm -1 |> transformTris (Mat4.makeTranslate3 0 0 -1.4)))
-
-
 {-| Sweeping torch beam mesh: 2 triangles extending from z = 0 to z = 90.
 -}
 lighthouseBeamMesh : WebGL.Mesh PropVertex
@@ -2275,121 +2098,6 @@ lighthouseBeamMesh =
     in
     WebGL.triangles
         (face (p -0.5 -0.4 0) (p 0.5 0.4 0) (p 9 1.8 90) (p -9 -1.8 90) white)
-
-
-{-| Navigational indicator chevron arm pointing forward along +Z.
--}
-chevronArm : Float -> Vec3 -> List Tri
-chevronArm sign col =
-    box ( -0.06, 0.0, -0.55 ) ( 0.06, 0.12, 0.0 ) col
-        |> transformTris
-            (Mat4.makeTranslate3 0 0 0.75
-                |> Mat4.mul (Mat4.makeRotate (sign * 0.65) (vec3 0 1 0))
-            )
-
-
-chevronSideFin : Float -> Vec3 -> List Tri
-chevronSideFin sign col =
-    box ( -0.05, 0.0, -0.4 ) ( 0.05, 0.1, 0.0 ) col
-        |> transformTris (Mat4.makeTranslate3 (sign * 0.33) 0 0.31)
-
-
-badgeBase : Vec3 -> List Tri
-badgeBase col =
-    box ( -0.22, 0.0, -0.25 ) ( 0.22, 0.08, 0.2 ) (Vec3.scale 0.55 col)
-
-
-indicatorMesh : Vec3 -> List Tri -> WebGL.Mesh PropVertex
-indicatorMesh col iconTris =
-    let
-        chevron =
-            chevronArm 1 col
-                ++ chevronArm -1 col
-                ++ chevronSideFin 1 (Vec3.scale 0.85 col)
-                ++ chevronSideFin -1 (Vec3.scale 0.85 col)
-                ++ badgeBase col
-                ++ iconTris
-    in
-    WebGL.triangles chevron
-
-
-{-| Harbour / Waypoint indicator: Emerald green with port gateway beacon icon.
--}
-harbourIndicatorMesh : WebGL.Mesh PropVertex
-harbourIndicatorMesh =
-    let
-        postX =
-            0.11
-
-        icon =
-            List.concat
-                [ box ( -postX - 0.03, 0.08, -0.15 ) ( -postX + 0.03, 0.18, 0.12 ) white
-                , box ( postX - 0.03, 0.08, -0.15 ) ( postX + 0.03, 0.18, 0.12 ) white
-                , box ( -postX - 0.04, 0.16, -0.04 ) ( postX + 0.04, 0.21, 0.04 ) white
-                , box ( -0.03, 0.21, -0.03 ) ( 0.03, 0.26, 0.03 ) (vec3 1.0 0.95 0.4)
-                ]
-    in
-    indicatorMesh (vec3 0.15 0.95 0.35) icon
-
-
-{-| Lost Standard / Treasure indicator: Radiant gold with 8-point compass star icon.
--}
-standardIndicatorMesh : WebGL.Mesh PropVertex
-standardIndicatorMesh =
-    let
-        arm sign =
-            box ( -0.03, 0.08, -0.16 ) ( 0.03, 0.17, 0.16 ) white
-                |> transformTris (Mat4.makeRotate (sign * (pi / 4.0)) (vec3 0 1 0))
-
-        icon =
-            List.concat
-                [ arm 0
-                , arm 1
-                , box ( -0.05, 0.08, -0.05 ) ( 0.05, 0.19, 0.05 ) (vec3 1.0 0.95 0.4)
-                ]
-    in
-    indicatorMesh (vec3 1.0 0.84 0.12) icon
-
-
-{-| Target / Enemy ship indicator: Fiery crimson red with crosshair bullseye icon.
--}
-targetIndicatorMesh : WebGL.Mesh PropVertex
-targetIndicatorMesh =
-    let
-        icon =
-            List.concat
-                [ box ( -0.04, 0.08, -0.04 ) ( 0.04, 0.18, 0.04 ) white
-                , box ( -0.16, 0.08, -0.025 ) ( 0.16, 0.16, 0.025 ) white
-                , box ( -0.025, 0.08, -0.16 ) ( 0.025, 0.16, 0.16 ) white
-                , box ( -0.14, 0.08, 0.11 ) ( -0.11, 0.15, 0.14 ) (vec3 1.0 0.4 0.4)
-                , box ( 0.11, 0.08, 0.11 ) ( 0.14, 0.15, 0.14 ) (vec3 1.0 0.4 0.4)
-                , box ( -0.14, 0.08, -0.14 ) ( -0.11, 0.15, -0.11 ) (vec3 1.0 0.4 0.4)
-                , box ( 0.11, 0.08, -0.14 ) ( 0.14, 0.15, -0.11 ) (vec3 1.0 0.4 0.4)
-                ]
-    in
-    indicatorMesh (vec3 0.95 0.2 0.2) icon
-
-
-{-| Ghost Vessel indicator: Spectral cyan with phantom twin sail icon.
--}
-ghostIndicatorMesh : WebGL.Mesh PropVertex
-ghostIndicatorMesh =
-    let
-        sail sign =
-            box ( -0.025, 0.08, -0.14 ) ( 0.025, 0.19, 0.0 ) white
-                |> transformTris
-                    (Mat4.makeTranslate3 (sign * 0.08) 0 0.0
-                        |> Mat4.mul (Mat4.makeRotate (sign * 0.35) (vec3 0 1 0))
-                    )
-
-        icon =
-            List.concat
-                [ sail 1
-                , sail -1
-                , box ( -0.02, 0.08, -0.15 ) ( 0.02, 0.22, 0.12 ) (vec3 0.6 1.0 0.9)
-                ]
-    in
-    indicatorMesh (vec3 0.18 0.95 0.85) icon
 
 
 

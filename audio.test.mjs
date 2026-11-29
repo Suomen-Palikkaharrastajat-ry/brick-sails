@@ -334,6 +334,70 @@ test('the music plays while sailing and stops when the voyage ends', () => {
   assert.equal(ctx.liveNodes(), baseline)
 })
 
+test('the music mute silences the music, not the effects', () => {
+  const { engine, ctx } = unlocked()
+  engine.setMusicMuted(true)
+  assert.equal(engine.muted, false, 'the music mute must not set the effects mute')
+  let peakMusic = 0
+  for (let frame = 0; frame < 60 * 30; frame++) {
+    engine.updateContinuous(sailing)
+    peakMusic = Math.max(peakMusic, engine.musicPool.size)
+    ctx.advance(1 / 60)
+  }
+  assert.equal(peakMusic, 0, 'a music note played while music was muted')
+  const created = ctx.created
+  engine.playSfx({ type: 'cannon' })
+  assert.ok(ctx.created > created, 'the cannon was silenced by the music mute')
+  ctx.advance(3)
+})
+
+test('the music comes back when the music mute is lifted', () => {
+  const { engine, ctx } = unlocked()
+  engine.setMusicMuted(true)
+  for (let frame = 0; frame < 60 * 5; frame++) {
+    engine.updateContinuous(sailing)
+    ctx.advance(1 / 60)
+  }
+  engine.setMusicMuted(false)
+  let peakMusic = 0
+  for (let frame = 0; frame < 60 * 30; frame++) {
+    engine.updateContinuous(sailing)
+    peakMusic = Math.max(peakMusic, engine.musicPool.size)
+    ctx.advance(1 / 60)
+  }
+  assert.ok(peakMusic > 0, 'no music after unmuting the music')
+})
+
+test('the effects mute silences effects but leaves the music setting alone', () => {
+  const { engine, ctx } = unlocked()
+  engine.setMusicMuted(true)
+  engine.setMuted(true)
+  engine.setMuted(false)
+  assert.equal(engine.musicMuted, true)
+  let peakMusic = 0
+  for (let frame = 0; frame < 60 * 10; frame++) {
+    engine.updateContinuous(sailing)
+    peakMusic = Math.max(peakMusic, engine.musicPool.size)
+    ctx.advance(1 / 60)
+  }
+  assert.equal(peakMusic, 0)
+  const created = ctx.created
+  engine.setMuted(true)
+  engine.playSfx({ type: 'cannon' })
+  assert.equal(ctx.created, created, 'the effects mute did not silence the cannon')
+})
+
+test('a music mute saved before start-up holds from the first frame', () => {
+  const engine = createAudioEngine(false, { musicMuted: true })
+  engine.unlock()
+  assert.equal(engine.musicMuted, true)
+  for (let frame = 0; frame < 60 * 5; frame++) {
+    engine.updateContinuous(sailing)
+    assert.equal(engine.musicPool.size, 0, 'a music note was scheduled')
+    engine.ctx.advance(1 / 60)
+  }
+})
+
 test('in the safe mode after a crash (lowMemory) no music plays, sounds still do', () => {
   const engine = createAudioEngine(false, { lowMemory: true })
   engine.unlock()

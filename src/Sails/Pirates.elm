@@ -1,7 +1,6 @@
 module Sails.Pirates exposing
     ( Pirate
     , ShipKind(..)
-    , allKinds
     , boardingCooldown
     , boardingRange
     , collisionRadius
@@ -11,8 +10,6 @@ module Sails.Pirates exposing
     , harbourClearance
     , hitRadius
     , hitsToSink
-    , isPirateSlot
-    , kindOf
     , patrolRoutes
     , patrolSeparation
     , peacefulTint
@@ -87,13 +84,6 @@ type ShipKind
     | Sloop
 
 
-{-| Every kind of patrol ship, largest first.
--}
-allKinds : List ShipKind
-allKinds =
-    [ Frigate, Corvette, Sloop ]
-
-
 {-| A pirate's patrol: its id, the centre and radius of its circle, the
 seconds a lap takes, where on the circle it is at time 0 (a share of a
 lap), which way round it sails (1 clockwise seen from above, -1 the other
@@ -133,13 +123,6 @@ fleetOrder =
     , ( BlueCoats, Corvette )
     , ( RedCoats, Frigate )
     ]
-
-
-{-| The kind of ship a pirate sails.
--}
-kindOf : Pirate -> ShipKind
-kindOf pirate =
-    pirate.kind
 
 
 {-| How many times the boats' brick scale (`Sails.ShipMesh.studScale`) a
@@ -301,13 +284,6 @@ may sit, the middle first.
 legShares : List Float
 legShares =
     [ 0.5, 0.25, 0.75 ]
-
-
-{-| Whether a cannon slot (see `shipSlot`) belongs to a pirate.
--}
-isPirateSlot : Int -> Bool
-isPirateSlot slot =
-    slot >= shipSlot 0
 
 
 {-| Assigns a patrol coordinate to the nearest faction's stronghold island:

@@ -120,6 +120,13 @@ step m =
     Tuple.first (Sail.update (Tick (frame * 1000)) m)
 
 
+{-| Every kind of patrol ship, largest first.
+-}
+allKinds : List Pirates.ShipKind
+allKinds =
+    [ Pirates.Frigate, Pirates.Corvette, Pirates.Sloop ]
+
+
 suite : Test
 suite =
     describe "Pirates"
@@ -346,7 +353,7 @@ suite =
                                     kindsOf f =
                                         ships |> List.filter (\p -> p.faction == f) |> List.map .kind |> dedupe |> List.length
                                 in
-                                List.map count Pirates.allKinds
+                                List.map count allKinds
                                     == [ 2, 2, 2 ]
                                     && List.map kindsOf [ Pirates, BlueCoats, RedCoats ]
                                     == [ 2, 2, 2 ]
@@ -363,14 +370,14 @@ suite =
                     in
                     Expect.equal
                         ( [ Just "npc:frigate", Just "npc:frigate", Just "npc:sloop" ], [ 1, 1, 1 ] )
-                        ( List.map shipOf Pirates.allKinds, List.map Pirates.shipScale Pirates.allKinds )
+                        ( List.map shipOf allKinds, List.map Pirates.shipScale allKinds )
             , test "a bigger ship is bigger to bump into, to hit and to be boarded by" <|
                 \_ ->
                     let
                         -- Frigates and corvettes share the frigate model at
                         -- the same scale, so they are the same size.
                         shrinking f =
-                            case List.map f Pirates.allKinds of
+                            case List.map f allKinds of
                                 [ a, b, c ] ->
                                     a == b && b > c
 
@@ -381,7 +388,7 @@ suite =
                         ( shrinking Pirates.collisionRadius
                         , shrinking Pirates.hitRadius
                         , shrinking Pirates.boardingRange
-                            && List.all (\k -> Pirates.boardingRange k > Physics.boatRadius + Pirates.collisionRadius k) Pirates.allKinds
+                            && List.all (\k -> Pirates.boardingRange k > Physics.boatRadius + Pirates.collisionRadius k) allKinds
                         )
             , test "a ball comes down on a pirate of every kind and sinks it" <|
                 \_ ->
@@ -395,7 +402,7 @@ suite =
                         oneOf k =
                             List.filter (\p -> p.kind == k) fresh.pirates |> List.take 1
                     in
-                    List.concatMap oneOf Pirates.allKinds
+                    List.concatMap oneOf allKinds
                         |> List.map sinks
                         |> Expect.equal [ True, True, True ]
             , test "each faction is assigned the patrol near its island" <|

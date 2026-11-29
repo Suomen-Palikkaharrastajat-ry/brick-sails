@@ -164,7 +164,7 @@ suite =
                             ]
             , test "the default is the full hostile fleet, as the game always was" <|
                 \_ ->
-                    Expect.equal ( Hostile, Pirates.fleetSize, Coins.piratesToSink )
+                    Expect.equal ( Hostile, Pirates.fleetSize, Pirates.fleetSize )
                         ( Difficulty.default, (Difficulty.fleetConfig Difficulty.default).hostileShips, (Difficulty.fleetConfig Difficulty.default).hostileShips )
             , test "the button steps through every setting and back round" <|
                 \_ ->
@@ -238,7 +238,7 @@ suite =
             , test "the coin target counts only the hostile ships to sink" <|
                 \_ ->
                     Expect.equal
-                        ( Coins.courseTarget course, Coins.courseTarget course - Coins.pirateSunk * Pirates.fleetSize )
+                        ( Coins.courseTargetWith Pirates.fleetSize course, Coins.courseTargetWith Pirates.fleetSize course - Coins.pirateSunk * Pirates.fleetSize )
                         ( Coins.courseTargetWith Pirates.fleetSize course, Coins.courseTargetWith 0 course )
             ]
         , describe "on the default sea"
@@ -247,7 +247,7 @@ suite =
             , test "a voyage starts on the default sea" <|
                 \_ -> Expect.equal ( Hostile, 6, 0 ) ( fresh.difficulty, List.length fresh.pirates, List.length fresh.traffic )
             , test "the ending counts on the whole fleet" <|
-                \_ -> Expect.equal (Just (Coins.courseTarget course)) (Maybe.map .coinTarget (finished fresh).ending)
+                \_ -> Expect.equal (Just (Coins.courseTargetWith Pirates.fleetSize course)) (Maybe.map .coinTarget (finished fresh).ending)
             ]
         , describe "on an empty sea"
             [ test "no ships, and the ghost ship is gone for good" <|
@@ -277,7 +277,7 @@ suite =
                             steps 300 (voyageOn NoNpcs)
                     in
                     Expect.equal ( ( 0, [] ), ( 0, 0 ), [] )
-                        ( ( m.progress.shipsSunk, m.piratesSunk ), ( m.pirateCooldown, m.progress.coins ), List.filter (\b -> Pirates.isPirateSlot b.sourceSlot) m.cannonballs )
+                        ( ( m.progress.shipsSunk, m.piratesSunk ), ( m.pirateCooldown, m.progress.coins ), List.filter (\b -> b.sourceSlot >= Pirates.shipSlot 0) m.cannonballs )
             , test "the ending counts on no ships to sink" <|
                 \_ -> Expect.equal (Just (Coins.courseTargetWith 0 course)) (Maybe.map .coinTarget (finished (voyageOn NoNpcs)).ending)
             , test "sailing again keeps the sea empty" <|
@@ -327,7 +327,7 @@ suite =
                                                     step (moveOnto p x)
                                             in
                                             ( y
-                                            , if List.any (\b -> Pirates.isPirateSlot b.sourceSlot) y.cannonballs then
+                                            , if List.any (\b -> b.sourceSlot >= Pirates.shipSlot 0) y.cannonballs then
                                                 n + 1
 
                                               else
@@ -442,7 +442,7 @@ suite =
                                                     step (moveOnto p x)
                                             in
                                             ( y
-                                            , if List.any (\b -> Pirates.isPirateSlot b.sourceSlot) y.cannonballs then
+                                            , if List.any (\b -> b.sourceSlot >= Pirates.shipSlot 0) y.cannonballs then
                                                 n + 1
 
                                               else
@@ -479,8 +479,8 @@ suite =
                     Expect.equal ( Just ( 0, 0 ), NoNpcs, Just ( 0, 0 ) ) ( shipsAtSea restarted, back.difficulty, shipsAtSea again )
             , test "a new map from the finish screen keeps it" <|
                 \_ -> Expect.equal FriendlyNpcs (run [ PickDifficulty FriendlyNpcs, StartSailing, SailMessage Sail.NewMap ]).difficulty
-            , test "the dice of the world leaves it as it is" <|
-                \_ -> Expect.equal FewHostile (run [ PickDifficulty FewHostile, RollWorld ]).difficulty
+            , test "a new world seed leaves it as it is" <|
+                \_ -> Expect.equal FewHostile (run [ PickDifficulty FewHostile, EditSeed, SeedTyped "4242", CommitSeed ]).difficulty
             , test "a saved setting comes back at start-up, one that cannot be read leaves it" <|
                 \_ ->
                     Expect.equal ( FriendlyNpcs, Hostile, NoNpcs )

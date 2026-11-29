@@ -33,7 +33,7 @@ import Array exposing (Array)
 import Dict
 import Game.BrickProps as BrickProps
 import Game.PartLoading as PartLoading
-import LDraw.Connectivity as Connectivity exposing (ConnectionType(..))
+import LDraw.Connectivity as Connectivity
 import LDraw.Document as Document exposing (Document, Entry(..), Placement)
 import LDraw.Geometry as Geometry
 import LDraw.Resolve exposing (PartCache, PartStatus(..))
@@ -43,7 +43,6 @@ import Math.Vector3 as Vec3 exposing (Vec3, vec3)
 import Render.Mesh exposing (Vertex)
 import Render.Scene as Scene exposing (Scene)
 import Sails.Wreck as Wreck
-import Set exposing (Set)
 
 
 {-| A boat's geometry, ready to draw.
@@ -57,8 +56,6 @@ import Set exposing (Set)
   - `toBoat`: maps the scene into boat space in metres: centred on the hull,
     bow along +Z, waterline at y = 0.
   - `lengthMeters`, `heightMeters`: size on the water, for cameras.
-  - `deckStuds`: the free studs on top of the hull, in boat space (metres),
-    where an anchor chain can be hooked on.
   - `cannons`: the muzzles of the cannons built on the boat, in boat space
     (metres); empty for a boat with no cannons (see `cannonMuzzles`).
 
@@ -73,7 +70,6 @@ type alias ShipMesh =
     , triangleCount : Int
     , lengthMeters : Float
     , heightMeters : Float
-    , deckStuds : List Vec3
     , cannons : List Muzzle
     }
 
@@ -102,7 +98,7 @@ type alias SailSet =
 stands on: +1 starboard (boat-space x > 0, which `Sails.Render`'s heading
 turn puts at (cos h, -sin h), the game's starboard), -1 port, and the
 `direction` its barrel points (a unit vector in boat space), the way a shot
-from it leaves (see `Sails.Physics.fireFromMuzzle`).
+from it leaves (see `Sails.Physics.fireCannonAt`).
 -}
 type alias Muzzle =
     { position : Vec3
@@ -131,13 +127,6 @@ all bricks and studs match 1:1.
 studScale : Float
 studScale =
     0.035
-
-
-{-| Hull length baseline for a standard 6-stud boat, in metres.
--}
-targetLength : Float
-targetLength =
-    4.6
 
 
 {-| How far the hull sits in the water, as a share of its length, at most
@@ -304,7 +293,6 @@ build isSail doc rawCache =
     , triangleCount = List.length triangles
     , lengthMeters = lengthMeters
     , heightMeters = size.y * scale
-    , deckStuds = deckStudPoints toBoat placements body
     , cannons = cannonMuzzles toBoat placements
     , linear = linear
     , parts = parts
@@ -525,59 +513,13 @@ onePart isSail doc cache p =
     }
 
 
-{-| The free studs on top of the hull, in boat space (metres). Candidates are
-the upward studs of the hull's own bricks (sails are left out); a stud is not
-free when an anti-stud of any brick, sail or not, sits on it. Connectors are
-in LDraw space, flipped to the Y-up scene (see `LDraw.Geometry.worldOptions`)
-and then mapped by `toBoat`.
--}
-deckStudPoints : Mat4 -> List Placement -> List Placement -> List Vec3
-deckStudPoints toBoat allPlacements hullPlacements =
-    let
-        worldConnectors kind placement =
-            case Connectivity.knownCatalogPart placement.part of
-                Just conn ->
-                    conn.connections
-                        |> List.filter (\c -> c.connType == kind)
-                        |> List.map (Connectivity.transformPoint placement.matrix 0)
-
-                Nothing ->
-                    []
-
-        -- LDraw is Y-down; the scene negates Y and Z.
-        sceneFlip =
-            Mat4.makeScale3 1 -1 -1
-
-        toBoatPoint p =
-            Mat4.transform toBoat (Mat4.transform sceneFlip p)
-
-        key v =
-            let
-                q =
-                    Vec3.toRecord v
-            in
-            ( round (q.x * 100), round (q.y * 100), round (q.z * 100) )
-
-        covered : Set ( Int, Int, Int )
-        covered =
-            allPlacements
-                |> List.concatMap (worldConnectors AntiStud)
-                |> List.map (.worldPosition >> key)
-                |> Set.fromList
-    in
-    hullPlacements
-        |> List.concatMap (worldConnectors Stud)
-        |> List.filter (\s -> Vec3.getY s.worldNormal < -0.7 && not (Set.member (key s.worldPosition) covered))
-        |> List.map (.worldPosition >> toBoatPoint)
-
-
 {-| The muzzles of the boat's cannons, in boat space (metres). A cannon is a
 part the shipyard counts as one (`Sails.Ingest.classifyPart`: the name has
 32828, cannon or shooting in it). On 32828 (plate 1 x 1 round with bar, the
 shipyard's cannon) the muzzle is the open end of the bar, at (30, 2, 0) in
 the part's own LDraw units; any other cannon part fires from its origin. The
 point goes through the part's placement, the LDraw-to-scene flip and
-`toBoat`, as the deck studs do (see `deckStudPoints`).
+`toBoat`.
 
 The barrel direction of a 32828 is the bar's axis, the part's own +x: the
 muzzle point minus the point one LDraw unit back along +x, both taken through
@@ -682,7 +624,6 @@ buildScenery metersPerLdu doc rawCache =
     , triangleCount = List.length geom.triangles
     , lengthMeters = max size.x size.z * metersPerLdu
     , heightMeters = size.y * metersPerLdu
-    , deckStuds = []
     , cannons = []
     , linear = Mat4.makeScale3 metersPerLdu metersPerLdu metersPerLdu
     , parts = Array.empty

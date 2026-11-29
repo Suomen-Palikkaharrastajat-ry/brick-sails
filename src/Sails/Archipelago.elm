@@ -20,7 +20,6 @@ module Sails.Archipelago exposing
     , routePoints
     , seatCourses
     , treasureCount
-    , turns
     )
 
 {-| The archipelago of a map: the islands, the harbours, the routes round
@@ -322,14 +321,6 @@ pairs xs =
 legs : Archipelago -> Route -> List ( Point, Point )
 legs arch route =
     pairs (routePoints arch route)
-
-
-{-| The turn at each harbour of a route bar the last, in degrees (0 is
-straight on).
--}
-turns : Archipelago -> Route -> List Float
-turns arch route =
-    turnsOf (List.map .point (fullStops arch.hub route))
 
 
 turnsOf : List Point -> List Float
@@ -1741,13 +1732,12 @@ courseFor arch seat =
     , treasures =
         route.treasures
             |> List.filter (\( t, _ ) -> t.role == TreasureIsle)
-            |> List.indexedMap (\i ( t, bearing ) -> { id = i, position = chest ( t, bearing ), bearing = bearing, bonusSeconds = 6 })
+            |> List.indexedMap (\i ( t, bearing ) -> { id = i, position = chest ( t, bearing ), bearing = bearing })
     , decor = arch.decor
     , wind = arch.wind
     , arena = arch.arena
     , startPosition = vec3 0 0 0
     , startHeading = route.startHeading
-    , targetSeconds = toFloat (round (route.lengthM / 8.6))
     }
 
 

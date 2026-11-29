@@ -90,8 +90,7 @@ suite =
                             Physics.initSailingState Archipelago.defaultCourse
                     in
                     Expect.all
-                        [ \_ -> Expect.equal True (Physics.canClearReef cutter state)
-                        , \_ -> Expect.equal False (Physics.isDeepDraft cutter state)
+                        [ \_ -> Expect.equal False (Physics.isDeepDraft cutter state)
                         , \_ -> Expect.lessThan 1.0 (Physics.effectiveDraft cutter state)
                         ]
                         ()
@@ -110,7 +109,6 @@ suite =
                     Expect.all
                         [ \_ -> Expect.atLeast 1.0 (Physics.effectiveDraft cutter burdenedState)
                         , \_ -> Expect.equal True (Physics.isDeepDraft cutter burdenedState)
-                        , \_ -> Expect.equal False (Physics.canClearReef cutter burdenedState)
                         ]
                         ()
             , test "deep boat (Sloop) grounds on coral reef and suffers rock knock damage" <|
@@ -197,10 +195,7 @@ suite =
                     Expect.equal Nothing (Physics.checkReefGrounding reefs sloop insideStep1 insideStep2)
             ]
         , describe "Ghost Ship (Aavelaiva) Encounter"
-            [ test "spectral tint is trans-green (vec3 0.18 0.98 0.52)" <|
-                \_ ->
-                    Expect.equal (vec3 0.18 0.98 0.52) GhostShip.spectralTint
-            , test "the patrol circle lies inside the course arena and keeps the old speed" <|
+            [ test "the patrol circle lies inside the course arena and keeps the old speed" <|
                 \_ ->
                     let
                         course =

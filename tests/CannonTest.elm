@@ -28,7 +28,7 @@ fireOpen : Float -> Vec3 -> ( { x : Float, z : Float }, { x : Float, z : Float }
 fireOpen heading aim =
     let
         ( balls, _, newHeading ) =
-            Physics.fireTowards 0 (stateAt heading) aim [] 0
+            Physics.fireTowardsFrom [] 0 (stateAt heading) aim [] 0
 
         v =
             balls
@@ -97,7 +97,7 @@ suite =
                         vec3 (p.x + 10) p.y (p.z + 10)
 
                     ( balls, _, newHeading ) =
-                        Physics.fireTowards 0 s (vec3 1 0 1) [ target ] 0
+                        Physics.fireTowardsFrom [] 0 s (vec3 1 0 1) [ target ] 0
 
                     v =
                         balls |> List.head |> Maybe.map (.velocity >> Vec3.toRecord) |> Maybe.withDefault { x = 0, y = 0, z = 0 }
@@ -118,7 +118,7 @@ suite =
                         { s0 | speed = 8 }
 
                     shot st =
-                        Physics.fireTowards 0 st (vec3 1 0 0) [] 0
+                        Physics.fireTowardsFrom [] 0 st (vec3 1 0 0) [] 0
                             |> (\( bs, _, _ ) -> bs)
                             |> List.head
                             |> Maybe.map (.velocity >> Vec3.toRecord)
@@ -154,7 +154,7 @@ suite =
                         vec3 (p.x + 10) p.y (p.z + 10)
 
                     shot st =
-                        Physics.fireTowards 0 st (vec3 1 0 1) [ target ] 0
+                        Physics.fireTowardsFrom [] 0 st (vec3 1 0 1) [ target ] 0
                             |> (\( bs, _, _ ) -> bs)
                             |> List.map .velocity
                 in
@@ -195,7 +195,7 @@ suite =
                             |> Maybe.withDefault ( { x = 0, y = 0, z = 0 }, { x = 0, y = 0, z = 0 } )
 
                     still =
-                        Physics.fireTowards 0 s (vec3 (cos rad) 0 -(sin rad)) [] 0
+                        Physics.fireTowardsFrom [] 0 s (vec3 (cos rad) 0 -(sin rad)) [] 0
                             |> (\( bs, _, _ ) -> bs)
                             |> List.head
                             |> Maybe.map (.velocity >> Vec3.toRecord)
@@ -252,7 +252,7 @@ suite =
                         Physics.fireTowardsFrom [] 0 s (vec3 1 0 0) [] 0
 
                     ( before, _, _ ) =
-                        Physics.fireTowards 0 s (vec3 1 0 0) [] 0
+                        Physics.fireTowardsFrom [] 0 s (vec3 1 0 0) [] 0
                 in
                 Expect.all
                     [ \_ -> Expect.equal (List.map .position before) (List.map .position balls)

@@ -41,7 +41,7 @@ landable =
             (\( i, isl ) ->
                 isl.role
                     /= Skerry
-                    && (LandParty.nearestIsland fresh.course.islands (besideIsland isl) |> Maybe.map Tuple.first)
+                    && (LandParty.landingIsland fresh.course.islands (besideIsland isl) |> Maybe.map Tuple.first)
                     == Just i
             )
         |> List.head
@@ -287,8 +287,7 @@ suite =
                             returnDistance / LandParty.walkSpeed
                     in
                     Expect.all
-                        [ \_ -> shoreOf returning |> Maybe.map LandParty.returnSeconds |> Maybe.withDefault 0 |> Expect.within (Expect.Absolute 1.0e-9) t
-                        , \_ -> shoreOf (apply (seconds (t - 0.06)) returning) |> Maybe.map .stage |> Expect.equal (Just Returning)
+                        [ \_ -> shoreOf (apply (seconds (t - 0.06)) returning) |> Maybe.map .stage |> Expect.equal (Just Returning)
                         , \_ -> (apply (seconds (t + 0.06)) returning).landParty |> Expect.equal Aboard
                         ]
                         ()
@@ -299,7 +298,7 @@ suite =
                             Maybe.withDefault startShore (shoreOf returning)
 
                         frames =
-                            ceiling (LandParty.returnSeconds s0 / 0.02)
+                            ceiling (flat s0.position s0.returnTo / LandParty.walkSpeed / 0.02)
                     in
                     Expect.all
                         [ \_ -> Expect.within (Expect.Absolute 1.0e-6) (0.02 * LandParty.walkSpeed) (flat s0.position (LandParty.step 0.02 still ground s0).position)
@@ -313,7 +312,7 @@ suite =
                         s0 =
                             Maybe.withDefault startShore (shoreOf returning)
                     in
-                    List.range 1 (ceiling (LandParty.returnSeconds s0 / 0.02))
+                    List.range 1 (ceiling (flat s0.position s0.returnTo / LandParty.walkSpeed / 0.02))
                         |> List.map (\n -> (steps n 0.02 s0).position)
                         |> List.map (\p -> abs (Vec3.getY p - IslandMesh.groundHeight island (fromCentre p)))
                         |> List.maximum

@@ -33,13 +33,11 @@ module Sails.LandParty exposing
     , landingSeconds
     , landingShare
     , landingSite
-    , nearestIsland
     , nearestLandTreasure
     , newBand
     , pirateDelay
     , pirateLanding
     , pirateStep
-    , returnSeconds
     , returned
     , shoreEdge
     , startReturn
@@ -56,7 +54,7 @@ The party is either `Aboard` the ship or `Ashore` on one island (`Shore`),
 where it goes through three stages: `Landing` (walking up from the ship's
 side at the `shoreEdge` to the `landingSite` in `landingSeconds`),
 `OnFoot` (walking about the island) and `Returning` (walking back to the
-ship's side at `walkSpeed`, `returnSeconds`, then on board: `returned`).
+ship's side at `walkSpeed`, then on board: `returned`).
 
 A party may land (`canLand`) only while racing, anchored and not wrecked,
 next to an island that is not a `Skerry` (bare rock), with the boat within
@@ -76,7 +74,7 @@ Each island that is not a `Skerry` hides one land treasure, a red X on
 its grass (`landTreasures`), that only the party on foot can dig up
 (`collectLandTreasure`): it pays `Sails.Coins.treasureChest`, as a chest at
 sea, once per run (`CourseProgress.landFound`), and is a bonus, not part of
-`Sails.Coins.courseTarget`.
+`Sails.Coins.courseTargetWith`.
 
 While the party is `OnFoot`, a band of pirates may come after it
 (`Band`): once it has been on foot for `pirateDelay` seconds, the nearest
@@ -292,14 +290,6 @@ startReturn isl boat shore =
             shore
 
 
-{-| Seconds the returning party still has to walk to the ship's side:
-its flat distance to `returnTo` over `walkSpeed`.
--}
-returnSeconds : Shore -> Float
-returnSeconds shore =
-    flatDistance shore.position shore.returnTo / walkSpeed
-
-
 {-| Whether the returning party has reached the ship's side (and so boards).
 -}
 returned : Shore -> Bool
@@ -310,16 +300,6 @@ returned shore =
 flatDistance : Vec3 -> Vec3 -> Float
 flatDistance a b =
     sqrt ((Vec3.getX a - Vec3.getX b) ^ 2 + (Vec3.getZ a - Vec3.getZ b) ^ 2)
-
-
-{-| The island whose shore is nearest a point, with its index in the list.
--}
-nearestIsland : List Island -> Vec3 -> Maybe ( Int, Island )
-nearestIsland islands point =
-    islands
-        |> List.indexedMap Tuple.pair
-        |> List.sortBy (\( _, isl ) -> distanceTo isl point - isl.radius)
-        |> List.head
 
 
 {-| The island the party would land on from a point (the boat): the one

@@ -25,6 +25,7 @@ import Test.Html.Selector as Selector
 
 type Msg
     = Mute
+    | Music
     | Help
     | Other
 
@@ -42,6 +43,7 @@ hudConfig showHelp =
     , cannonReady = True
     , touchShoot = False
     , audioMuted = False
+    , musicMuted = False
     , tilt = { available = False, enabled = False }
     , countdown = Nothing
     , toast = Nothing
@@ -51,9 +53,7 @@ hudConfig showHelp =
     , flash = 0
     , hull = Hull.fresh
     , hazards = { rocks = False, pounding = False }
-    , stopped = False
     , nextHarbourDistance = Nothing
-    , courseBearing = Nothing
     , language = En
     , canAnchor = False
     , isAnchored = False
@@ -68,6 +68,7 @@ hudConfig showHelp =
         , onRaiseSail = Other
         , onLowerSail = Other
         , onToggleMute = Mute
+        , onToggleMusic = Music
         , onToggleHelp = Help
         , onRestart = Other
         , onExit = Other
@@ -111,6 +112,23 @@ suite =
                     |> Event.simulate pointerDown
                     |> Event.toResult
                     |> Expect.err
+        , test "the music button is top-right, its own test id, and toggles on click" <|
+            \_ ->
+                Query.fromHtml (HUD.viewHud (hudConfig False))
+                    |> Query.find [ Selector.attribute (Attr.attribute "data-testid" "hud-top-right") ]
+                    |> Query.find [ Selector.attribute (Attr.attribute "data-testid" "hud-music-mute") ]
+                    |> Event.simulate Event.click
+                    |> Event.expect Music
+        , test "the music button is not in the top-left group" <|
+            \_ ->
+                Query.fromHtml (HUD.viewHud (hudConfig False))
+                    |> Query.find [ Selector.attribute (Attr.attribute "data-testid" "hud-top-left") ]
+                    |> Query.findAll [ Selector.attribute (Attr.attribute "data-testid" "hud-music-mute") ]
+                    |> Query.count (Expect.equal 0)
+        , test "the music button labels say music off and on, in both languages" <|
+            \_ ->
+                [ T.musicLabel En False, T.musicLabel En True, T.musicLabel Fi False, T.musicLabel Fi True ]
+                    |> Expect.equal [ "Music off", "Music on", "Musiikki pois", "Musiikki päälle" ]
         , test "there is no help button: the ? and H keys open the help" <|
             \_ ->
                 Query.fromHtml (HUD.viewHud (hudConfig False))

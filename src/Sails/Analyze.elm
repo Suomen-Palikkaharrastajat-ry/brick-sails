@@ -1,11 +1,10 @@
 module Sails.Analyze exposing
     ( AnalysisReport
     , Seaworthiness(..)
-    , StabilityRating(..)
     , analyzeShip
     )
 
-{-| Seaworthiness, stability, and sail-plan analysis for brick-built ships.
+{-| Seaworthiness and sail-plan analysis for brick-built ships.
 -}
 
 import Sails.Types exposing (ShipSpec)
@@ -17,18 +16,10 @@ type Seaworthiness
     | Unseaworthy String
 
 
-type StabilityRating
-    = RatingA -- Ocean-going, extremely stable
-    | RatingB -- Coastal cruiser, good righting moment
-    | RatingC -- Sheltered waters / light winds only
-
-
 type alias AnalysisReport =
     { seaworthiness : Seaworthiness
-    , stabilityRating : StabilityRating
     , maxHullSpeedKnots : Float
     , sailAreaDisplacementRatio : Float
-    , minCloseHauledAngle : Float -- degrees to wind (e.g. 42°)
     , reserveBuoyancy : Float -- buoyant hull volume / displaced volume (> 1 floats with room to spare)
     , notes : List String
     }
@@ -56,16 +47,6 @@ analyzeShip spec =
         -- the volume of water the ship's mass displaces.
         reserve =
             (spec.lengthMeters * spec.beamMeters * spec.draftMeters * 0.6) / max 0.01 dispCubicM
-
-        stability =
-            if spec.metacentricHeight > 1.0 then
-                RatingA
-
-            else if spec.metacentricHeight > 0.6 then
-                RatingB
-
-            else
-                RatingC
 
         -- Check minimum build integrity
         ( seaworthiness, notes ) =
@@ -106,19 +87,10 @@ analyzeShip spec =
                             "Unarmed vessel: a swift smuggler's sloop with low displacement ballast."
                 in
                 ( Seaworthy, baseNotes ++ [ speedNote, cannonNote ] )
-
-        closeHauledAngle =
-            if spec.beamMeters > 2.0 then
-                40.0
-
-            else
-                44.0
     in
     { seaworthiness = seaworthiness
-    , stabilityRating = stability
     , maxHullSpeedKnots = hullSpeedKnots
     , sailAreaDisplacementRatio = sad
-    , minCloseHauledAngle = closeHauledAngle
     , reserveBuoyancy = reserve
     , notes = notes
     }

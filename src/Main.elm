@@ -139,12 +139,12 @@ type alias Model =
       difficulty : Difficulty
     , seedText : String
     , seedEditing : Bool
-    , menuTab : Shipyard.MenuTab
     , lastMap : Maybe MapParams
     , course : Course
     , viewMode : ViewMode
     , sailModel : Maybe Sail.SailModel
     , audioMuted : Bool
+    , musicMuted : Bool
     , leaderboard : Records.Board
     , tilt : { available : Bool, enabled : Bool }
     , shipyardTime : Float
@@ -181,6 +181,8 @@ type Msg
     | MultiplayerVehicleLoaded { id : String, payload : String }
     | ReturnToShipyard
     | ToggleMute
+    | ToggleMusic
+    | MusicMutedLoaded Bool
     | TiltStatusChanged { available : Bool, enabled : Bool }
     | ShipyardTick Float
     | ViewportResized { width : Int, height : Int }
@@ -198,13 +200,10 @@ type Msg
     | PickWeather (Pick WeatherKind)
     | PickDifficulty Difficulty
     | DifficultyLoaded String
-    | SelectMenuTab Shipyard.MenuTab
     | EditSeed
     | SeedTyped String
     | CommitSeed
     | CopyMapLink
-    | RollWorld
-    | UsePreviousMap
     | BuildHistoryLoaded String
     | SafeModeChanged Bool
     | VoyageSnapshotFound String
@@ -261,12 +260,12 @@ init flags =
             , difficulty = Difficulty.default
             , seedText = MapParams.toCode (MapParams.resolve selection)
             , seedEditing = False
-            , menuTab = Shipyard.WorldTab
             , lastMap = previous
             , course = courseOf selection
             , viewMode = ViewShipyard
             , sailModel = Nothing
             , audioMuted = flags.savedAudioMuted
+            , musicMuted = False
             , leaderboard = board
             , tilt = { available = False, enabled = False }
             , shipyardTime = 0
@@ -424,7 +423,7 @@ commitSeed model =
                     ( closed, Cmd.none )
 
 
-{-| The next seed from the dice button, 1 to 999999 (as Brick Racer's).
+{-| The next seed for a new map from the finish screen, 1 to 999999 (as Brick Racer's).
 -}
 nextRandomSeed : Int -> Int
 nextRandomSeed seed =
@@ -439,6 +438,7 @@ personalBest model =
 newSail : Maybe Multiplayer.RoomState -> Model -> Sail.SailModel
 newSail room model =
     Sail.initSail model.language model.boat model.course model.audioMuted (personalBest model) room model.tilt model.viewportWidth model.viewportHeight
+        |> Sail.setMusicMuted model.musicMuted
         |> Sail.setShareBase model.baseUrl
         |> Sail.setDifficulty model.difficulty
         |> Sail.setSafeMode model.safeMode
@@ -653,9 +653,6 @@ update msg model =
             -- leaves the current one.
             ( { model | difficulty = Difficulty.fromString saved |> Maybe.withDefault model.difficulty }, Cmd.none )
 
-        SelectMenuTab tab ->
-            ( { model | menuTab = tab }, Cmd.none )
-
         EditSeed ->
             ( { model | seedEditing = True, seedText = MapParams.toCode (MapParams.resolve model.selection) }
             , Task.attempt (\_ -> NoOp) (Dom.focus Shipyard.seedInputId)
@@ -682,15 +679,6 @@ update msg model =
             in
             ( next, Cmd.batch [ cmd, GamePorts.copyShareUrl (MapParams.toCode (MapParams.resolve next.selection)) ] )
 
-        RollWorld ->
-            -- A new seed with every pick left to chance, so the dice shows
-            -- every kind of world.
-            let
-                chance =
-                    MapParams.anySelection
-            in
-            applySelection (\sel -> { chance | seed = nextRandomSeed sel.seed }) model
-
         NoOp ->
             ( model, Cmd.none )
 
@@ -709,14 +697,6 @@ update msg model =
 
         SafeModeChanged on ->
             ( { model | safeMode = on, sailModel = Maybe.map (Sail.setSafeMode on) model.sailModel }, Cmd.none )
-
-        UsePreviousMap ->
-            case model.lastMap of
-                Just previous ->
-                    applySelection (\_ -> exactSelection previous) model
-
-                Nothing ->
-                    ( model, Cmd.none )
 
         VoyageSnapshotFound json ->
             case VoyageSnapshot.fromJsonString json of
@@ -894,6 +874,22 @@ update msg model =
             , GamePorts.setAudioMuted (not model.audioMuted)
             )
 
+        ToggleMusic ->
+            ( { model
+                | musicMuted = not model.musicMuted
+                , sailModel = model.sailModel |> Maybe.map (\s -> { s | musicMuted = not model.musicMuted })
+              }
+            , Ports.setMusicMuted (not model.musicMuted)
+            )
+
+        MusicMutedLoaded saved ->
+            ( { model
+                | musicMuted = saved
+                , sailModel = model.sailModel |> Maybe.map (\s -> { s | musicMuted = saved })
+              }
+            , Cmd.none
+            )
+
         TiltStatusChanged status ->
             ( { model
                 | tilt = status
@@ -981,6 +977,9 @@ update msg model =
 
         SailMessage Sail.ToggleMute ->
             update ToggleMute model
+
+        SailMessage Sail.ToggleMusic ->
+            update ToggleMusic model
 
         SailMessage Sail.NewMap ->
             let
@@ -1422,6 +1421,7 @@ subscriptions model =
         , GamePorts.qrScannerError QrScannerError
         , Ports.buildHistoryLoaded BuildHistoryLoaded
         , Ports.difficultyLoaded DifficultyLoaded
+        , Ports.musicMutedLoaded MusicMutedLoaded
         , Ports.safeModeChanged SafeModeChanged
         , Ports.voyageSnapshotFound VoyageSnapshotFound
         , case ( model.builder, model.viewMode, model.sailModel ) of
@@ -1474,7 +1474,6 @@ view model =
                 , difficulty = model.difficulty
                 , seedText = model.seedText
                 , seedEditing = model.seedEditing
-                , menuTab = model.menuTab
                 , actions =
                     { onStartSailing = StartSailing
                     , onStartHostMultiplayer = StartHostMultiplayer
@@ -1488,18 +1487,10 @@ view model =
                     , onPickSeason = PickSeason
                     , onPickWeather = PickWeather
                     , onPickDifficulty = PickDifficulty
-                    , onSelectTab = SelectMenuTab
                     , onEditSeed = EditSeed
                     , onSeedInput = SeedTyped
                     , onCommitSeed = CommitSeed
                     , onCopyMapLink = CopyMapLink
                     , onKeepFocus = NoOp
-                    , onRollWorld = RollWorld
-                    , onUsePreviousMap =
-                        if model.lastMap /= Nothing && model.lastMap /= Just model.course.map then
-                            Just UsePreviousMap
-
-                        else
-                            Nothing
                     }
                 }

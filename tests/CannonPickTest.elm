@@ -82,7 +82,7 @@ suite =
                 List.map
                     (\gun ->
                         screenOf state gun
-                            |> Maybe.andThen (\s -> CannonPick.pickCannon (camFor state) width height state guns { x = s.x + 10, y = s.y - 8 })
+                            |> Maybe.andThen (\s -> CannonPick.selectCannon state Nothing (CannonPick.tapCandidates (camFor state) width height state guns { x = s.x + 10, y = s.y - 8 }))
                     )
                     guns
                     |> Expect.equal [ Just starboardGun, Just portGun ]
@@ -105,7 +105,7 @@ suite =
                     state =
                         stateAt 30
                 in
-                CannonPick.pickCannon (camFor state) width height state guns { x = 20, y = 20 }
+                CannonPick.selectCannon state Nothing (CannonPick.tapCandidates (camFor state) width height state guns { x = 20, y = 20 })
                     |> Expect.equal Nothing
         , test "a point behind the camera does not project" <|
             \_ ->
@@ -122,7 +122,7 @@ suite =
                         stateAt 30
 
                     check gun =
-                        case Physics.fireFromMuzzle gun 0 state 7 of
+                        case Physics.fireCannonAt gun Nothing 0 state 7 of
                             ( [ ball ], _, held ) ->
                                 let
                                     rel =

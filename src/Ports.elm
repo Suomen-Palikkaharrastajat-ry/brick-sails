@@ -6,6 +6,7 @@ port module Ports exposing
     , difficultyLoaded
     , downloadStudioIo
     , modelThumbnailLoaded
+    , musicMutedLoaded
     , playSfx
     , readClipboard
     , requestModelThumbnails
@@ -14,6 +15,7 @@ port module Ports exposing
     , saveBuildHistory
     , saveDifficulty
     , saveVoyageSnapshot
+    , setMusicMuted
     , thumbnailLoaded
     , updateAudioState
     , voyageInProgress
@@ -166,3 +168,14 @@ memory, and reloaded it): `main.js` sends `True` once at start-up
 resolution (`Pages.Sail.setSafeMode`).
 -}
 port safeModeChanged : (Bool -> msg) -> Sub msg
+
+
+{-| The music's mute (the HUD's music button), saved in localStorage by
+`main.js`. Only the music bus is silenced: effects and ambience keep playing.
+-}
+port setMusicMuted : Bool -> Cmd msg
+
+
+{-| The saved music mute, handed to Elm once at start-up by `main.js`.
+-}
+port musicMutedLoaded : (Bool -> msg) -> Sub msg

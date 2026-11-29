@@ -3,10 +3,8 @@ module Sails.HUD exposing
     , HudActions
     , HudConfig
     , HudGoal
-    , PointOfSail(..)
     , RoomShare
     , Side(..)
-    , formatCounter
     , goalBearing
     , goalFullSizeFrom
     , goalHideWithin
@@ -16,8 +14,6 @@ module Sails.HUD exposing
     , healthColours
     , hintReturnSeconds
     , hintVisible
-    , mapBadgeText
-    , pointOfSail
     , showSteerButtons
     , shownGoals
     , viewHud
@@ -28,16 +24,10 @@ module Sails.HUD exposing
 
 {-| Touch-first race HUD, a glanceable dashboard as in Brick Racer.
 
-Top left: the course title with its map code under it, small (the map
-code means the same map in Brick Racer), the race timer as a counter of digit tiles (`mm:ss.d`)
-with the gold coins won beside it (the score, `Sails.Coins`), the
-boat's speed in knots with the metres to the next harbour (for a few
-seconds after docking, that harbour's time in their place, and "Mooring…"
-while the boat moors), harbour progress, the hull's
-health with single-word hazard warnings, the point of sail and how far the
-boat heels. Top right: the icon-only sound toggle; there is no pause. Once
-the boat has stopped (sails down, under 1 km/h), an Exit button and a
-restart button show under it, the way out of a race. Bottom left: while
+Top left: the coins won (the score, `Sails.Coins`), the wind
+arrow, the sail badge and the hull's health; while the ship lies at anchor
+an Exit button joins them, the way out of a race. Top right: the icon-only
+sound and music toggles; there is no pause. Bottom left: while
 tilt steering is off (no sensor, permission refused, or not a phone), big
 left/right steering buttons; phones always steer by tilt. Bottom right: the
 anchor button. On a phone (`pointer-coarse`) the anchor moves to the bottom
@@ -48,9 +38,8 @@ anchor's place and a held "Walk" button (phones only, as the fire button)
 the fire button's, and the steering buttons turn the party. The steering
 buttons hide while the ship lies at anchor with the party aboard, so they
 do not overlap that stack on a phone. The middle of the screen stays clear for the boat in both
-portrait and landscape. The top left starts with the coin counter
-(`Sails.Coins`). Steering buttons react to pointer down/up so they can be
-held. A boat far off the course gets an arrow back to it.
+portrait and landscape. Steering buttons react to pointer down/up so they
+can be held.
 
 In an online room (`room`) the HUD is the same minimal one, with one more
 icon button at the top right, before the sound toggle: the room's QR code
@@ -61,7 +50,6 @@ in the HUD.
 -}
 
 import FeatherIcons
-import Game.MapParams as MapParams
 import Html exposing (Html, button, div, span, text)
 import Html.Attributes as Attr
 import Html.Events as Events
@@ -105,6 +93,7 @@ type alias HudActions msg =
     , onRaiseSail : msg
     , onLowerSail : msg
     , onToggleMute : msg
+    , onToggleMusic : msg
     , onToggleHelp : msg
     , onRestart : msg
     , onExit : msg
@@ -130,6 +119,7 @@ type alias HudConfig msg =
     , cannonReady : Bool
     , touchShoot : Bool
     , audioMuted : Bool
+    , musicMuted : Bool
     , tilt : { available : Bool, enabled : Bool }
     , countdown : Maybe Int
     , toast : Maybe String
@@ -139,9 +129,7 @@ type alias HudConfig msg =
     , flash : Float
     , hull : Hull
     , hazards : { rocks : Bool, pounding : Bool }
-    , stopped : Bool
     , nextHarbourDistance : Maybe Float
-    , courseBearing : Maybe Float
     , language : Language
     , canAnchor : Bool
     , isAnchored : Bool
@@ -558,153 +546,6 @@ panel =
     "bg-brand/85 border border-white/10 shadow-lg rounded-2xl"
 
 
-viewStatus :
-    { a
-        | progress : CourseProgress
-        , course : Course
-        , state : SailingState
-        , cameraYaw : Float
-        , wind : Wind
-        , weather : Maybe String
-        , hull : Hull
-        , hazards : { rocks : Bool, pounding : Bool }
-        , nextHarbourDistance : Maybe Float
-        , language : Language
-        , canAnchor : Bool
-    }
-    -> Html msg
-viewStatus { progress, course, state, cameraYaw, wind, weather, hull, hazards, nextHarbourDistance, language, canAnchor } =
-    let
-        total =
-            progress.totalWaypoints
-
-        dot i =
-            span
-                [ Attr.class
-                    ("inline-block w-2.5 h-2.5 rounded-full "
-                        ++ (if i < progress.currentWaypointIndex then
-                                "bg-emerald-400"
-
-                            else if i == progress.currentWaypointIndex then
-                                "bg-brand-yellow ring-2 ring-brand-yellow/60"
-
-                            else
-                                "bg-slate-600"
-                           )
-                    )
-                ]
-                []
-
-        -- Screen angle of the wind arrow: camera yaw minus the direction the wind blows to.
-        windRotation =
-            cameraYaw - wind.direction
-
-        point =
-            pointOfSail wind state.heading
-
-        powerLabel =
-            ( T.pointOfSailText language
-                { inIrons = point == InIrons
-                , closeHauled = point == CloseHauled
-                , reaching = point == Reaching
-                }
-            , case point of
-                InIrons ->
-                    "text-amber-300"
-
-                CloseHauled ->
-                    "text-sky-300"
-
-                Reaching ->
-                    "text-emerald-300"
-
-                Running ->
-                    "text-sky-300"
-            )
-    in
-    div [ Attr.class (panel ++ " px-3 py-2 flex flex-col gap-1 min-w-0") ]
-        [ viewMapBadge language course
-        , div [ Attr.class "flex items-center gap-2" ]
-            [ viewCounter (formatCounter progress.elapsedSeconds)
-            , viewCoins language progress.coins
-            ]
-        , viewMetrics language progress state nextHarbourDistance canAnchor
-        , viewHealth language hull
-        , viewHazards language hazards
-        , div [ Attr.class "flex items-center gap-1.5", Attr.attribute "aria-label" (T.harbourAria language) ]
-            (span [ Attr.class "text-[11px] font-bold text-slate-300 mr-0.5" ]
-                [ text (T.harbourCount language (min total (progress.currentWaypointIndex + 1)) total) ]
-                :: List.map dot (List.range 0 (total - 1))
-            )
-        , div [ Attr.class "flex items-center gap-2 text-[11px] font-bold" ]
-            [ span
-                [ Attr.class "inline-flex text-sky-300"
-                , Attr.style "transform" ("rotate(" ++ String.fromFloat windRotation ++ "deg)")
-                , Attr.title (T.windDirection language)
-                ]
-                [ FeatherIcons.arrowUp |> FeatherIcons.withSize 16 |> FeatherIcons.toHtml [] ]
-            , span [ Attr.class (Tuple.second powerLabel), Attr.attribute "data-testid" "point-of-sail" ] [ text (Tuple.first powerLabel) ]
-            ]
-        , viewHeel language state.heel
-        , case weather of
-            Just name ->
-                div
-                    [ Attr.class "flex items-center gap-1.5 text-[11px] font-black uppercase tracking-wide text-violet-200"
-                    , Attr.attribute "data-testid" "weather"
-                    ]
-                    [ (if name == "Thunderstorm" then
-                        FeatherIcons.cloudLightning
-
-                       else if name == "Squall" then
-                        FeatherIcons.cloudRain
-
-                       else
-                        FeatherIcons.cloud
-                      )
-                        |> FeatherIcons.withSize 14
-                        |> FeatherIcons.toHtml []
-                    , text (T.weatherName language name)
-                    , span [ Attr.class "text-slate-300 normal-case font-bold" ]
-                        [ text (String.fromInt (round (wind.speed * 1.94)) ++ " kn") ]
-                    ]
-
-            Nothing ->
-                text ""
-        ]
-
-
-{-| The course title and the map code of the badge, as Brick Racer's race
-HUD shows them: for example ( "Boreal · Winter · Snow #48213",
-"boreal-winter-snow-48213" ).
--}
-mapBadgeText : Language -> Course -> ( String, String )
-mapBadgeText language course =
-    ( T.mapTitle language course.map, MapParams.toCode course.map )
-
-
-{-| The small map badge at the top of the status panel: the course title
-with the map code under it. It takes no width of its own (width 0, at
-least the panel's), so a long title is cut short with an ellipsis instead
-of widening the panel on a phone.
--}
-viewMapBadge : Language -> Course -> Html msg
-viewMapBadge language course =
-    let
-        ( title, code ) =
-            mapBadgeText language course
-    in
-    div
-        [ Attr.class "flex flex-col leading-tight text-[10px]"
-        , Attr.style "width" "0"
-        , Attr.style "min-width" "100%"
-        , Attr.attribute "data-testid" "map-badge"
-        , Attr.title (title ++ " (" ++ code ++ ")")
-        ]
-        [ span [ Attr.class "font-bold text-slate-200 truncate" ] [ text title ]
-        , span [ Attr.class "font-mono text-slate-400 truncate" ] [ text code ]
-        ]
-
-
 {-| The whole screen lights up for a moment when lightning strikes.
 -}
 viewFlash : Float -> Html msg
@@ -736,8 +577,8 @@ iconButton attrs label icon =
         [ icon |> FeatherIcons.withSize 20 |> FeatherIcons.toHtml [] ]
 
 
-{-| Top left: the wind (direction and speed), the sail setting, quick exit
-icon back to boats shown only when anchored, and minimal hull health.
+{-| Top left: the wind (direction and speed), the sail setting, quick exit icon
+back to boats shown only when anchored, and minimal hull health.
 -}
 viewTopLeftButtons :
     { a
@@ -769,6 +610,19 @@ viewTopLeftButtons { language, hull, isAnchored, actions, wind, cameraYaw, sailL
                     [ viewMinimalHealth language hull ]
                )
         )
+
+
+{-| The music toggle: a note icon, in the same button style as the mute
+toggle. It only silences the music; the effects keep their own mute.
+-}
+viewMusicButton : Language -> Bool -> msg -> Html msg
+viewMusicButton language musicMuted onToggle =
+    iconButton
+        [ Events.onClick onToggle
+        , Attr.attribute "data-testid" "hud-music-mute"
+        ]
+        (T.musicLabel language musicMuted)
+        FeatherIcons.music
 
 
 {-| The wind as an arrow (pointing where it blows to, turned to the camera's
@@ -879,7 +733,8 @@ levelBars testId lit =
         )
 
 
-{-| Top right: in a room game the room QR button, then the mute toggle.
+{-| Top right: in a room game the room QR button, then the music toggle, then
+the mute toggle (effects).
 The controls help has no button here; the ? and H keys open it
 (`viewHelpModal`).
 
@@ -892,12 +747,13 @@ it): the mute flipped back at once. `touch-action: manipulation` (in
 viewTopRightButtons :
     { a
         | audioMuted : Bool
+        , musicMuted : Bool
         , language : Language
         , room : Maybe (RoomShare msg)
         , actions : HudActions msg
     }
     -> Html msg
-viewTopRightButtons { audioMuted, language, room, actions } =
+viewTopRightButtons { audioMuted, musicMuted, language, room, actions } =
     div [ Attr.class "flex items-center gap-1.5 pointer-events-auto shrink-0", Attr.attribute "data-testid" "hud-top-right" ]
         [ case room of
             Just r ->
@@ -910,6 +766,7 @@ viewTopRightButtons { audioMuted, language, room, actions } =
 
             Nothing ->
                 text ""
+        , viewMusicButton language musicMuted actions.onToggleMusic
         , iconButton
             [ Events.onClick actions.onToggleMute
             , Attr.attribute "data-testid" "hud-mute"
@@ -949,21 +806,6 @@ refused.
 showSteerButtons : { available : Bool, enabled : Bool } -> Bool
 showSteerButtons tilt =
     not (tilt.available && tilt.enabled)
-
-
-{-| The race time as the HUD's counter shows it, minutes, seconds and
-tenths: `mm:ss.d`.
--}
-formatCounter : Float -> String
-formatCounter seconds =
-    let
-        tenths =
-            floor (max 0 seconds * 10)
-
-        pad2 n =
-            String.padLeft 2 '0' (String.fromInt n)
-    in
-    pad2 (tenths // 600) ++ ":" ++ pad2 (modBy 60 (tenths // 10)) ++ "." ++ String.fromInt (modBy 10 tenths)
 
 
 {-| The coin counter at the top left: the coins won so far in a panel of its
@@ -1028,158 +870,6 @@ coinIcon =
         ]
 
 
-{-| The race timer as a mechanical counter: one dark tile per digit, as in
-Brick Racer.
--}
-viewCounter : String -> Html msg
-viewCounter timeText =
-    div [ Attr.class "flex items-center gap-0.5", Attr.attribute "data-testid" "race-timer" ]
-        (List.map counterChar (String.toList timeText))
-
-
-counterChar : Char -> Html msg
-counterChar c =
-    if Char.isDigit c then
-        span
-            [ Attr.class "inline-block text-center font-mono font-bold text-amber-300 leading-tight"
-            , Attr.style "min-width" "1.05rem"
-            , Attr.style "padding" "0.05rem 0.2rem"
-            , Attr.style "border-radius" "0.3rem"
-            , Attr.style "border" "1px solid rgba(148, 163, 184, 0.3)"
-            , Attr.style "background" "#020617"
-            , Attr.style "box-shadow" "inset 0 2px 4px rgba(0, 0, 0, 0.6)"
-            , Attr.style "font-size" "1.05rem"
-            ]
-            [ text (String.fromChar c) ]
-
-    else
-        span [ Attr.class "font-bold text-slate-400", Attr.style "font-size" "1.1rem" ]
-            [ text (String.fromChar c) ]
-
-
-{-| Seconds a harbour's time stays in place of the metres figure.
--}
-harbourTimeSeconds : Float
-harbourTimeSeconds =
-    3
-
-
-{-| Under the counter: the boat's speed in knots and the metres to the next
-harbour; while the boat moors, a mooring hint; for a few seconds after
-docking, that harbour's time instead.
--}
-viewMetrics : Language -> CourseProgress -> SailingState -> Maybe Float -> Bool -> Html msg
-viewMetrics language progress state nextHarbourDistance canAnchor =
-    let
-        lastSplit =
-            List.reverse progress.splits |> List.head
-
-        recentSplit =
-            lastSplit
-                |> Maybe.andThen
-                    (\t ->
-                        if progress.elapsedSeconds - t < harbourTimeSeconds then
-                            Just t
-
-                        else
-                            Nothing
-                    )
-
-        distanceSlot =
-            case recentSplit of
-                Just t ->
-                    span
-                        [ Attr.class "text-emerald-300"
-                        , Attr.title (T.harbourTimeTitle language (List.length progress.splits))
-                        , Attr.attribute "data-testid" "harbour-time"
-                        ]
-                        [ text (formatCounter t) ]
-
-                Nothing ->
-                    if canAnchor then
-                        span
-                            [ Attr.class "text-amber-300 font-bold animate-pulse flex items-center gap-1"
-                            , Attr.attribute "data-testid" "mooring"
-                            ]
-                            [ FeatherIcons.anchor |> FeatherIcons.withSize 14 |> FeatherIcons.toHtml []
-                            , text (T.dropAnchorHint language)
-                            ]
-
-                    else if progress.berthSeconds > 0 then
-                        span
-                            [ Attr.class "text-amber-300"
-                            , Attr.attribute "data-testid" "mooring"
-                            ]
-                            [ text (T.mooringHint language) ]
-
-                    else
-                        case nextHarbourDistance of
-                            Just d ->
-                                span
-                                    [ Attr.class "text-slate-200"
-                                    , Attr.title (T.nextHarbourTitle language)
-                                    , Attr.attribute "data-testid" "harbour-distance"
-                                    ]
-                                    [ text (String.fromInt (round d) ++ " m") ]
-
-                            Nothing ->
-                                text ""
-    in
-    div [ Attr.class "flex items-center gap-2 text-[11px] font-black font-mono" ]
-        [ span
-            [ Attr.class "text-sky-300"
-            , Attr.title (T.speedKnotsTitle language)
-            , Attr.attribute "data-testid" "speed"
-            ]
-            [ text (knots state.speed) ]
-        , distanceSlot
-        ]
-
-
-{-| A speed in m/s as knots with one decimal, "4.2 kn".
--}
-knots : Float -> String
-knots speed =
-    let
-        tenths =
-            round (abs speed * 1.94 * 10)
-    in
-    String.fromInt (tenths // 10) ++ "." ++ String.fromInt (modBy 10 tenths) ++ " kn"
-
-
-{-| Single-word warnings under the hull bar while something is hurting it.
--}
-viewHazards : Language -> { rocks : Bool, pounding : Bool } -> Html msg
-viewHazards language hazards =
-    let
-        chip colour label =
-            span
-                [ Attr.class ("px-1.5 py-0.5 rounded text-[10px] font-black tracking-wide text-slate-950 " ++ colour)
-                , Attr.attribute "data-testid" "hazard"
-                ]
-                [ text label ]
-
-        chips =
-            List.filterMap identity
-                [ if hazards.rocks then
-                    Just (chip "bg-rose-400" (T.hazardRocks language))
-
-                  else
-                    Nothing
-                , if hazards.pounding then
-                    Just (chip "bg-amber-400" (T.hazardPounding language))
-
-                  else
-                    Nothing
-                ]
-    in
-    if List.isEmpty chips then
-        text ""
-
-    else
-        div [ Attr.class "flex flex-wrap items-center gap-1" ] chips
-
-
 holdEvents : msg -> msg -> List (Html.Attribute msg)
 holdEvents press release =
     [ Events.preventDefaultOn "pointerdown" (Decode.succeed ( press, True ))
@@ -1226,27 +916,6 @@ steerButton language actions side =
             ++ holdEvents (actions.onSteer side True) (actions.onSteer side False)
         )
         [ icon |> FeatherIcons.withSize 40 |> FeatherIcons.toHtml [] ]
-
-
-{-| The hint that tapping (or clicking) the sea fires the cannons: "Tap to
-shoot" on a touch screen, "Click to shoot" with a mouse. It dims while the
-guns reload. It does not catch pointers, so they reach the sea underneath.
--}
-shootHint : { a | cannonReady : Bool, touchShoot : Bool, language : Language } -> Html msg
-shootHint { cannonReady, touchShoot, language } =
-    span
-        [ Attr.class
-            ("pointer-events-none px-4 py-2 rounded-2xl font-black text-sm tracking-wide border-2 shadow-lg "
-                ++ (if cannonReady then
-                        "bg-brand-red/90 border-brand-red/60 text-white"
-
-                    else
-                        "bg-slate-800/80 border-slate-600 text-slate-400"
-                   )
-            )
-        , Attr.attribute "data-fire" ""
-        ]
-        [ text (T.shootHint language touchShoot) ]
 
 
 {-| Anchor button for dropping and raising anchor: bottom right on a computer,
@@ -1609,223 +1278,6 @@ viewCountdown language countdown =
                          else
                             T.goBanner language
                         )
-                    ]
-                ]
-
-        Nothing ->
-            text ""
-
-
-{-| Raise and lower the sails one level per tap (W / S on a keyboard). The
-level shows as a row of pips with its name; an overpowered sail flashes a
-warning to reef.
--}
-sailControl : { a | sailLevel : Int, state : SailingState, wind : Wind, language : Language, actions : HudActions msg } -> Html msg
-sailControl { sailLevel, state, wind, language, actions } =
-    let
-        levels =
-            List.length Physics.sailLevels
-
-        ( name, _ ) =
-            Physics.sailLevel sailLevel
-
-        overpowered =
-            Physics.overpower state.sail wind > 1.2
-
-        tap label key icon msg enabled =
-            button
-                [ Attr.title (label ++ " (" ++ key ++ ")")
-                , Attr.attribute "aria-label" label
-                , Attr.attribute "data-sail" key
-                , Attr.disabled (not enabled)
-                , Attr.style "touch-action" "none"
-                , Events.preventDefaultOn "pointerdown" (Decode.succeed ( msg, True ))
-                , Attr.class
-                    ("w-[60px] h-11 flex items-center justify-center rounded-xl border-2 shadow-lg "
-                        ++ (if enabled then
-                                "bg-slate-900/75 border-white/20 active:bg-sky-600 active:border-sky-300 text-white"
-
-                            else
-                                "bg-slate-900/40 border-white/5 text-slate-600"
-                           )
-                    )
-                ]
-                [ icon |> FeatherIcons.withSize 24 |> FeatherIcons.toHtml [] ]
-
-        pip i =
-            span
-                [ Attr.class
-                    ("inline-block w-1.5 h-2.5 rounded-sm "
-                        ++ (if i <= sailLevel && sailLevel > 0 then
-                                if overpowered then
-                                    "bg-rose-400"
-
-                                else
-                                    "bg-sky-300"
-
-                            else
-                                "bg-slate-600"
-                           )
-                    )
-                ]
-                []
-    in
-    div [ Attr.class "flex flex-col items-center gap-1", Attr.attribute "data-testid" "sail-control" ]
-        [ tap (T.sailStep language True) "W" FeatherIcons.chevronsUp actions.onRaiseSail (sailLevel < levels - 1)
-        , div
-            [ Attr.class
-                ("w-[60px] px-1 py-1 rounded-lg flex flex-col items-center gap-0.5 border "
-                    ++ (if overpowered then
-                            "bg-rose-600/80 border-rose-300 animate-pulse"
-
-                        else
-                            "bg-slate-900/80 border-white/10"
-                       )
-                )
-            , Attr.title
-                (if overpowered then
-                    T.overpoweredTitle language
-
-                 else
-                    T.sailLevelTitle language name
-                )
-            ]
-            [ span [ Attr.class "flex gap-0.5 items-end" ] (List.map pip (List.range 1 (levels - 1)))
-            , span [ Attr.class "text-[10px] font-black uppercase tracking-wide leading-none" ]
-                [ text
-                    (if overpowered then
-                        T.reefWarning language
-
-                     else
-                        T.sailLevelName language name
-                    )
-                ]
-            ]
-        , tap (T.sailStep language False) "S" FeatherIcons.chevronsDown actions.onLowerSail (sailLevel > 0)
-        ]
-
-
-{-| The hull's health as a bar with its percentage, green while sound,
-amber when damaged and red when critical.
--}
-viewHealth : Language -> Hull -> Html msg
-viewHealth language hull =
-    let
-        pct =
-            Hull.percent hull
-
-        ( barColour, textColour ) =
-            case Hull.band hull of
-                Hull.Sound ->
-                    ( "bg-emerald-400", "text-emerald-200" )
-
-                Hull.Damaged ->
-                    ( "bg-brand-yellow", "text-brand-yellow" )
-
-                Hull.Critical ->
-                    ( "bg-brand-red animate-pulse", "text-brand-red" )
-    in
-    div
-        [ Attr.class "flex items-center gap-1.5 text-[11px] font-black"
-        , Attr.attribute "data-testid" "hull"
-        , Attr.attribute "aria-label" (T.hullLabel language ++ " " ++ String.fromInt pct ++ " %")
-        , Attr.title (T.hullTitle language)
-        ]
-        [ span [ Attr.class "text-slate-300 uppercase tracking-wide" ] [ text (T.hullLabel language) ]
-        , span [ Attr.class "relative w-20 h-2.5 rounded-full bg-slate-700 overflow-hidden" ]
-            [ span
-                [ Attr.class ("absolute inset-y-0 left-0 rounded-full " ++ barColour)
-                , Attr.style "width" (String.fromInt pct ++ "%")
-                ]
-                []
-            ]
-        , span [ Attr.class ("font-mono " ++ textColour) ] [ text (String.fromInt pct ++ "%") ]
-        ]
-
-
-{-| How far the boat heels, as a level that leans with it: green while it
-sails upright, amber when pressed, red when the sail is overpowering it.
--}
-viewHeel : Language -> Float -> Html msg
-viewHeel language heel =
-    let
-        a =
-            abs heel
-
-        colour =
-            if a < 12 then
-                "text-emerald-300"
-
-            else if a < 22 then
-                "text-amber-300"
-
-            else
-                "text-rose-300"
-    in
-    div
-        [ Attr.class ("flex items-center gap-1.5 text-[11px] font-bold " ++ colour)
-        , Attr.attribute "data-testid" "heel"
-        , Attr.title (T.heelTitle language)
-        ]
-        [ span
-            [ Attr.class "inline-block w-6 h-1 rounded-full bg-current"
-            , Attr.style "transform" ("rotate(" ++ String.fromFloat (clamp -40 40 heel) ++ "deg)")
-            ]
-            []
-        , text (T.heelLabel language (round a) (a >= 22))
-        ]
-
-
-{-| Where the wind is coming from, seen from the boat.
--}
-type PointOfSail
-    = InIrons
-    | CloseHauled
-    | Reaching
-    | Running
-
-
-{-| The point of sail on a heading: within 40 degrees of the wind the boat
-is pinching into it (slow), up to 75 close-hauled, then a reach (the
-fastest) to 145, and running before the wind beyond.
--}
-pointOfSail : Wind -> Float -> PointOfSail
-pointOfSail wind heading =
-    let
-        offWind =
-            abs (Physics.angleDiff heading (wind.direction + 180))
-    in
-    if offWind < 40 then
-        InIrons
-
-    else if offWind < 75 then
-        CloseHauled
-
-    else if offWind < 145 then
-        Reaching
-
-    else
-        Running
-
-
-{-| An arrow back to the course, while the boat is far off it (the current
-carries it back too, see `Sails.Physics.courseCurrent`).
--}
-viewBackToCourse : Language -> Float -> Maybe Float -> Html msg
-viewBackToCourse language cameraYaw bearing =
-    case bearing of
-        Just b ->
-            div [ Attr.class "absolute left-0 right-0 top-[24%] flex justify-center" ]
-                [ span
-                    [ Attr.class "flex items-center gap-2 px-3 py-1.5 rounded-full bg-brand-yellow/90 text-brand font-black text-sm shadow-lg"
-                    , Attr.attribute "data-testid" "back-to-course"
-                    ]
-                    [ span
-                        [ Attr.class "inline-flex"
-                        , Attr.style "transform" ("rotate(" ++ String.fromFloat (cameraYaw - b) ++ "deg)")
-                        ]
-                        [ FeatherIcons.arrowUp |> FeatherIcons.withSize 20 |> FeatherIcons.toHtml [] ]
-                    , text (T.backToCourse language)
                     ]
                 ]
 

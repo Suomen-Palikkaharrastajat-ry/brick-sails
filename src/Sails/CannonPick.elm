@@ -1,7 +1,6 @@
 module Sails.CannonPick exposing
     ( allCannons
     , nearestFoe
-    , pickCannon
     , pickRadius
     , projectMuzzles
     , projectToScreen
@@ -89,21 +88,6 @@ projectMuzzles cam width height state muzzles =
                 |> Maybe.map (\s -> ( mz, s ))
         )
         muzzles
-
-
-{-| The cannon a tap at `tap` (screen pixels) lands on: the muzzle nearest
-the tap on screen within `pickRadius`, or Nothing.
--}
-pickCannon :
-    { eye : Vec3, target : Vec3 }
-    -> Int
-    -> Int
-    -> SailingState
-    -> List { a | position : Vec3 }
-    -> { x : Float, y : Float }
-    -> Maybe { a | position : Vec3 }
-pickCannon cam width height state muzzles tap =
-    selectCannon state Nothing (tapCandidates cam width height state muzzles tap)
 
 
 {-| The cannons a tap at `tap` (screen pixels) is near: those whose

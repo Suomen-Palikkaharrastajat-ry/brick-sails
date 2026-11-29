@@ -21,8 +21,6 @@ import Sails.Types
         , StandardState(..)
         , carriedBySlot
         , isAtCitadel
-        , isAtSea
-        , standardFaction
         , standardForCarrier
         )
 import Test exposing (Test, describe, test)
@@ -47,29 +45,13 @@ suite : Test
 suite =
     describe "Regalia Raid (War of the Three Ensigns CTF)"
         [ describe "standard state and helper functions"
-            [ test "standardFaction returns the faction for any standard state" <|
-                \_ ->
-                    Expect.all
-                        [ \_ -> Expect.equal Pirates (standardFaction (AtCitadel Pirates))
-                        , \_ -> Expect.equal BlueCoats (standardFaction (CarriedBy 1 BlueCoats))
-                        , \_ -> Expect.equal RedCoats (standardFaction (AtSea RedCoats (vec3 10 0 20) 15.0))
-                        ]
-                        ()
-            , test "isAtCitadel identifies citadel standards correctly" <|
+            [ test "isAtCitadel identifies citadel standards correctly" <|
                 \_ ->
                     Expect.all
                         [ \_ -> Expect.equal True (isAtCitadel Pirates (AtCitadel Pirates))
                         , \_ -> Expect.equal False (isAtCitadel BlueCoats (AtCitadel Pirates))
                         , \_ -> Expect.equal False (isAtCitadel Pirates (CarriedBy 1 Pirates))
                         , \_ -> Expect.equal False (isAtCitadel Pirates (AtSea Pirates (vec3 0 0 0) 0))
-                        ]
-                        ()
-            , test "isAtSea identifies floating standards correctly" <|
-                \_ ->
-                    Expect.all
-                        [ \_ -> Expect.equal True (isAtSea (AtSea BlueCoats (vec3 10 0 20) 5.0))
-                        , \_ -> Expect.equal False (isAtSea (AtCitadel BlueCoats))
-                        , \_ -> Expect.equal False (isAtSea (CarriedBy 1 BlueCoats))
                         ]
                         ()
             , test "carriedBySlot and standardForCarrier identify ship carriers" <|

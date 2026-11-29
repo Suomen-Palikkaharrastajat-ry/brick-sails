@@ -45,16 +45,10 @@ suite =
                 T.allPhrases
             )
         , describe "Game names shown in the player's language"
-            [ test "every built-in boat has a Finnish name and description" <|
+            [ test "every built-in boat has a Finnish name" <|
                 \_ ->
                     Boats.all
-                        |> List.filter
-                            (\b ->
-                                T.boatName Fi b.name
-                                    == b.name
-                                    || T.boatDescription Fi b.description
-                                    == b.description
-                            )
+                        |> List.filter (\b -> T.boatName Fi b.name == b.name)
                         |> List.map .name
                         |> Expect.equal []
             , test "boat names stay English in English" <|
@@ -65,34 +59,10 @@ suite =
                         |> List.map Tuple.first
                         |> List.filter (\name -> T.sailLevelName Fi name == name)
                         |> Expect.equal []
-            , test "a loaded build's description keeps its title" <|
-                \_ -> Expect.equal "Rakennelmasi: Pole" (T.boatDescription Fi "Your build: Pole")
             , test "a too-big build keeps its part counts in Finnish" <|
                 \_ ->
                     T.shipLoadError Fi "That build is too big to sail here (900 parts, at most 400)."
                         |> Expect.equal "Rakennelma on liian suuri purjehdittavaksi (900 osaa, enintään 400)."
-            , test "factions have Finnish and English names" <|
-                \_ ->
-                    Expect.all
-                        [ \_ -> Expect.equal "Merirosvot" (T.factionName Fi Pirates)
-                        , \_ -> Expect.equal "Pirates" (T.factionName En Pirates)
-                        , \_ -> Expect.equal "Sinitakit" (T.factionName Fi BlueCoats)
-                        , \_ -> Expect.equal "BlueCoats" (T.factionName En BlueCoats)
-                        , \_ -> Expect.equal "Punitakit" (T.factionName Fi RedCoats)
-                        , \_ -> Expect.equal "RedCoats" (T.factionName En RedCoats)
-                        ]
-                        ()
-            , test "citadels have Finnish and English names" <|
-                \_ ->
-                    Expect.all
-                        [ \_ -> Expect.equal "Salakuljettajan poukama" (T.citadelName Fi Pirates)
-                        , \_ -> Expect.equal "Smuggler's Reach" (T.citadelName En Pirates)
-                        , \_ -> Expect.equal "Kuvernöörin ankkuripaikka" (T.citadelName Fi BlueCoats)
-                        , \_ -> Expect.equal "Governor's Anchorage" (T.citadelName En BlueCoats)
-                        , \_ -> Expect.equal "Port Royal Palikka" (T.citadelName Fi RedCoats)
-                        , \_ -> Expect.equal "Port Royal Brick" (T.citadelName En RedCoats)
-                        ]
-                        ()
             , test "standard toasts have Finnish and English phrases" <|
                 \_ ->
                     Expect.all

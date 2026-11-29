@@ -16,7 +16,6 @@ module Sails.Hull exposing
     , hurtBelow
     , knockDamage
     , maxHealth
-    , noKnocks
     , percent
     , repair
     , repairDelay
@@ -72,11 +71,6 @@ type alias Knocks =
     , cannonHits : Int
     , roughSea : Float
     }
-
-
-noKnocks : Knocks
-noKnocks =
-    { rock = Nothing, cannonHits = 0, roughSea = 0 }
 
 
 {-| Health a knock on rock takes off at an impact speed in m/s: none below

@@ -4,12 +4,8 @@ module Sails.I18n exposing
     , anchorDroppedToast
     , anchorWeighedToast
     , backToBoats
-    , backToCourse
     , bandLandedToast
-    , bestLine
     , biomeName
-    , blueCoatsName
-    , boatDescription
     , boatName
     , buildHistoryAge
     , buildHistoryCurrent
@@ -19,7 +15,6 @@ module Sails.I18n exposing
     , buildHistoryRestored
     , buildOwnShip
     , byChance
-    , citadelName
     , clipboardDenied
     , clipboardEmpty
     , clipboardUnavailable
@@ -27,13 +22,10 @@ module Sails.I18n exposing
     , coinsGained
     , coinsLabel
     , coinsScoreLabel
-    , controlsHint
     , copyButton
     , copyLink
     , copyRoomLink
     , copyShareLink
-    , countdownHint
-    , courseTab
     , crewHeading
     , crewHeadline
     , crewTimeLabel
@@ -41,16 +33,12 @@ module Sails.I18n exposing
     , difficultyLabel
     , difficultyName
     , dropAnchor
-    , dropAnchorHint
     , editSeed
     , editShipButton
-    , exitRace
     , factionBoardingToast
-    , factionName
     , factionSunkToast
     , finalTimeLabel
     , finishToast
-    , finishedBadge
     , fireButton
     , fireTitle
     , fromFlag
@@ -59,60 +47,36 @@ module Sails.I18n exposing
     , goBanner
     , graphicsFailed
     , graphicsRestoring
-    , gridHost
-    , gridHostDesc
     , groupDisabledLabel
     , groupLockedLabel
     , groupOpenLabel
-    , harbourAria
-    , harbourCount
     , harbourHitToast
     , harbourSmashedToast
-    , harbourTimeTitle
     , harbourToast
-    , hazardPounding
-    , hazardRocks
     , headline
-    , heelLabel
-    , heelTitle
     , hitToast
     , hostTitle
     , hullDamagedToast
     , hullLabel
     , hullStateText
-    , hullTitle
     , joinRace
-    , joinRaceDesc
-    , joinRaceTitle
     , landPartyButton
     , landPartyHelp
     , landPartyHint
     , landTreasureStat
     , loadingBricks
-    , loadingShips
-    , mainMenuButton
     , mapPickerLabels
     , mapTitle
     , mapWeatherName
-    , mooringHint
+    , musicLabel
     , muteLabel
-    , newMapButton
     , newPersonalBest
     , nextGoal
-    , nextHarbourTitle
     , openPasted
-    , overpoweredTitle
     , partyCaughtToast
     , pasteFromClipboard
     , pastePlaceholder
-    , personalBestLine
     , personalBestShort
-    , pirateSunkToast
-    , piratesBoardedToast
-    , piratesName
-    , piratesSunkToast
-    , playerCount
-    , pointOfSailText
     , qrCameraFailed
     , qrScanButton
     , qrScanNotABuild
@@ -124,29 +88,20 @@ module Sails.I18n exposing
     , qrScanRoomLink
     , qrShareCaption
     , qrTooLarge
-    , raceStatus
     , readyMadeHulls
-    , redCoatsName
     , reefScrapeToast
-    , reefWarning
     , removeBuildLabel
-    , restartRace
     , restoreBuildLabel
     , resumedVoyageToast
     , returnToShipButton
-    , rollWorld
     , roomCodeLabel
     , roomCodePlaceholder
-    , roomLabel
     , roomQrButton
     , roomQrCaption
     , roomQrTitle
     , sailAgain
     , sailLevelName
-    , sailLevelTitle
     , sailStatusLabel
-    , sailStep
-    , sailingStat
     , seasonName
     , setSail
     , shareCodeLabel
@@ -158,11 +113,8 @@ module Sails.I18n exposing
     , shipsSunkStat
     , shipwrecked
     , shipwreckedText
-    , shootHint
     , slotLabel
     , slotOpen
-    , spaceKey
-    , speedKnotsTitle
     , speedLabel
     , standardDroppedToast
     , standardRepatriatedToast
@@ -170,22 +122,16 @@ module Sails.I18n exposing
     , starsAria
     , startRace
     , steerLabel
-    , subtitle
     , title
     , toCode
-    , townName
     , treasureStat
     , treasureToast
     , turnLabel
-    , twoPlayerHost
-    , twoPlayerHostDesc
     , walkButton
     , walkKeysHelp
     , weatherName
     , weighAnchor
     , windDirection
-    , windLabel
-    , worldTab
     , you
     )
 
@@ -263,11 +209,6 @@ title : Language -> String
 title lang =
     -- The game name is the same in both languages, so it is not a translated phrase.
     pick lang "Maata näkyvissä!" "Maata näkyvissä!"
-
-
-subtitle : Language -> String
-subtitle lang =
-    pick lang "Leluveneiden meriseikkailu" "Toy boat sea adventure"
 
 
 {-| Name of a map biome (the same words as Brick Racer's, as a map code
@@ -384,13 +325,6 @@ difficultyName lang difficulty =
             pick lang "Paljon vihollislaivoja" "Many hostile ships"
 
 
-{-| Results button that rolls a new seed with the same picks.
--}
-newMapButton : Language -> String
-newMapButton lang =
-    pick lang "Uusi kartta" "New map"
-
-
 {-| Shown name of a boat. Built-in boats keep their English `name` as their
 key; a loaded build is "Your ship".
 -}
@@ -422,39 +356,6 @@ boatName lang name =
                     name
 
 
-{-| Shown description of a boat (see `Sails.Boats`).
--}
-boatDescription : Language -> String -> String
-boatDescription lang description =
-    case lang of
-        En ->
-            description
-
-        Fi ->
-            case description of
-                "Balanced all-rounder." ->
-                    "Tasapainoinen monitoimija."
-
-                "Nimble: turns on a stud." ->
-                    "Ketterä: kääntyy nupin päällä."
-
-                "Two masts, quick on a reach." ->
-                    "Kaksi mastoa, nopea sivutuulessa."
-
-                "Fastest, but turns wide." ->
-                    "Nopein, mutta kääntyy laajalla kaarella."
-
-                "Your own build." ->
-                    "Oma rakennelmasi."
-
-                _ ->
-                    if String.startsWith "Your build: " description then
-                        "Rakennelmasi: " ++ String.dropLeft (String.length "Your build: ") description
-
-                    else
-                        description
-
-
 loadingBricks : Language -> Int -> Int -> String
 loadingBricks lang loaded total =
     pick lang "Ladataan palikoita " "Loading bricks "
@@ -472,24 +373,21 @@ muteLabel lang muted =
         pick lang "Mykistä" "Mute"
 
 
+{-| The music button's label, in the same action wording as `muteLabel`:
+"Music off" while the music plays, "Music on" once it is muted.
+-}
+musicLabel : Language -> Bool -> String
+musicLabel lang muted =
+    if muted then
+        pick lang "Musiikki päälle" "Music on"
+
+    else
+        pick lang "Musiikki pois" "Music off"
+
+
 stars : Int -> String
 stars n =
     String.repeat n "★" ++ String.repeat (3 - n) "☆"
-
-
-{-| Best coins line of the Shipyard, with its stars.
--}
-personalBestLine : Language -> Int -> Int -> String
-personalBestLine lang coins starCount =
-    pick lang "Paras " "Best " ++ coinCount lang coins ++ " · " ++ stars starCount
-
-
-{-| Goal line of the Shipyard while the course has no best run yet: the
-coins for 3 stars.
--}
-bestLine : Language -> Int -> String
-bestLine lang target =
-    pick lang "3 tähteä: " "3 stars at " ++ coinCount lang target
 
 
 {-| A number of gold coins, such as "25 kolikkoa" or "25 coins".
@@ -526,19 +424,6 @@ coinsScoreLabel lang =
     pick lang "Kultaa saaliina" "Gold won"
 
 
-controlsHint : Language -> Bool -> String
-controlsHint lang tilt =
-    if tilt then
-        pick lang
-            "Kallista puhelinta ohjataksesi. ⇑ ⇓ nostaa ja laskee purjetta. Napauta tai klikkaa ampuaksesi, kun olet lähellä merirosvolaivoja, kapteeni."
-            "Tilt the phone to steer. ⇑ ⇓ raise and lower the sail. Tap to shoot when you're near pirate ships, captain."
-
-    else
-        pick lang
-            "Pidä ◀ ▶ (tai nuolinäppäimiä) pohjassa ohjataksesi. Nosta / laske purjetta ⇑ ⇓ (W / S). Napauta tai klikkaa ampuaksesi (välilyönti) merirosvolaivojen lähellä."
-            "Hold ◀ ▶ (or arrow keys) to steer. Raise / lower sail with ⇑ ⇓ (W / S). Tap or click (Space) to shoot nearby pirate ships."
-
-
 speedLabel : Language -> String
 speedLabel lang =
     pick lang "Nopeus" "Speed"
@@ -552,16 +437,6 @@ turnLabel lang =
 setSail : Language -> String
 setSail lang =
     pick lang "Purjehdi" "Set sail"
-
-
-twoPlayerHost : Language -> String
-twoPlayerHost lang =
-    pick lang "Kaksinpeli" "Host 2-player"
-
-
-gridHost : Language -> String
-gridHost lang =
-    pick lang "Moninpeli (8)" "Host 8-player"
 
 
 {-| Tooltip of a host button.
@@ -581,11 +456,6 @@ roomCodePlaceholder lang =
 roomCodeLabel : Language -> String
 roomCodeLabel lang =
     pick lang "Huoneen koodi" "Room code"
-
-
-joinRaceTitle : Language -> String
-joinRaceTitle lang =
-    pick lang "Liity avattuun seikkailuun" "Join a hosted voyage"
 
 
 joinRace : Language -> String
@@ -662,31 +532,6 @@ unseaworthyReason reason =
 -- HUD
 
 
-pointOfSailText : Language -> { inIrons : Bool, closeHauled : Bool, reaching : Bool } -> String
-pointOfSailText lang p =
-    if p.inIrons then
-        pick lang "Vastatuuli: käänny pois" "Into wind: turn away"
-
-    else if p.closeHauled then
-        pick lang "Kryssi" "Close-hauled"
-
-    else if p.reaching then
-        pick lang "Sivutuuli: nopein" "Reach: fastest"
-
-    else
-        pick lang "Myötätuuli" "Running"
-
-
-harbourAria : Language -> String
-harbourAria lang =
-    pick lang "Satamat" "Harbours"
-
-
-harbourCount : Language -> Int -> Int -> String
-harbourCount lang n total =
-    pick lang "Satama " "Harbour " ++ String.fromInt n ++ "/" ++ String.fromInt total
-
-
 windDirection : Language -> String
 windDirection lang =
     pick lang "Tuulen suunta" "Wind direction"
@@ -718,11 +563,6 @@ weatherName lang name =
                     name
 
 
-restartRace : Language -> String
-restartRace lang =
-    pick lang "Aloita seikkailu alusta" "Restart voyage"
-
-
 {-| Toast when a voyage is resumed after a browser crash
 (`Main`, from the saved voyage snapshot).
 -}
@@ -734,13 +574,6 @@ resumedVoyageToast lang =
 backToBoats : Language -> String
 backToBoats lang =
     pick lang "Takaisin veneisiin" "Back to boats"
-
-
-{-| The button that leaves the race, shown once the boat has stopped.
--}
-exitRace : Language -> String
-exitRace lang =
-    pick lang "Poistu" "Exit"
 
 
 steerLabel : Language -> Bool -> String
@@ -757,25 +590,6 @@ fireTitle lang =
     pick lang "Ammu tykeillä" "Fire cannons"
 
 
-{-| What tapping or clicking the sea does, as a hint: "Tap to shoot" on a
-touch screen, "Click to shoot" with a mouse.
--}
-shootHint : Language -> Bool -> String
-shootHint lang touch =
-    if touch then
-        pick lang "Napauta ampuaksesi" "Tap to shoot"
-
-    else
-        pick lang "Klikkaa ampuaksesi" "Click to shoot"
-
-
-{-| The space bar, as named in a keyboard hint.
--}
-spaceKey : Language -> String
-spaceKey lang =
-    pick lang "välilyönti" "Space"
-
-
 {-| Text of the FIRE button: fire when loaded, reloading otherwise.
 -}
 fireButton : Language -> Bool -> String
@@ -790,24 +604,6 @@ fireButton lang ready =
 goBanner : Language -> String
 goBanner lang =
     pick lang "ANKKURIT YLÖS!" "ANCHORS AWEIGH!"
-
-
-countdownHint : Language -> String
-countdownHint lang =
-    pick lang
-        "Purjehdi tuulen mukana jokaiseen satamaan vuorollaan: hidasta hehkuvan renkaan sisällä ja kiinnity. Upota merirosvoja, löydä aarteita ja kerää kultakolikoita."
-        "Sail with the wind to each harbour in turn: slow down inside the glowing ring to moor. Sink pirates, find treasure and win gold coins."
-
-
-{-| The sail buttons: raise (True) or lower (False).
--}
-sailStep : Language -> Bool -> String
-sailStep lang raise =
-    if raise then
-        pick lang "Nosta purjetta" "Raise sail"
-
-    else
-        pick lang "Laske purjetta" "Lower sail"
 
 
 {-| Shown name of a sail setting (`Sails.Physics.sailLevels` names them in
@@ -840,26 +636,11 @@ sailLevelName lang name =
                     name
 
 
-sailLevelTitle : Language -> String -> String
-sailLevelTitle lang name =
-    pick lang "Purje: " "Sail: " ++ sailLevelName lang name
-
-
 {-| Label of the sail badge in the top-left corner of the HUD.
 -}
 sailStatusLabel : Language -> String
 sailStatusLabel lang =
     pick lang "Purjeet" "Sails"
-
-
-overpoweredTitle : Language -> String
-overpoweredTitle lang =
-    pick lang "Liikaa purjetta: laske purjetta" "Overpowered: lower the sail"
-
-
-reefWarning : Language -> String
-reefWarning lang =
-    pick lang "Reivaa!" "Reef!"
 
 
 hullLabel : Language -> String
@@ -884,66 +665,6 @@ hullStateText lang state =
 
         _ ->
             pick lang "Kunnossa" "OK"
-
-
-hullTitle : Language -> String
-hullTitle lang =
-    pick lang
-        "Runko: kivet, tykinkuulat ja myrskyaallot kuluttavat sitä; se korjaantuu, kun sitä ei rasiteta"
-        "Hull: rocks, cannonballs and storm waves wear it down; it mends when left alone"
-
-
-{-| How far the boat heels, with a warning to ease the sail when it is hard
-over.
--}
-heelLabel : Language -> Int -> Bool -> String
-heelLabel lang degrees hard =
-    pick lang "Kallistuma " "Heel "
-        ++ String.fromInt degrees
-        ++ "°"
-        ++ (if hard then
-                pick lang " · löysää purjetta" " · ease the sail"
-
-            else
-                ""
-           )
-
-
-{-| Single-word hazard warnings under the hull bar: the boat has struck
-rock, or a storm sea is pounding the hull.
--}
-hazardRocks : Language -> String
-hazardRocks lang =
-    pick lang "KARI" "ROCKS"
-
-
-hazardPounding : Language -> String
-hazardPounding lang =
-    pick lang "AALLOKKO" "POUNDING"
-
-
-speedKnotsTitle : Language -> String
-speedKnotsTitle lang =
-    pick lang "Nopeus solmuina" "Speed in knots"
-
-
-nextHarbourTitle : Language -> String
-nextHarbourTitle lang =
-    pick lang "Matka seuraavaan satamaan" "Distance to the next harbour"
-
-
-{-| Tooltip of the harbour time that shows for a few seconds after docking.
--}
-harbourTimeTitle : Language -> Int -> String
-harbourTimeTitle lang n =
-    pick lang ("Aika satamassa " ++ String.fromInt n) ("Time at harbour " ++ String.fromInt n)
-
-
-{-| Shown in place of the distance while the boat is mooring at a harbour.
--}
-mooringHint : Language -> String
-mooringHint lang =
-    pick lang "Kiinnitetään…" "Mooring…"
 
 
 {-| Drop anchor button label and tooltip.
@@ -1039,23 +760,6 @@ graphicsFailed lang =
     pick lang "Grafiikkaa ei voitu palauttaa" "Graphics could not be restored"
 
 
-{-| Mooring prompt when in harbour ready to drop anchor.
--}
-dropAnchorHint : Language -> String
-dropAnchorHint lang =
-    pick lang "Laske ankkuri" "Drop anchor"
-
-
-heelTitle : Language -> String
-heelTitle lang =
-    pick lang "Kallistuma: laske purjetta, jos vene kallistuu rajusti" "Heel: lower the sail if the boat leans over hard"
-
-
-backToCourse : Language -> String
-backToCourse lang =
-    pick lang "Takaisin reitille" "Back on course"
-
-
 shipwrecked : Language -> String
 shipwrecked lang =
     pick lang "Haaksirikko!" "Shipwrecked!"
@@ -1073,25 +777,11 @@ sailAgain lang =
     pick lang "Uudestaan" "Sail again"
 
 
-{-| The finish screen's button back to the main menu (the shipyard).
--}
-mainMenuButton : Language -> String
-mainMenuButton lang =
-    pick lang "Valikkoon" "Main menu"
-
-
 {-| Label of the time sailed on the finish screen (shown, not ranked).
 -}
 finalTimeLabel : Language -> String
 finalTimeLabel lang =
     pick lang "Aika" "Time"
-
-
-{-| Finish screen stat: time spent sailing.
--}
-sailingStat : Language -> String
-sailingStat lang =
-    pick lang "Purjehdus" "Sailing"
 
 
 {-| Finish screen stat: patrol ships sunk.
@@ -1256,29 +946,6 @@ ghostShipBanishedToast lang =
     pick lang "Aavelaiva karkotettu!" "Ghost Ship banished!"
 
 
-{-| A pirate ship came alongside and boarded the boat.
-Kept for backwards compatibility.
--}
-piratesBoardedToast : Language -> String
-piratesBoardedToast lang =
-    factionBoardingToast Pirates lang
-
-
-{-| A cannon ball sank a pirate ship, with the coins it won.
-Kept for backwards compatibility.
--}
-pirateSunkToast : Language -> Int -> String
-pirateSunkToast lang coins =
-    factionSunkToast Pirates lang ++ " " ++ coinsGained lang coins
-
-
-{-| Alias for pirateSunkToast. Kept for backwards compatibility.
--}
-piratesSunkToast : Language -> Int -> String
-piratesSunkToast =
-    pirateSunkToast
-
-
 {-| A cannon ball hit a harbour's pier, which takes `left` more hits.
 -}
 harbourHitToast : Language -> Int -> String
@@ -1364,15 +1031,6 @@ personalBestShort lang coins =
 -- MULTIPLAYER
 
 
-{-| Ships of other players that are still on their way, by player slot.
--}
-loadingShips : Language -> List Int -> String
-loadingShips lang slots =
-    pick lang "Ladataan laivaa: " "Loading ship: "
-        ++ String.join ", " (List.map (\s -> "P" ++ String.fromInt s) slots)
-        ++ "…"
-
-
 copyRoomLink : Language -> String
 copyRoomLink lang =
     pick lang "Kopioi huoneen linkki" "Copy room link"
@@ -1386,33 +1044,6 @@ copyLink lang =
 startRace : Language -> String
 startRace lang =
     pick lang "LÄHDE SEIKKAILUUN" "SET SAIL"
-
-
-roomLabel : Language -> String -> String
-roomLabel lang code =
-    pick lang "HUONE: " "ROOM: " ++ code
-
-
-playerCount : Language -> Int -> Int -> String
-playerCount lang n most =
-    String.fromInt n ++ "/" ++ String.fromInt most ++ pick lang " pelaajaa" " players"
-
-
-{-| Status of a running room on the host's header: counting down (`Just n`),
-racing or finished.
--}
-raceStatus : Language -> { countdown : Maybe Int, finished : Bool } -> String
-raceStatus lang s =
-    case s.countdown of
-        Just n ->
-            pick lang "LÄHTÖ " "SAILING IN " ++ String.fromInt n ++ "..."
-
-        Nothing ->
-            if s.finished then
-                pick lang "KOKO MIEHISTÖ SATAMASSA" "WHOLE CREW IN PORT"
-
-            else
-                pick lang "SEIKKAILU KÄYNNISSÄ" "VOYAGE UNDER WAY"
 
 
 slotLabel : Language -> Int -> String
@@ -1430,11 +1061,6 @@ slotOpen lang slot =
 you : Language -> String
 you lang =
     pick lang "(sinä)" "(you)"
-
-
-finishedBadge : Language -> String
-finishedBadge lang =
-    pick lang "SATAMASSA" "IN PORT"
 
 
 {-| Headline of a room's finish screen while crewmates are still at sea:
@@ -1476,93 +1102,6 @@ crewTimeLabel lang inPort total =
 
 
 -- FACTIONS & STRONGHOLDS
-
-
-{-| Shown name of a faction in the War of the Three Ensigns.
--}
-factionName : Language -> Faction -> String
-factionName lang faction =
-    case faction of
-        Pirates ->
-            piratesName lang
-
-        BlueCoats ->
-            blueCoatsName lang
-
-        RedCoats ->
-            redCoatsName lang
-
-
-{-| Pirate faction name.
--}
-piratesName : Language -> String
-piratesName lang =
-    pick lang "Merirosvot" "Pirates"
-
-
-{-| BlueCoats faction name.
--}
-blueCoatsName : Language -> String
-blueCoatsName lang =
-    pick lang "Sinitakit" "BlueCoats"
-
-
-{-| RedCoats faction name.
--}
-redCoatsName : Language -> String
-redCoatsName lang =
-    pick lang "Punitakit" "RedCoats"
-
-
-{-| Shown name of each faction's stronghold citadel.
--}
-citadelName : Language -> Faction -> String
-citadelName lang faction =
-    case faction of
-        Pirates ->
-            pick lang "Salakuljettajan poukama" "Smuggler's Reach"
-
-        BlueCoats ->
-            pick lang "Kuvernöörin ankkuripaikka" "Governor's Anchorage"
-
-        RedCoats ->
-            pick lang "Port Royal Palikka" "Port Royal Brick"
-
-
-{-| Shown name of an archipelago settlement or harbor town.
--}
-townName : Language -> String -> String
-townName lang name =
-    case ( lang, name ) of
-        ( Fi, "Smuggler's Reach" ) ->
-            "Salakuljettajan poukama"
-
-        ( En, "Smuggler's Reach" ) ->
-            "Smuggler's Reach"
-
-        ( Fi, "Governor's Anchorage" ) ->
-            "Kuvernöörin ankkuripaikka"
-
-        ( En, "Governor's Anchorage" ) ->
-            "Governor's Anchorage"
-
-        ( Fi, "Port Royal Brick" ) ->
-            "Port Royal Palikka"
-
-        ( En, "Port Royal Brick" ) ->
-            "Port Royal Brick"
-
-        ( Fi, "Tortuga Cove" ) ->
-            "Tortugan poukama"
-
-        ( En, "Tortuga Cove" ) ->
-            "Tortuga Cove"
-
-        _ ->
-            name
-
-
-
 -- CHECKS
 
 
@@ -1571,56 +1110,33 @@ check that none is missing (see `tests/LanguageTest.elm`).
 -}
 allPhrases : List ( String, Language -> String )
 allPhrases =
-    [ ( "subtitle", subtitle )
-    , ( "biome Desert", \l -> biomeName l Desert )
+    [ ( "biome Desert", \l -> biomeName l Desert )
     , ( "season Winter", \l -> seasonName l Winter )
     , ( "map weather Snow", \l -> mapWeatherName l Snow )
-    , ( "newMapButton", newMapButton )
     , ( "difficultyLabel", difficultyLabel )
     , ( "difficulty NoNpcs", \l -> difficultyName l NoNpcs )
     , ( "difficulty FriendlyNpcs", \l -> difficultyName l FriendlyNpcs )
     , ( "difficulty FewHostile", \l -> difficultyName l FewHostile )
     , ( "difficulty Hostile", \l -> difficultyName l Hostile )
-    , ( "faction Pirates", \l -> factionName l Pirates )
-    , ( "faction BlueCoats", \l -> factionName l BlueCoats )
-    , ( "faction RedCoats", \l -> factionName l RedCoats )
-    , ( "citadel Pirates", \l -> citadelName l Pirates )
-    , ( "citadel BlueCoats", \l -> citadelName l BlueCoats )
-    , ( "citadel RedCoats", \l -> citadelName l RedCoats )
-    , ( "town Tortuga Cove", \l -> townName l "Tortuga Cove" )
-    , ( "town Smuggler's Reach", \l -> townName l "Smuggler's Reach" )
-    , ( "town Governor's Anchorage", \l -> townName l "Governor's Anchorage" )
-    , ( "town Port Royal Brick", \l -> townName l "Port Royal Brick" )
     , ( "boatName Sloop", \l -> boatName l "Sloop" )
     , ( "boatName Cutter", \l -> boatName l "Cutter" )
     , ( "boatName Schooner", \l -> boatName l "Schooner" )
     , ( "boatName Catamaran", \l -> boatName l "Catamaran" )
     , ( "boatName Your ship", \l -> boatName l "Your ship" )
-    , ( "boatDescription Sloop", \l -> boatDescription l "Balanced all-rounder." )
-    , ( "boatDescription Cutter", \l -> boatDescription l "Nimble: turns on a stud." )
-    , ( "boatDescription Schooner", \l -> boatDescription l "Two masts, quick on a reach." )
-    , ( "boatDescription Catamaran", \l -> boatDescription l "Fastest, but turns wide." )
-    , ( "boatDescription own", \l -> boatDescription l "Your own build." )
-    , ( "boatDescription build", \l -> boatDescription l "Your build: Pole" )
     , ( "loadingBricks", \l -> loadingBricks l 1 2 )
     , ( "muteLabel muted", \l -> muteLabel l True )
     , ( "muteLabel unmuted", \l -> muteLabel l False )
-    , ( "personalBestLine", \l -> personalBestLine l 60 2 )
-    , ( "bestLine", \l -> bestLine l 75 )
+    , ( "musicLabel muted", \l -> musicLabel l True )
+    , ( "musicLabel playing", \l -> musicLabel l False )
     , ( "coinsGained", \l -> coinsGained l 10 )
     , ( "coinsLabel", coinsLabel )
     , ( "coinsScoreLabel", coinsScoreLabel )
-    , ( "controlsHint tilt", \l -> controlsHint l True )
-    , ( "controlsHint buttons", \l -> controlsHint l False )
     , ( "speedLabel", speedLabel )
     , ( "turnLabel", turnLabel )
     , ( "setSail", setSail )
-    , ( "twoPlayerHost", twoPlayerHost )
-    , ( "gridHost", gridHost )
     , ( "hostTitle", \l -> hostTitle l 2 )
     , ( "roomCodePlaceholder", roomCodePlaceholder )
     , ( "roomCodeLabel", roomCodeLabel )
-    , ( "joinRaceTitle", joinRaceTitle )
     , ( "joinRace", joinRace )
     , ( "shipLoadError empty", \l -> shipLoadError l "Paste a build link first." )
     , ( "shipLoadError damaged", \l -> shipLoadError l "That build link is damaged and could not be read." )
@@ -1629,59 +1145,33 @@ allPhrases =
     , ( "shipLoadError too big", \l -> shipLoadError l "That build is too big to sail here (900 parts, at most 400)." )
     , ( "shipLoadError not a boat", \l -> shipLoadError l "Not a boat: Ship has insufficient hull volume to float upright." )
     , ( "shipLoadError file", \l -> shipLoadError l "Could not open that file: x" )
-    , ( "pointOfSail inIrons", \l -> pointOfSailText l { inIrons = True, closeHauled = False, reaching = False } )
-    , ( "pointOfSail closeHauled", \l -> pointOfSailText l { inIrons = False, closeHauled = True, reaching = False } )
-    , ( "pointOfSail reaching", \l -> pointOfSailText l { inIrons = False, closeHauled = False, reaching = True } )
-    , ( "pointOfSail running", \l -> pointOfSailText l { inIrons = False, closeHauled = False, reaching = False } )
-    , ( "harbourAria", harbourAria )
     , ( "harbourHitToast", \l -> harbourHitToast l 3 )
     , ( "harbourHitToast one", \l -> harbourHitToast l 1 )
     , ( "harbourSmashedToast", harbourSmashedToast )
-    , ( "harbourCount", \l -> harbourCount l 1 7 )
     , ( "windDirection", windDirection )
     , ( "weather Squall", \l -> weatherName l "Squall" )
     , ( "weather Thunderstorm", \l -> weatherName l "Thunderstorm" )
     , ( "weather Calm", \l -> weatherName l "Calm before the storm" )
     , ( "weather Clearing", \l -> weatherName l "Clearing" )
-    , ( "restartRace", restartRace )
     , ( "resumedVoyageToast", resumedVoyageToast )
     , ( "backToBoats", backToBoats )
-    , ( "exitRace", exitRace )
     , ( "steerLabel left", \l -> steerLabel l True )
     , ( "steerLabel right", \l -> steerLabel l False )
     , ( "fireTitle", fireTitle )
-    , ( "spaceKey", spaceKey )
     , ( "fireButton ready", \l -> fireButton l True )
     , ( "fireButton loading", \l -> fireButton l False )
-    , ( "shootHint tap", \l -> shootHint l True )
-    , ( "shootHint click", \l -> shootHint l False )
     , ( "goBanner", goBanner )
-    , ( "countdownHint", countdownHint )
-    , ( "sailStep raise", \l -> sailStep l True )
-    , ( "sailStep lower", \l -> sailStep l False )
     , ( "sailLevel Down", \l -> sailLevelName l "Down" )
     , ( "sailLevel Storm", \l -> sailLevelName l "Storm" )
     , ( "sailLevel Reefed", \l -> sailLevelName l "Reefed" )
     , ( "sailLevel Full", \l -> sailLevelName l "Full" )
     , ( "sailLevel Press", \l -> sailLevelName l "Press" )
-    , ( "sailLevelTitle", \l -> sailLevelTitle l "Full" )
     , ( "sailStatusLabel", sailStatusLabel )
-    , ( "overpoweredTitle", overpoweredTitle )
-    , ( "reefWarning", reefWarning )
     , ( "hullLabel", hullLabel )
-    , ( "hullTitle", hullTitle )
     , ( "hullState ok", \l -> hullStateText l "ok" )
     , ( "hullState yellow", \l -> hullStateText l "yellow" )
     , ( "hullState hurt", \l -> hullStateText l "hurt" )
     , ( "hullState red", \l -> hullStateText l "red" )
-    , ( "heelLabel", \l -> heelLabel l 25 True )
-    , ( "heelTitle", heelTitle )
-    , ( "hazardRocks", hazardRocks )
-    , ( "hazardPounding", hazardPounding )
-    , ( "speedKnotsTitle", speedKnotsTitle )
-    , ( "nextHarbourTitle", nextHarbourTitle )
-    , ( "harbourTimeTitle", \l -> harbourTimeTitle l 2 )
-    , ( "mooringHint", mooringHint )
     , ( "dropAnchor", dropAnchor )
     , ( "weighAnchor", weighAnchor )
     , ( "anchorDroppedToast", anchorDroppedToast )
@@ -1694,15 +1184,9 @@ allPhrases =
     , ( "walkKeysHelp", walkKeysHelp )
     , ( "graphicsRestoring", graphicsRestoring )
     , ( "graphicsFailed", graphicsFailed )
-    , ( "dropAnchorHint", dropAnchorHint )
-    , ( "backToCourse", backToCourse )
     , ( "shipwrecked", shipwrecked )
     , ( "shipwreckedText", shipwreckedText )
     , ( "sailAgain", sailAgain )
-    , ( "mainMenuButton", mainMenuButton )
-    , ( "piratesBoardedToast", piratesBoardedToast )
-    , ( "pirateSunkToast", \l -> pirateSunkToast l 2 )
-    , ( "piratesSunkToast", \l -> piratesSunkToast l 2 )
     , ( "factionBoardingToast Pirates", factionBoardingToast Pirates )
     , ( "factionBoardingToast BlueCoats", factionBoardingToast BlueCoats )
     , ( "factionBoardingToast RedCoats", factionBoardingToast RedCoats )
@@ -1726,7 +1210,6 @@ allPhrases =
     , ( "ghostShipAppearedToast", ghostShipAppearedToast )
     , ( "ghostShipBanishedToast", ghostShipBanishedToast )
     , ( "finalTimeLabel", finalTimeLabel )
-    , ( "sailingStat", sailingStat )
     , ( "shipsSunkStat", shipsSunkStat )
     , ( "treasureStat", treasureStat )
     , ( "landTreasureStat", landTreasureStat )
@@ -1742,19 +1225,12 @@ allPhrases =
     , ( "nextGoal", \l -> nextGoal l 75 )
     , ( "newPersonalBest", newPersonalBest )
     , ( "personalBestShort", \l -> personalBestShort l 60 )
-    , ( "loadingShips", \l -> loadingShips l [ 2 ] )
     , ( "copyRoomLink", copyRoomLink )
     , ( "copyLink", copyLink )
     , ( "startRace", startRace )
-    , ( "roomLabel", \l -> roomLabel l "ABCD" )
-    , ( "playerCount", \l -> playerCount l 2 8 )
-    , ( "raceStatus countdown", \l -> raceStatus l { countdown = Just 3, finished = False } )
-    , ( "raceStatus racing", \l -> raceStatus l { countdown = Nothing, finished = False } )
-    , ( "raceStatus finished", \l -> raceStatus l { countdown = Nothing, finished = True } )
     , ( "slotLabel", \l -> slotLabel l 2 )
     , ( "slotOpen", \l -> slotOpen l 2 )
     , ( "you", you )
-    , ( "finishedBadge", finishedBadge )
     , ( "crewWaiting", \l -> crewWaiting l 1 2 )
     , ( "crewHeadline 3", \l -> crewHeadline l 3 )
     , ( "crewHeadline 2", \l -> crewHeadline l 2 )
@@ -1774,14 +1250,7 @@ allPhrases =
     , ( "restoreBuildLabel", \l -> restoreBuildLabel l "Sloop Hull" )
     , ( "removeBuildLabel", \l -> removeBuildLabel l "Sloop Hull" )
     , ( "crewHeading", crewHeading )
-    , ( "twoPlayerHostDesc", twoPlayerHostDesc )
-    , ( "gridHostDesc", gridHostDesc )
-    , ( "joinRaceDesc", joinRaceDesc )
-    , ( "courseTab", courseTab )
-    , ( "worldTab", worldTab )
-    , ( "rollWorld", rollWorld )
     , ( "byChance", byChance )
-    , ( "windLabel", \l -> windLabel l 5.4 )
     , ( "editSeed", editSeed )
     , ( "groupLockedLabel", groupLockedLabel )
     , ( "groupOpenLabel", groupOpenLabel )
@@ -1919,52 +1388,11 @@ crewHeading lang =
     pick lang "Purjehdi yhdessä" "Sail together"
 
 
-twoPlayerHostDesc : Language -> String
-twoPlayerHostDesc lang =
-    pick lang "Kaksi laivaa, yksi yhteinen seikkailu." "Two ships, one voyage together."
-
-
-gridHostDesc : Language -> String
-gridHostDesc lang =
-    pick lang "Jopa kahdeksan laivaa, yksi yhteinen seikkailu." "Up to eight ships, one voyage together."
-
-
-joinRaceDesc : Language -> String
-joinRaceDesc lang =
-    pick lang "Syötä kaverin huoneen koodi tai liitä hänen linkkinsä." "Enter a friend's room code or paste their link."
-
-
-{-| The shipyard menu's two panels: the course, and the world it is on.
--}
-courseTab : Language -> String
-courseTab lang =
-    pick lang "Rata" "Course"
-
-
-worldTab : Language -> String
-worldTab lang =
-    pick lang "Maailma" "World"
-
-
-{-| The dice button: a new seed with every pick left to chance.
--}
-rollWorld : Language -> String
-rollWorld lang =
-    pick lang "Arvo uusi maailma" "Roll a new world"
-
-
 {-| Said of a world setting that is left to chance (decided by the seed).
 -}
 byChance : Language -> String
 byChance lang =
     pick lang "sattuman mukaan" "by chance"
-
-
-{-| The world's wind, which follows from the biome, season and weather.
--}
-windLabel : Language -> Float -> String
-windLabel lang speed =
-    pick lang "Tuuli " "Wind " ++ String.fromInt (round speed) ++ " m/s"
 
 
 {-| Tooltip of the seed number, which opens the seed field.

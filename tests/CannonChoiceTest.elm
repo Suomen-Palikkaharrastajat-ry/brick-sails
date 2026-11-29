@@ -247,10 +247,6 @@ suite =
                         ( List.take 3 speeds == List.sortBy identity (List.take 3 speeds) && List.all (\s -> s < Physics.cannonPower) (List.take 3 speeds)
                         , List.drop 3 speeds
                         )
-            , test "full power just reaches the cannon's reach" <|
-                \_ ->
-                    Physics.cannonLaunchSpeed (Physics.cannonReach 0.5) 0.5
-                        |> Expect.within (Expect.Absolute 1.0e-6) Physics.cannonPower
             , test "a foe in the arc and in reach is hit, not overshot" <|
                 \_ ->
                     let

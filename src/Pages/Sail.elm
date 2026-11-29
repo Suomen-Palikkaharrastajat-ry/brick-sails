@@ -8,6 +8,7 @@ module Pages.Sail exposing
     , multiplayerTelemetry
     , restoreSnapshot
     , setDifficulty
+    , setMusicMuted
     , setSafeMode
     , setShareBase
     , subscriptions
@@ -125,6 +126,7 @@ type alias SailModel =
     , follow : Follow
     , simTime : Float
     , audioMuted : Bool
+    , musicMuted : Bool
     , personalBest : Maybe LeaderboardEntry
     , multiplayer : Maybe RoomState
     , cannonballs : List Cannonball
@@ -284,6 +286,7 @@ type SailMsg
     | RaiseSail
     | LowerSail
     | ToggleMute
+    | ToggleMusic
     | ToggleHelp
     | ToggleRoomQr
     | ReturnToShipyard
@@ -416,11 +419,13 @@ dedupeInts xs =
 
 
 {-| Each frame the ships' bars move with their ships, to the top of the
-ship as drawn (`ShipMesh.heightMeters` at its scale): the boats of the scene
-by slot. A bar whose ship is not drawn (sunk, banished) stays where it was.
+ship as drawn (`ShipMesh.heightMeters` at its scale), or lower and in front
+of its sails where the camera `cam` sees it (`DamageMarks.inSight`): the
+boats of the scene by slot. A bar whose ship is not drawn (sunk, banished)
+stays where it was.
 -}
-shipMarksFollow : List ( Int, RenderBoat ) -> DamageMarks.Pool -> DamageMarks.Pool
-shipMarksFollow boats =
+shipMarksFollow : { eye : Vec3, target : Vec3 } -> List ( Int, RenderBoat ) -> DamageMarks.Pool -> DamageMarks.Pool
+shipMarksFollow cam boats =
     DamageMarks.follow
         (\key ->
             boats
@@ -430,10 +435,10 @@ shipMarksFollow boats =
                     (\( _, rb ) ->
                         case rb.mesh of
                             Just mesh ->
-                                DamageMarks.overTop (rb.scale * mesh.heightMeters) rb.state.position
+                                DamageMarks.inSight cam (rb.scale * mesh.lengthMeters / 2 + 0.5) (rb.scale * mesh.heightMeters) rb.state.position
 
                             Nothing ->
-                                shipMarkAt shipHitRadius rb.state.position
+                                DamageMarks.inSight cam (shipHitRadius + 0.5) (5 * shipHitRadius) rb.state.position
                     )
         )
 
@@ -527,6 +532,7 @@ initSailWith cachedIslands language boat baseCourse audioMuted pb maybeMulti til
     , follow = CameraRig.initFollow state.position state.heading
     , simTime = 0
     , audioMuted = audioMuted
+    , musicMuted = False
     , personalBest = pb
     , multiplayer = maybeMulti
     , cannonballs = []
@@ -717,6 +723,14 @@ setSafeMode on model =
         model
 
 
+{-| The music's mute, handed in from the page (`Main`, saved per viewer). It
+keeps across restarts of the same voyage.
+-}
+setMusicMuted : Bool -> SailModel -> SailModel
+setMusicMuted muted model =
+    { model | musicMuted = muted }
+
+
 {-| How hostile the voyage's sea is (`Sails.Difficulty`, picked in the
 shipyard menu): sets its hostile ships, its peaceful ones and whether the
 ghost ship can rise, for this run and every restart. A voyage starts on
@@ -859,14 +873,6 @@ POUNDING warning shows.
 poundingStrain : Float
 poundingStrain =
     0.25
-
-
-{-| Speed under which the boat counts as stopped, 1 km/h in m/s: the HUD
-then offers to leave or restart the race, as Brick Racer does.
--}
-stoppedSpeed : Float
-stoppedSpeed =
-    1 / 3.6
 
 
 sfx : Sound -> Cmd msg
@@ -1052,29 +1058,6 @@ remotePlayers model =
 
         Nothing ->
             []
-
-
-{-| Compass bearing back to the course while the boat is off it (see
-`Physics.courseFreeRange`), for the HUD's arrow.
--}
-backToCourse : SailModel -> Maybe Float
-backToCourse model =
-    Physics.nearestCoursePoint (Physics.courseRoute model.course) model.state.position
-        |> Maybe.andThen
-            (\near ->
-                if near.distance > Physics.courseFreeRange then
-                    let
-                        p =
-                            Vec3.toRecord model.state.position
-
-                        c =
-                            Vec3.toRecord near.point
-                    in
-                    Just (atan2 (c.x - p.x) (c.z - p.z) * 180 / pi)
-
-                else
-                    Nothing
-            )
 
 
 horizontal : Vec3 -> Vec3 -> Float
@@ -1425,6 +1408,9 @@ pausedWhileLost msg =
         ToggleMute ->
             False
 
+        ToggleMusic ->
+            False
+
         ToggleHelp ->
             False
 
@@ -1720,6 +1706,9 @@ updateVoyage msg model =
         ToggleMute ->
             ( { model | audioMuted = not model.audioMuted }, GamePorts.setAudioMuted (not model.audioMuted) )
 
+        ToggleMusic ->
+            ( { model | musicMuted = not model.musicMuted }, Ports.setMusicMuted (not model.musicMuted) )
+
         ToggleHelp ->
             ( { model | showHelp = not model.showHelp, showRoomQr = False }, Cmd.none )
 
@@ -1847,6 +1836,7 @@ updateVoyage msg model =
             let
                 fresh =
                     initSailWith (Just model.islandMeshes) model.language model.boat model.course model.audioMuted model.personalBest model.multiplayer model.tilt model.viewportWidth model.viewportHeight
+                        |> setMusicMuted model.musicMuted
             in
             ( withSea (model.run + 1)
                 { fresh
@@ -1919,6 +1909,7 @@ updateVoyage msg model =
                         let
                             fresh =
                                 initSailWith (Just model.islandMeshes) model.language model.boat model.course model.audioMuted model.personalBest (Just room) model.tilt model.viewportWidth model.viewportHeight
+                                    |> setMusicMuted model.musicMuted
                         in
                         ( withSea fresh.run { fresh | phase = WaitingForRoom, shareBase = model.shareBase, tiltPitch = TiltPitch.calibrate model.tiltPitch, frameGuard = model.frameGuard, graphics = model.graphics, difficulty = model.difficulty }, GamePorts.calibrateTilt () )
 
@@ -1937,18 +1928,6 @@ updateVoyage msg model =
 
         NewMap ->
             ( model, Cmd.none )
-
-
-fireInDirection : Float -> SailModel -> ( SailModel, Cmd SailMsg )
-fireInDirection sideSign m =
-    let
-        rad =
-            degrees m.state.heading
-
-        aimDir =
-            vec3 (sideSign * cos rad) 0 (sideSign * (0 - sin rad))
-    in
-    fireInAimDirection aimDir m
 
 
 fireInAimDirection : Vec3 -> SailModel -> ( SailModel, Cmd SailMsg )
@@ -3520,7 +3499,6 @@ viewRace model callbacks maybeRoom =
                 else
                     model.progress.currentWaypointIndex
             , boats = boats
-            , guide = nextHarbour model |> Maybe.map (\n -> { from = model.state.position, to = n })
             , balls = model.cannonballs
             , impacts = model.impacts
             , time = model.simTime
@@ -3536,7 +3514,7 @@ viewRace model callbacks maybeRoom =
             , standards = model.standards
             , harbourDamage = model.harbourDamage
             , structures = model.structures
-            , damageMarks = shipMarksFollow slottedBoats model.damageMarks
+            , damageMarks = shipMarksFollow (CameraRig.followView model.follow) slottedBoats model.damageMarks
             , landParty = model.landParty
             , band = model.band
             }
@@ -3583,6 +3561,7 @@ viewRace model callbacks maybeRoom =
                 , cannonReady = model.cannonCooldown <= 0
                 , touchShoot = model.touchShoot
                 , audioMuted = model.audioMuted
+                , musicMuted = model.musicMuted
                 , tilt = model.tilt
                 , countdown = countdown
                 , toast =
@@ -3600,11 +3579,9 @@ viewRace model callbacks maybeRoom =
                 , flash = conditions.flash
                 , hull = model.hull
                 , hazards = { rocks = model.rockTimer > 0, pounding = model.seaStrain > poundingStrain }
-                , stopped = abs model.state.speed < stoppedSpeed
                 , nextHarbourDistance =
                     nextHarbour model
                         |> Maybe.map (\n -> Vec3.distance (Vec3.setY 0 n) (Vec3.setY 0 model.state.position))
-                , courseBearing = backToCourse model
                 , language = model.language
                 , canAnchor = Physics.canDropAnchor model.course.waypoints model.progress model.state
                 , isAnchored = model.anchored
@@ -3629,6 +3606,7 @@ viewRace model callbacks maybeRoom =
                     , onRaiseSail = RaiseSail
                     , onLowerSail = LowerSail
                     , onToggleMute = ToggleMute
+                    , onToggleMusic = ToggleMusic
                     , onToggleHelp = ToggleHelp
                     , onRestart = callbacks.onRestartCourse
                     , onExit = callbacks.onReturnToShipyard

@@ -108,13 +108,6 @@ suite =
                         |> (\p -> ( round (p.x * 1000), round (p.z * 1000) ))
                         |> Expect.equal ( round ((isle.x + LandParty.landingShare * isle.radius) * 1000), round (isle.z * 1000) )
             ]
-        , describe "nearestIsland"
-            [ test "picks the island whose shore is nearest, with its index" <|
-                \_ ->
-                    LandParty.nearestIsland [ { skerry | x = 0, z = 0 }, isle ] (boatAt isle 3)
-                        |> Maybe.map Tuple.first
-                        |> Expect.equal (Just 1)
-            ]
         , test "the party starts aboard" <|
             \_ -> LandParty.aboard |> Expect.equal Aboard
         , describe "IslandMesh.groundHeight"

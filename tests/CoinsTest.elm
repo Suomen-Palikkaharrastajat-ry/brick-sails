@@ -100,8 +100,6 @@ suite =
                 \_ ->
                     Expect.equal [ 10, 15, 25, 5 ]
                         [ Coins.pirateSunk, Coins.pirateBoarded, Coins.treasureChest, Coins.harbourDocked ]
-            , test "the coin target counts on sinking the whole fleet" <|
-                \_ -> Expect.equal Pirates.fleetSize Coins.piratesToSink
             , test "docking at a harbour adds its coins, by anchor or by mooring" <|
                 \_ ->
                     let
@@ -226,8 +224,8 @@ suite =
             , test "the coin target counts every chest on the map" <|
                 \_ ->
                     Expect.equal
-                        (Coins.courseTarget { course | treasures = List.take 1 course.treasures } + 2 * Coins.treasureChest)
-                        (Coins.courseTarget course)
+                        (Coins.courseTargetWith Pirates.fleetSize { course | treasures = List.take 1 course.treasures } + 2 * Coins.treasureChest)
+                        (Coins.courseTargetWith Pirates.fleetSize course)
             ]
         , describe "flying coins"
             [ test "a sunk ship throws a burst of coins, at most 12" <|
@@ -267,7 +265,7 @@ suite =
                             Physics.initProgress course
 
                         target =
-                            Coins.courseTarget course
+                            Coins.courseTargetWith Pirates.fleetSize course
 
                         endingFor coins seconds =
                             Ending.start { coinTarget = target, personalBest = Nothing } { p0 | coins = coins, elapsedSeconds = seconds, finished = True }
@@ -335,9 +333,9 @@ suite =
                                 Nothing ->
                                     Expect.fail "no toast"
                         )
-            , test "the hit, treasure and sunk phrases have no -2 s or seconds in them" <|
+            , test "the hit and treasure phrases have no -2 s or seconds in them" <|
                 \_ ->
-                    [ T.hitToast En, T.hitToast Fi, T.treasureToast En 25, T.treasureToast Fi 25, T.pirateSunkToast En 10, T.countdownHint En, T.countdownHint Fi ]
+                    [ T.hitToast En, T.hitToast Fi, T.treasureToast En 25, T.treasureToast Fi 25 ]
                         |> List.filter (\s -> String.contains "2 s" s || String.contains "−" s || String.contains " s)" s)
                         |> Expect.equal []
             ]

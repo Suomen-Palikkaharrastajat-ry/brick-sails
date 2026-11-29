@@ -117,7 +117,6 @@ suite =
                 Expect.all
                     [ Query.hasNot [ Selector.text roomCode ]
                     , Query.has [ testId "host-start", Selector.containing [ Selector.text (T.startRace En) ] ]
-                    , Query.hasNot [ Selector.text (T.playerCount En 0 4) ]
                     , Query.hasNot [ Selector.text (T.copyLink En) ]
                     ]
                     (view lobby)

@@ -761,11 +761,14 @@ export const SOUNDS = {
   }],
 }
 
-export function createAudioEngine(initialMuted = false, { lowMemory = false } = {}) {
+export function createAudioEngine(initialMuted = false, { lowMemory = false, musicMuted = false } = {}) {
   const engine = new BaseAudioEngine(initialMuted)
   // Safe mode after a crash (crash-guard.js, main.js): no music, the
   // busiest user of audio nodes; effects and ambience still play.
   engine.lowMemory = Boolean(lowMemory)
+  // The music's own mute (the player's music setting, saved per viewer in
+  // main.js). It silences the music bus only: effects, wind and waves go on.
+  engine.musicMuted = Boolean(musicMuted)
 
   const sfxPool = new VoicePool(SFX_LIMITS)
   const musicPool = new VoicePool(MUSIC_LIMITS)
@@ -1013,7 +1016,10 @@ export function createAudioEngine(initialMuted = false, { lowMemory = false } = 
     ambience = planned.state
     for (const event of planned.events) engine.playAmbience(event)
 
-    if (engine.lowMemory) {
+    if (engine.musicMuted) {
+      musicBus?.gain.setTargetAtTime(0, now, 0.6)
+      stopMusic(now)
+    } else if (engine.lowMemory) {
       stopMusic(now)
     } else {
       musicBus?.gain.setTargetAtTime(MUSIC_LEVEL, now, 0.8)
@@ -1034,6 +1040,19 @@ export function createAudioEngine(initialMuted = false, { lowMemory = false } = 
       sfxPool.clear()
       musicPool.clear()
       if (engine.ctx) stopMusic(engine.ctx.currentTime)
+    }
+  }
+
+  // Music only (the music button in the HUD): the music bus falls silent and
+  // its notes are dropped; sound effects and ambience are not touched.
+  engine.setMusicMuted = function (nextMuted) {
+    engine.musicMuted = Boolean(nextMuted)
+    if (engine.musicMuted) {
+      musicPool.clear()
+      if (engine.ctx) {
+        musicBus?.gain.setTargetAtTime(0, engine.ctx.currentTime, 0.1)
+        stopMusic(engine.ctx.currentTime)
+      }
     }
   }
 

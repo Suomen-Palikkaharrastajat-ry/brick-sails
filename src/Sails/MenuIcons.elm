@@ -1,6 +1,5 @@
 module Sails.MenuIcons exposing
     ( biome
-    , dice
     , difficulty
     , season
     , weather
@@ -8,7 +7,7 @@ module Sails.MenuIcons exposing
 
 {-| Icons of the shipyard menu's world buttons, drawn in the Feather style
 (24 × 24 view box, 2 px round strokes in the current colour) for the things
-Feather has no icon for: a dice, the four biomes, spring, autumn, winter and
+Feather has no icon for: the four biomes, spring, autumn, winter and
 fog, and a gauge for how hostile the sea is. The rest come from
 `FeatherIcons`.
 -}
@@ -18,31 +17,6 @@ import Game.MapParams exposing (Biome(..), Season(..), WeatherKind(..))
 import Sails.Difficulty exposing (Difficulty(..))
 import Svg exposing (Svg)
 import Svg.Attributes as SA
-
-
-{-| A die showing five, for the button that rolls a new world.
--}
-dice : Icon
-dice =
-    FeatherIcons.customIcon
-        [ Svg.rect [ SA.x "3", SA.y "3", SA.width "18", SA.height "18", SA.rx "3", SA.ry "3" ] []
-        , pip 8 8
-        , pip 16 8
-        , pip 12 12
-        , pip 8 16
-        , pip 16 16
-        ]
-
-
-pip : Int -> Int -> Svg Never
-pip cx cy =
-    Svg.circle
-        [ SA.cx (String.fromInt cx)
-        , SA.cy (String.fromInt cy)
-        , SA.r "1"
-        , SA.fill "currentColor"
-        ]
-        []
 
 
 {-| A barn for farmland, a spruce for the boreal forest, a mountain for the

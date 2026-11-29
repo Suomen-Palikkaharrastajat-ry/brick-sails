@@ -34,7 +34,7 @@ import Sails.Types exposing (ShipSpec)
 degrees per second, `acceleration` as the rate (1/s) the speed closes on its
 target. The race physics turns at 70 % of `turnRate` at full helm and full
 speed, with a soft helm and quicker acceleration from a standstill (see
-`Sails.Physics.steerResponse`), so every boat is easy to point.
+`Sails.Physics.stepBoat`), so every boat is easy to point.
 -}
 type alias Handling =
     { topSpeed : Float

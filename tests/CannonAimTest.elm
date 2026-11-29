@@ -98,7 +98,7 @@ flatDir state v =
 
 fire : Muzzle -> SailingState -> Maybe Cannonball
 fire gun state =
-    case Physics.fireFromMuzzle gun 0 state 1 of
+    case Physics.fireCannonAt gun Nothing 0 state 1 of
         ( [ ball ], _, _ ) ->
             Just ball
 
@@ -228,7 +228,7 @@ suite =
                     state =
                         stateAt 30
                 in
-                case Physics.fireFromMuzzle bowGun 0 state 1 of
+                case Physics.fireCannonAt bowGun Nothing 0 state 1 of
                     ( _, _, held ) ->
                         Expect.within (Expect.Absolute 1.0e-9) 30 held
         , test "a tap on a bow cannon fires ahead, sets no turn target and points the camera along the shot" <|

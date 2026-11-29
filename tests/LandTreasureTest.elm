@@ -22,6 +22,7 @@ import Sails.IslandDressing as Dressing
 import Sails.IslandMesh as IslandMesh
 import Sails.LandParty as LandParty exposing (LandTreasure, Party(..), Stage(..))
 import Sails.Physics as Physics
+import Sails.Pirates as Pirates
 import Sails.Types exposing (Course, IslandRole(..))
 import Test exposing (Test, describe, test)
 
@@ -238,7 +239,7 @@ suite =
                 \_ ->
                     let
                         target =
-                            Coins.courseTarget fresh.course
+                            Coins.courseTargetWith Pirates.fleetSize fresh.course
 
                         -- Everything at sea but one chest, then the X dug up:
                         -- as many coins as the target, but not from the sea.

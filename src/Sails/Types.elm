@@ -22,10 +22,7 @@ module Sails.Types exposing
     , Wind
     , carriedBySlot
     , isAtCitadel
-    , isAtSea
     , lduToMeters
-    , metersToLdu
-    , standardFaction
     , standardForCarrier
     )
 
@@ -43,11 +40,6 @@ Used by the LDraw ingestion helpers.
 lduToMeters : Float
 lduToMeters =
     0.04
-
-
-metersToLdu : Float
-metersToLdu =
-    1.0 / lduToMeters
 
 
 {-| A harbour's role: one to dock at on the way, or the final harbour
@@ -130,21 +122,6 @@ type StandardState
     | AtSea Faction Vec3 Float
 
 
-{-| The faction whose standard this is.
--}
-standardFaction : StandardState -> Faction
-standardFaction std =
-    case std of
-        AtCitadel f ->
-            f
-
-        CarriedBy _ f ->
-            f
-
-        AtSea f _ _ ->
-            f
-
-
 {-| Whether this standard is currently safe at its citadel.
 -}
 isAtCitadel : Faction -> StandardState -> Bool
@@ -181,18 +158,6 @@ standardForCarrier slot standards =
         |> List.head
 
 
-{-| Whether this standard is bobbing at sea.
--}
-isAtSea : StandardState -> Bool
-isAtSea std =
-    case std of
-        AtSea _ _ _ ->
-            True
-
-        _ ->
-            False
-
-
 {-| A small brick town on an island's shore: houses on the grass and a pier
 running out to the water, facing out along the compass `bearing` from the
 island's centre, belonging to an optional `faction`.
@@ -207,14 +172,12 @@ type alias Town =
 
 {-| A pirate treasure chest on an island's beach, at `position`, facing
 out along `bearing`. Sailing close enough collects its coins
-(`Sails.Coins.treasureChest`). `bonusSeconds` is left from the time-based
-scoring and no longer counts.
+(`Sails.Coins.treasureChest`).
 -}
 type alias Treasure =
     { id : Int
     , position : Vec3
     , bearing : Float
-    , bonusSeconds : Float
     }
 
 
@@ -246,7 +209,6 @@ type alias Course =
     , arena : { x : Float, z : Float, radius : Float }
     , startPosition : Vec3
     , startHeading : Float
-    , targetSeconds : Float
     }
 
 

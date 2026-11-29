@@ -45,7 +45,7 @@ landable =
             (\( i, isl ) ->
                 isl.role
                     /= Skerry
-                    && (LandParty.nearestIsland fresh.course.islands (besideIsland isl) |> Maybe.map Tuple.first)
+                    && (LandParty.landingIsland fresh.course.islands (besideIsland isl) |> Maybe.map Tuple.first)
                     == Just i
             )
         |> List.head

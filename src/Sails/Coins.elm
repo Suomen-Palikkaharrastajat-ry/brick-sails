@@ -2,13 +2,11 @@ module Sails.Coins exposing
     ( FlyingCoin
     , burst
     , burstCount
-    , courseTarget
     , courseTargetWith
     , harbourDocked
     , lifetime
     , pirateBoarded
     , pirateSunk
-    , piratesToSink
     , pop
     , popCount
     , starRating
@@ -28,7 +26,7 @@ of four sources, each worth a fixed number of coins (all of them here):
 Time does not rank a run: the stars, the personal best and the leaderboard
 all count coins (`starRating`, `Sails.Records`). The time is still shown.
 The stars count the sea's coins only: the land treasure (`Sails.LandParty`)
-is a bonus outside `courseTarget` (`Sails.Ending.start`).
+is a bonus outside `courseTargetWith` (`Sails.Ending.start`).
 
 The coins also fly (`FlyingCoin`): a sunk ship throws a burst of them up in
 an arc that falls into the sea (`burst`), a boarding or a chest pops a few
@@ -73,28 +71,11 @@ harbourDocked =
     5
 
 
-{-| How many patrol ships the coin target counts on sinking: the size of the
-fleet, `Sails.Pirates.fleetSize` (a test keeps the two equal: `Sails.Pirates`
-imports `Sails.Physics`, which uses this module, so it cannot be imported
-here).
--}
-piratesToSink : Int
-piratesToSink =
-    6
-
-
-{-| The coins of a full run of a course: every harbour docked, every chest
-found and the whole patrol fleet sunk. Boardings come on top.
--}
-courseTarget : Course -> Int
-courseTarget =
-    courseTargetWith piratesToSink
-
-
 {-| The coins of a full run of a course on a sea with this many hostile
 ships to sink (`Sails.Difficulty.fleetConfig`): every harbour docked, every
-chest found and every one of them sunk. `courseTarget` is the full fleet's;
-a sea with no hostile ships counts on none. Boardings come on top.
+chest found and every one of them sunk. On the default sea that is the
+whole fleet; a sea with no hostile ships counts on none. Boardings come on
+top.
 -}
 courseTargetWith : Int -> Course -> Int
 courseTargetWith shipsToSink course =

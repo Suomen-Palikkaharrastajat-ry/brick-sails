@@ -11,6 +11,7 @@ module Sails.DamageMarks exposing
     , fraction
     , hit
     , hitFlash
+    , inSight
     , isFlashOnly
     , markSeconds
     , overTop
@@ -32,7 +33,8 @@ down (`colourFor`). It fades in on the hit with a white flash (`flash`),
 stays a moment and fades out (`alpha`) after `markSeconds`.
 
 A ship moves while its bar shows, so its bar follows it (`follow`, each
-frame, to the top of its drawn model). A ship whose durability is not known
+frame, to the top of its drawn model, or lower when the camera cannot see
+that: `inSight`). A ship whose durability is not known
 here (another player's, whose hull lives in their own game) shows the same
 bar as a hit flash only (`hitFlash`): full, pale, flashing and fading the
 same way, telling nothing about how much it has left.
@@ -45,7 +47,7 @@ mesh building.
 
 import Math.Matrix4 as Mat4 exposing (Mat4)
 import Math.Vector3 as Vec3 exposing (Vec3, vec3)
-import Sails.OceanShader exposing (Ctx)
+import Sails.OceanShader exposing (Ctx, fovY)
 import WebGL
 import WebGL.Settings.Blend as Blend
 import WebGL.Settings.DepthTest as DepthTest
@@ -141,6 +143,65 @@ isFlashOnly m =
 overTop : Float -> Vec3 -> Vec3
 overTop height position =
     Vec3.add position (vec3 0 (height + 1.2) 0)
+
+
+{-| Where the bar of a ship `height` (m) tall at `position` shows, so the
+camera (`eye` looking at `target`, `Sails.OceanShader.fovY` high) sees it:
+over its top (`overTop`) when that is in view. The follow camera looks down
+on the player's boat from about 10 m up, so the top of the view is below
+the eye's height everywhere and over a ship's masts is off screen. Then the
+bar comes down to `sightMargin` degrees under the top of the view (never
+under the docks' bar height, 4.2 m over the water) and `lean` metres
+towards the eye, in front of the ship's sails, so they do not hide it.
+-}
+inSight : { eye : Vec3, target : Vec3 } -> Float -> Float -> Vec3 -> Vec3
+inSight cam lean height position =
+    let
+        top =
+            overTop height position
+
+        t =
+            Vec3.toRecord top
+
+        e =
+            Vec3.toRecord cam.eye
+
+        c =
+            Vec3.toRecord cam.target
+
+        across =
+            sqrt ((e.x - t.x) ^ 2 + (e.z - t.z) ^ 2)
+
+        pitch =
+            atan2 (c.y - e.y) (sqrt ((c.x - e.x) ^ 2 + (c.z - e.z) ^ 2))
+
+        highest =
+            e.y + across * tan (pitch + degrees (fovY / 2 - sightMargin))
+
+        lowest =
+            Vec3.getY (overTop 3.0 position)
+
+        toward =
+            if across > 0.001 then
+                min lean (across - 0.5) / across
+
+            else
+                0
+    in
+    if t.y <= highest then
+        top
+
+    else
+        vec3 (t.x + (e.x - t.x) * max 0 toward)
+            (min t.y (max lowest highest))
+            (t.z + (e.z - t.z) * max 0 toward)
+
+
+{-| Degrees under the top of the view a ship's bar comes down to (`inSight`).
+-}
+sightMargin : Float
+sightMargin =
+    3
 
 
 {-| Move the bars of the things that move (ships) to where they are now:

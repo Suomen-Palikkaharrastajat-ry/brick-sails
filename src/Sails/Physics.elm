@@ -5,7 +5,6 @@ module Sails.Physics exposing
     , boatDraft
     , boatRadius
     , bumpShips
-    , canClearReef
     , canDropAnchor
     , canRecoverStandardAtSea
     , canRepatriateStandard
@@ -13,7 +12,6 @@ module Sails.Physics exposing
     , cannonLaunchSpeed
     , cannonPower
     , cannonRange
-    , cannonReach
     , cannonShotVelocity
     , cannonVelocity
     , checkBoatHits
@@ -33,16 +31,11 @@ module Sails.Physics exposing
     , factionHarbourPoint
     , factionTown
     , findBroadsideTarget
-    , fireBroadside
     , fireCannonAt
     , fireCannons
-    , fireDirectional
-    , fireFromMuzzle
-    , fireTowards
     , fireTowardsFrom
     , grassHeight
     , harbourRadius
-    , harbourThrottle
     , helmCurve
     , horizontalDistance
     , initProgress
@@ -67,7 +60,6 @@ module Sails.Physics exposing
     , shipVelocity
     , shorePoint
     , shotBearing
-    , steerResponse
     , stepBoat
     , stepImpacts
     , stepProgress
@@ -985,15 +977,6 @@ roughSeaStrain sea time boat state =
     max 0 (waves - 2.5) * headOn * clamp 0 1 (state.speed / max 0.1 boat.topSpeed)
 
 
-{-| Degrees per second the boat turns for a helm input held long enough to
-settle, at a share of its top speed, with full sail in the course wind:
-the control response the player feels.
--}
-steerResponse : Boat -> Float -> Float -> Float
-steerResponse boat speedRatio input =
-    turnRateAt boat speedRatio * helmCurve input
-
-
 
 -- PROGRESS
 
@@ -1050,28 +1033,6 @@ stepProgress dt state waypoints progress =
 
             Nothing ->
                 ( { ticked | finished = True }, Nothing )
-
-
-{-| The brake assist that helps the boat moor: 0 (the sails let fly, so the
-boat slows down) while it is inside the radius of the harbour it is docking
-at, 1 otherwise and once the course is done.
--}
-harbourThrottle : List Waypoint -> CourseProgress -> SailingState -> Float
-harbourThrottle waypoints progress state =
-    if progress.finished then
-        1
-
-    else
-        case List.drop progress.currentWaypointIndex waypoints |> List.head of
-            Just wp ->
-                if horizontalDistance state.position wp.position <= wp.radius then
-                    0
-
-                else
-                    1
-
-            Nothing ->
-                1
 
 
 {-| Whether the boat is in position to drop anchor and moor at the current harbour:
@@ -1235,13 +1196,6 @@ findBroadsideTarget state aimPoints =
         |> List.head
 
 
-{-| Fire one single cannonball towards a specific broadside target.
--}
-fireBroadside : Int -> SailingState -> Vec3 -> Int -> Cannonball
-fireBroadside slot state aim id =
-    lobFrom (Vec3.add state.position (vec3 0 1.0 0)) slot aim id
-
-
 {-| One ball lobbed from `origin` so it lands on `aim`.
 -}
 lobFrom : Vec3 -> Int -> Vec3 -> Int -> Cannonball
@@ -1329,86 +1283,6 @@ fireCannons slot state aimPoints startId =
             ]
 
 
-{-| Fire one single cannonball in a given lateral direction (-1.0 for port, +1.0 for starboard).
-If an aim point on that side is within range, lobs directly at the nearest one;
-otherwise lobs a single cannonball out to that side. Returns the fired cannonball(s)
-and the recommended camera yaw bias to track the shot.
--}
-fireDirectional : Int -> SailingState -> Float -> List Vec3 -> Int -> ( List Cannonball, Float )
-fireDirectional slot state sideSign aimPoints startId =
-    let
-        origin =
-            Vec3.add state.position (vec3 0 1.0 0)
-
-        o =
-            Vec3.toRecord origin
-
-        headingRad =
-            degrees state.heading
-
-        rightX =
-            cos headingRad
-
-        rightZ =
-            0 - sin headingRad
-
-        onSide aim =
-            let
-                a =
-                    Vec3.toRecord aim
-
-                dx =
-                    a.x - o.x
-
-                dz =
-                    a.z - o.z
-
-                latDist =
-                    dx * rightX + dz * rightZ
-            in
-            latDist * sideSign > 0
-
-        targetOnSide =
-            aimPoints
-                |> List.filter onSide
-                |> List.map (\p -> ( horizontalDistance origin p, p ))
-                |> List.filter (\( d, _ ) -> d <= cannonRange && d > 1.5)
-                |> List.sortBy Tuple.first
-                |> List.head
-
-        camBias =
-            sideSign * 26.0
-    in
-    case targetOnSide of
-        Just ( _, aim ) ->
-            ( [ fireBroadside slot state aim startId ], camBias )
-
-        Nothing ->
-            let
-                rad =
-                    degrees state.heading
-
-                vel =
-                    vec3 (sideSign * cos rad * 18) 5 (sideSign * -(sin rad) * 18)
-            in
-            ( [ { id = startId, sourceSlot = slot, position = origin, velocity = vel, age = 0 } ], camBias )
-
-
-{-| Fire towards a specific world-space aim direction (from tap or click on the sea).
-Determines whether port or starboard broadside is closer to the tapped direction,
-computes the optimal heading for the ship to align its broadside with the shot,
-and returns the fired balls, the camera focus bias, and the target ship heading.
-With a target near the line of fire, the ball is lobbed straight at it and the
-ship turns to bring that broadside round. Otherwise the ball leaves at 90
-degrees to the current heading on the tapped side, and the returned heading is
-the current one, so the ship holds its course and the hull stays square to
-the ball in flight.
--}
-fireTowards : Int -> SailingState -> Vec3 -> List Vec3 -> Int -> ( List Cannonball, Float, Float )
-fireTowards =
-    fireTowardsFrom []
-
-
 {-| A cannon muzzle (see `Sails.ShipMesh.Muzzle`) in world space: the boat
 point turned by the heading about the hull centre and moved to the boat's
 position, as `Sails.Render` places the hull (heel and pitch are left out).
@@ -1426,12 +1300,22 @@ muzzleWorld state muzzle =
         (vec3 (m.x * cos rad + m.z * sin rad) m.y (m.z * cos rad - m.x * sin rad))
 
 
-{-| `fireTowards` for a ship with built cannons: `muzzles` are its cannons'
-muzzles in boat space (`Sails.ShipMesh.cannons`). The ball leaves from the
-muzzle on the side it is fired to that is nearest the middle of the hull fore
-and aft, in world space (see `muzzleWorld`); a targeted lob is aimed from
-that muzzle. With no muzzle on that side (or no cannons at all) it leaves
-from the hull centre, as `fireTowards` does.
+{-| Fire towards a specific world-space aim direction (from tap or click on the sea).
+Determines whether port or starboard broadside is closer to the tapped direction,
+computes the optimal heading for the ship to align its broadside with the shot,
+and returns the fired balls, the camera focus bias, and the target ship heading.
+With a target near the line of fire, the ball is lobbed straight at it and the
+ship turns to bring that broadside round. Otherwise the ball leaves at 90
+degrees to the current heading on the tapped side, and the returned heading is
+the current one, so the ship holds its course and the hull stays square to
+the ball in flight.
+
+`muzzles` are the ship's built cannons' muzzles in boat space
+(`Sails.ShipMesh.cannons`). The ball leaves from the muzzle on the side it is
+fired to that is nearest the middle of the hull fore and aft, in world space
+(see `muzzleWorld`); a targeted lob is aimed from that muzzle. With no muzzle
+on that side (or no cannons at all) it leaves from the hull centre.
+
 -}
 fireTowardsFrom : List { a | position : Vec3, side : Float } -> Int -> SailingState -> Vec3 -> List Vec3 -> Int -> ( List Cannonball, Float, Float )
 fireTowardsFrom muzzles slot state aimVec aimPoints startId =
@@ -1583,19 +1467,6 @@ broadsideVelocity state sideSign =
     Vec3.add (vec3 (sideX * 22.0) 5.5 (sideZ * 22.0)) (shipVelocity state)
 
 
-{-| Fire one ball from a chosen cannon (a tap on the drawn cannon, see
-`Sails.CannonPick`): it leaves that muzzle (in world space, `muzzleWorld`)
-along the cannon's own barrel (`Sails.ShipMesh.Muzzle`'s `direction`, see
-`cannonVelocity`), so a bow chaser fires ahead, a stern chaser astern and a
-side gun out to its side. Returns the same triple as `fireTowardsFrom`: the
-balls, the camera bias and the heading, which is the current one: a cannon
-shot never turns the ship (`Pages.Sail` sets no turn target for it).
--}
-fireFromMuzzle : { a | position : Vec3, side : Float, direction : Vec3 } -> Int -> SailingState -> Int -> ( List Cannonball, Float, Float )
-fireFromMuzzle muzzle =
-    fireCannonAt muzzle Nothing
-
-
 {-| Velocity of a ball from a built cannon: the barrel `direction` (boat
 space) turned by the heading into the world as `muzzleWorld` turns the
 muzzle, levelled and scaled to the broadside's 22 m/s, with the broadside's
@@ -1674,25 +1545,6 @@ cannonLaunchSpeed distance drop =
 
     else
         clamp cannonMinPower cannonPower (sqrt (gravity * distance * distance / denom))
-
-
-{-| How far (m) a built cannon's ball carries at full power before it comes
-down `drop` m below the muzzle.
--}
-cannonReach : Float -> Float
-cannonReach drop =
-    let
-        k =
-            cannonElevation
-
-        disc =
-            k * k + 2 * gravity * drop / (cannonPower * cannonPower)
-    in
-    if disc < 0 then
-        0
-
-    else
-        (k + sqrt disc) * cannonPower * cannonPower / gravity
 
 
 {-| Velocity of a ball from a built cannon with a `target` (a foe's world
@@ -1781,10 +1633,16 @@ raisedLobDrop =
     -2.5
 
 
-{-| `fireFromMuzzle` with the `target` the cannon is fired at (see
-`cannonShotVelocity`): the ball leaves the chosen cannon's muzzle and, when
-the target is in that cannon's arc, flies at it with the power that fits its
-distance. With Nothing it is `fireFromMuzzle`.
+{-| Fire one ball from a chosen cannon (a tap on the drawn cannon, see
+`Sails.CannonPick`) at the `target` it is fired at (see
+`cannonShotVelocity`): the ball leaves that muzzle (in world space,
+`muzzleWorld`) and, when the target is in that cannon's arc, flies at it with
+the power that fits its distance. With Nothing it goes along the cannon's
+own barrel (`Sails.ShipMesh.Muzzle`'s `direction`, see `cannonVelocity`), so
+a bow chaser fires ahead, a stern chaser astern and a side gun out to its
+side. Returns the same triple as `fireTowardsFrom`: the balls, the camera
+bias and the heading, which is the current one: a cannon shot never turns the
+ship (`Pages.Sail` sets no turn target for it).
 -}
 fireCannonAt : { a | position : Vec3, side : Float, direction : Vec3 } -> Maybe Vec3 -> Int -> SailingState -> Int -> ( List Cannonball, Float, Float )
 fireCannonAt muzzle target slot state startId =
@@ -2165,13 +2023,6 @@ effectiveDraft boat state =
 isDeepDraft : Boat -> SailingState -> Bool
 isDeepDraft boat state =
     effectiveDraft boat state >= reefDraftLimit
-
-
-{-| Whether a boat glides safely through the reef shallows (draft < 1.0 m and not carrying a standard).
--}
-canClearReef : Boat -> SailingState -> Bool
-canClearReef boat state =
-    not (isDeepDraft boat state)
 
 
 {-| Check if a boat suffers a coral reef grounding scrape this step.
