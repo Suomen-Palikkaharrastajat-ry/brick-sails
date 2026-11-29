@@ -160,6 +160,7 @@ type alias Model =
     , buildHistory : History
     , linkedShip : Maybe String
     , draft : Maybe ( Editor.Base, Document )
+    , awaitingLastBuild : Bool
     , safeMode : Bool
     , -- The voyage snapshot the browser kept before a crash (`main.js`). It is
       -- not resumed by itself: the next start of the same course resumes it
@@ -281,6 +282,7 @@ init flags =
             , buildHistory = BuildHistory.empty
             , linkedShip = Nothing
             , draft = Nothing
+            , awaitingLastBuild = not hasPayload
             , safeMode = False
             , pendingSnapshot = Nothing
             , voyageSavedAt = Nothing
@@ -686,14 +688,19 @@ update msg model =
             let
                 saved =
                     BuildHistory.fromJson json
+
+                loaded =
+                    refreshDraft
+                        { model
+                            | buildHistory = saved
+                            , builder = Maybe.map (Build.setHistory saved) model.builder
+                        }
             in
-            ( refreshDraft
-                { model
-                    | buildHistory = saved
-                    , builder = Maybe.map (Build.setHistory saved) model.builder
-                }
-            , Cmd.none
-            )
+            if model.awaitingLastBuild then
+                useLastBuild { loaded | awaitingLastBuild = False }
+
+            else
+                ( loaded, Cmd.none )
 
         SafeModeChanged on ->
             ( { model | safeMode = on, sailModel = Maybe.map (Sail.setSafeMode on) model.sailModel }, Cmd.none )
@@ -1155,6 +1162,29 @@ useShip checked model =
 
         Err err ->
             ( { model | loadError = Just err }, Cmd.none )
+
+
+{-| Sail the last used build (the newest saved one, `draft`) when the page
+was opened without a build in its link. Without a saved build the starter
+hull stays.
+-}
+useLastBuild : Model -> ( Model, Cmd Msg )
+useLastBuild model =
+    case model.draft of
+        Just ( base, doc ) ->
+            let
+                ( next, cmd ) =
+                    useShip (Ingest.validateShip doc |> Result.map (\spec -> ( { document = doc, title = hullName model.language base }, spec ))) model
+            in
+            case next.loadError of
+                Nothing ->
+                    ( next, Cmd.batch [ cmd, GamePorts.setUrlHash (Ingest.encodeMapHash next.course.map (Just doc)) ] )
+
+                Just _ ->
+                    ( model, Cmd.none )
+
+        Nothing ->
+            ( model, Cmd.none )
 
 
 {-| Open the ship editor on a build standing on `base`.

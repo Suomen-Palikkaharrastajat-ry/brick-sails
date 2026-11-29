@@ -24,7 +24,7 @@ document.documentElement.lang = readLanguage()
 // load starts in safe mode: the 3D canvas at a lower resolution
 // (`Ports.safeModeChanged`), undrawn meshes freed sooner and no music. One
 // load only; the next normal start is back to full detail.
-const crashGuard = initCrashGuard()
+const crashGuard = await initCrashGuard()
 const safeMode = crashGuard.safeMode
 const notice = createNotice()
 
