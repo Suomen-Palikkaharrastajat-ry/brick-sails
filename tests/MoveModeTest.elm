@@ -1,10 +1,10 @@
 module MoveModeTest exposing (suite)
 
-{-| The ship editor's movement mode (step 1, no toolbar yet): `OpenMoveMode`
-keeps the selection it opened on, a change of selection or `CloseMoveMode`
-closes it, and `MoveSelected` moves the selected bricks one `StepSize` step
-(Brick Play's Stud, half stud and Bit) as one undoable edit, leaving the
-locked hull where it is.
+{-| The ship editor's movement mode: `OpenMoveMode` keeps the selection it
+opened on, a change of selection or `CloseMoveMode` closes it, and
+`MoveSelected` moves the selected bricks one `StepSize` step (Brick Play's
+Stud, half stud and Bit) as one undoable edit, leaving the locked hull where
+it is. Two quick taps on a selected brick (`TapTimed`) open it too.
 -}
 
 import Expect
@@ -17,6 +17,7 @@ import Set
 import Studio.Core as Core
 import Studio.Shortcuts as StudioShortcuts
 import Test exposing (Test, describe, test)
+import Time
 
 
 suite : Test
@@ -187,6 +188,29 @@ tests base =
                 in
                 List.map2 (\( _, y0 ) ( _, y1 ) -> y0 - y1) (positions afterMove) (positions raised)
                     |> Expect.equal [ 8, 8 ]
+        , test "two quick taps on a selected brick open the mode" <|
+            \_ ->
+                let
+                    tapped =
+                        oneBrick |> step (TapTimed (Time.millisToPosix 1000)) |> step (TapTimed (Time.millisToPosix 1300))
+                in
+                Expect.equal ( Just oneBrick.studio.selection, Nothing ) ( tapped.moveMode, tapped.lastTap )
+        , test "two slow taps do not open the mode" <|
+            \_ ->
+                (oneBrick |> step (TapTimed (Time.millisToPosix 1000)) |> step (TapTimed (Time.millisToPosix 2000))).moveMode
+                    |> Expect.equal Nothing
+        , test "a double-tap with nothing selected does not open the mode" <|
+            \_ ->
+                let
+                    tapped =
+                        opened |> step (StudioMsg (Core.Select Set.empty)) |> step (TapTimed (Time.millisToPosix 1000)) |> step (TapTimed (Time.millisToPosix 1200))
+                in
+                tapped.moveMode
+                    |> Expect.equal Nothing
+        , test "the step toggle sets the step of the mode's moves" <|
+            \_ ->
+                (oneBrick |> step OpenMoveMode |> step (SetStepSize HalfStud)).stepSize
+                    |> Expect.equal HalfStud
         ]
 
 
