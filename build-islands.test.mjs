@@ -3,9 +3,11 @@
 // every tier, preserve distinct silhouettes (`a` vs `b`), and generate Elm
 // deterministically.
 
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { loadAllTemplates, renderTemplatesElm } from './starters/build-islands.mjs'
+import { loadAllTemplates, renderTemplatesElm, stripOccludedParts } from './starters/build-islands.mjs'
 
 const templates = loadAllTemplates()
 
@@ -27,7 +29,7 @@ test('all 8 island templates (4 roles x a/b) load with zero unknown parts', () =
   }
 })
 
-test('every island template includes Beach, Shore, Grass, and Hill (both 8 and 10 plates)', () => {
+test('every island template includes Beach, Shore, Grass, and Hill (slope and summit)', () => {
   for (const t of templates) {
     const occupied = t.cells.filter(Boolean)
     const tiers = new Set(occupied.map((c) => c.tier))
@@ -35,9 +37,8 @@ test('every island template includes Beach, Shore, Grass, and Hill (both 8 and 1
     assert.ok(tiers.has('Shore'), `${t.file} missing Shore`)
     assert.ok(tiers.has('Grass'), `${t.file} missing Grass`)
     assert.ok(tiers.has('Hill'), `${t.file} missing Hill`)
-    const plates = new Set(occupied.map((c) => c.plates))
-    assert.ok(plates.has(10), `${t.file} missing 10-plate summit`)
-    assert.ok(plates.has(8), `${t.file} missing 8-plate hill slope`)
+    const hillPlates = new Set(occupied.filter((c) => c.tier === 'Hill').map((c) => c.plates))
+    assert.ok(hillPlates.size >= 2, `${t.file} needs both hill slope and summit plate heights`)
   }
 })
 
@@ -53,5 +54,13 @@ test('renderTemplatesElm is deterministic and contains no missing definitions', 
   const first = renderTemplatesElm(templates)
   const second = renderTemplatesElm(templates)
   assert.equal(first, second)
-  assert.match(first, /module Sails\.IslandTemplates exposing \(templateFor\)/)
+  assert.match(first, /module Sails\.IslandTemplates exposing \(gridFor, ldrFor, propName, recolorLdr, templateFor, variantFor\)/)
+})
+
+test('starters/islands/*.ldr contain only outermost exposed bricks (zero occluded parts)', () => {
+  for (const t of templates) {
+    const raw = readFileSync(join('starters', 'islands', t.file), 'utf8')
+    const { beforeCount, afterCount } = stripOccludedParts(raw)
+    assert.equal(afterCount, beforeCount, `${t.file} still contains ${beforeCount - afterCount} occluded parts`)
+  }
 })

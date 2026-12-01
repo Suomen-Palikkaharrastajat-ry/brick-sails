@@ -43,7 +43,7 @@ import { initialAmbience, planAmbience } from './audio-ambience.js'
 
 /** Level of the effects bus and of the music bus (under the master gain). */
 export const SFX_LEVEL = 0.9
-export const MUSIC_LEVEL = 0.3
+export const MUSIC_LEVEL = 0.34
 
 /** Seconds of music scheduled ahead of the audio clock. */
 export const MUSIC_LOOKAHEAD = 0.35
@@ -252,9 +252,16 @@ function thud(v, t, f, peak, decay = 0.22) {
 }
 
 function plunk(v, t, s) {
-  tone(v, { type: 'sine', f: vary(620, 0.1), f2: 180, t, attack: 0.003, decay: 0.12, peak: 0.32 * s, glide: 0.1 })
-  noise(v, { t, dur: 0.42, type: 'bandpass', f: 1800, f2: 800, Q: 0.9, peak: 0.24 * s, attack: 0.015 })
-  tone(v, { type: 'sine', f: vary(1000, 0.1), f2: 1600, t: t + 0.13, attack: 0.002, decay: 0.06, peak: 0.08 * s })
+  tone(v, { type: 'sine', f: vary(580, 0.1), f2: 150, t, attack: 0.002, decay: 0.13, peak: 0.34 * s, glide: 0.09 })
+  noise(v, { buffer: v.pink, t, dur: 0.44, type: 'bandpass', f: 1500, f2: 420, Q: 0.8, peak: 0.28 * s, attack: 0.012 })
+  noise(v, { buffer: v.white, t: t + 0.01, dur: 0.16, type: 'bandpass', f: 3200, f2: 1400, Q: 1.1, peak: 0.12 * s, attack: 0.008 })
+  strikes(v, {
+    notes: [
+      { at: t + 0.11, f: vary(720, 0.08), decay: 0.05, p: 0.08 * s },
+      { at: t + 0.18, f: vary(980, 0.08), decay: 0.055, p: 0.09 * s },
+      { at: t + 0.26, f: vary(1280, 0.08), decay: 0.06, p: 0.07 * s },
+    ],
+  })
 }
 
 /**
@@ -322,41 +329,16 @@ function cannonBoom(v, t, s, far, shot = shotVariation()) {
 }
 
 /**
- * A cannonball striking timber: a short white-noise crack (bandpassed at
- * 2.5 kHz, gone in about 35 ms) and the wood's resonance, the same noise
- * plus a triangle tone at `f` (180 to 400 Hz) rung through a narrow
- * bandpass (Q 7) for about 0.12 s. One noise source feeds both, so the
- * whole hit is six nodes.
+ * A cannonball striking wood, pier, or masonry: four layers in 9–10 nodes
+ * (under the 12-node hit cap): a fast-dropping sine sub-punch, a sharp
+ * highpass white-noise crack, a wide lowpass pink-noise crunch, and a
+ * crisp scatter of flying LEGO bricks.
  */
-function timberHit(v, t, f, peak) {
-  const src = v.source(v.ctx.createBufferSource())
-  src.buffer = v.white
-  const crackBp = v.node(v.ctx.createBiquadFilter())
-  crackBp.type = 'bandpass'
-  crackBp.frequency.setValueAtTime(vary(2500, 0.1), t)
-  crackBp.Q.value = 0.9
-  const crack = envGain(v, t, peak * 0.8, 0.0008, 0.035)
-  src.connect(crackBp)
-  crackBp.connect(crack)
-  crack.connect(v.out)
-  const bodyBp = v.node(v.ctx.createBiquadFilter())
-  bodyBp.type = 'bandpass'
-  bodyBp.frequency.setValueAtTime(f, t)
-  bodyBp.Q.value = 7
-  const body = envGain(v, t, peak, 0.002, 0.12)
-  src.connect(bodyBp)
-  bodyBp.connect(body)
-  body.connect(v.out)
-  const osc = v.source(v.ctx.createOscillator())
-  osc.type = 'triangle'
-  osc.frequency.setValueAtTime(f, t)
-  osc.frequency.exponentialRampToValueAtTime(f * 0.88, t + 0.12)
-  osc.connect(bodyBp)
-  const room = Math.max(0, (v.white.duration ?? 1) - 0.2)
-  src.start(t, Math.random() * room)
-  src.stop(t + 0.16)
-  osc.start(t)
-  osc.stop(t + 0.16)
+function woodImpact(v, t, { thumpF, thumpEnd, thumpDecay, thumpPeak, crackF, crackEnd, crackPeak, crackDur = 0.18, bodyF, bodyEnd, bodyQ, bodyPeak, bodyDur, bricks, bricksLo, bricksHi, bricksPeak, bricksFalling = false, brickType = 'triangle' }) {
+  tone(v, { type: 'sine', f: thumpF, f2: thumpEnd, t, attack: 0.001, decay: thumpDecay, peak: thumpPeak, glide: 0.045 })
+  noise(v, { buffer: v.white, t, dur: crackDur, type: 'lowpass', f: crackF, f2: crackEnd, Q: 0.9, peak: crackPeak, attack: 0.001 })
+  noise(v, { buffer: v.pink, t, dur: bodyDur, type: 'lowpass', f: bodyF, f2: bodyEnd, Q: bodyQ, peak: bodyPeak, attack: 0.0015 })
+  clatter(v, { t: t + 0.02, count: bricks, spread: 0.12, lo: bricksLo, hi: bricksHi, peak: bricksPeak, falling: bricksFalling, type: brickType })
 }
 
 /* ── Ambience: single gusts, waves and creaks (see `audio-ambience.js`) ── */
@@ -459,98 +441,130 @@ function whistle(v, t, midi, peak, length) {
   const f = midiToHz(midi)
   const osc = v.source(v.ctx.createOscillator())
   osc.type = 'triangle'
-  osc.frequency.setValueAtTime(f * 0.985, t)
-  osc.frequency.exponentialRampToValueAtTime(f, t + 0.03)
-  if (length > 0.35) vibrato(osc, t, f, length, 0.18, 0.005)
+  osc.frequency.setValueAtTime(f * 0.96, t)
+  osc.frequency.exponentialRampToValueAtTime(f, t + 0.022)
+  if (length > 0.25) vibrato(osc, t, f, length, 0.14, 0.0065)
   const g = v.node(v.ctx.createGain())
   const p = Math.max(0.0002, peak)
   const hold = Math.max(0.03, length - 0.04)
   g.gain.setValueAtTime(0.0001, t)
-  g.gain.exponentialRampToValueAtTime(p, t + 0.018)
-  g.gain.exponentialRampToValueAtTime(p * 0.8, t + hold)
+  g.gain.exponentialRampToValueAtTime(p, t + 0.016)
+  g.gain.exponentialRampToValueAtTime(p * 0.82, t + hold)
   g.gain.exponentialRampToValueAtTime(0.0001, t + length + 0.06)
   osc.connect(g)
   g.connect(v.out)
   osc.start(t)
   osc.stop(t + length + 0.09)
-  noise(v, { t, dur: Math.min(0.5, length + 0.04), type: 'bandpass', f: f * 1.6, Q: 1.4, peak: peak * 0.22, attack: 0.006 })
+  noise(v, { t, dur: Math.min(0.45, length + 0.04), type: 'bandpass', f: f * 1.55, Q: 1.8, peak: peak * 0.24, attack: 0.005 })
 }
 
-/** A vibrato of about 5.5 Hz and `depth`, from `from` seconds into the note. */
+/** A vibrato of about 5.2 Hz and `depth`, from `from` seconds into the note. */
 function vibrato(osc, t, f, length, from, depth) {
-  const rate = 5.5
+  const rate = 5.2
   for (let at = from, k = 0; at < length - 0.05; at += 1 / (rate * 2), k++) {
     osc.frequency.linearRampToValueAtTime(f * (k % 2 === 0 ? 1 + depth : 1 - depth), t + at)
   }
 }
 
 /**
- * A fiddle, bowed for `length` seconds: a sawtooth through a lowpass that
- * opens with the bow stroke (bright at the start of the note, mellower as it
- * is held), a short bow attack and a vibrato on long notes. `bright` is the
- * lowpass at the top of the stroke: the lead is brighter than the second
- * fiddle (`harmony`). Three nodes a note.
+ * A fiddle, bowed for `length` seconds: two slightly detuned sawtooths
+ * (warm folk-fiddle chorus) through a lowpass that opens with the bow
+ * stroke (bright at the start of the note, mellower as it is held), a
+ * short bow attack and a vibrato on long notes. `bright` is the lowpass at
+ * the top of the stroke. Four nodes a note (five with `out`).
  */
 function fiddle(v, t, midi, peak, length, bright = 3200) {
   const f = midiToHz(midi)
-  const osc = v.source(v.ctx.createOscillator())
-  osc.type = 'sawtooth'
-  osc.frequency.setValueAtTime(f, t)
-  if (length > 0.3) vibrato(osc, t, f, length, 0.12, 0.004)
   const lp = v.node(v.ctx.createBiquadFilter())
   lp.type = 'lowpass'
-  lp.Q.value = 0.9
-  lp.frequency.setValueAtTime(bright * 0.6, t)
-  lp.frequency.exponentialRampToValueAtTime(bright, t + 0.04)
-  lp.frequency.exponentialRampToValueAtTime(bright * 0.55, t + Math.max(0.06, length))
+  lp.Q.value = 1.3
+  lp.frequency.setValueAtTime(bright * 0.45, t)
+  lp.frequency.exponentialRampToValueAtTime(bright, t + 0.035)
+  lp.frequency.exponentialRampToValueAtTime(bright * 0.5, t + Math.max(0.06, length))
   const g = v.node(v.ctx.createGain())
   const p = Math.max(0.0002, peak)
   g.gain.setValueAtTime(0.0001, t)
-  g.gain.exponentialRampToValueAtTime(p, t + 0.03)
-  g.gain.exponentialRampToValueAtTime(p * 0.7, t + Math.max(0.04, length - 0.03))
+  g.gain.exponentialRampToValueAtTime(p, t + 0.028)
+  g.gain.exponentialRampToValueAtTime(p * 0.72, t + Math.max(0.04, length - 0.03))
   g.gain.exponentialRampToValueAtTime(0.0001, t + length + 0.07)
-  osc.connect(lp)
   lp.connect(g)
   g.connect(v.out)
-  osc.start(t)
-  osc.stop(t + length + 0.1)
+  for (const [detune, stagger] of [[0.9982, 0], [1.0018, 0.003]]) {
+    const osc = v.source(v.ctx.createOscillator())
+    osc.type = 'sawtooth'
+    const df = f * detune
+    osc.frequency.setValueAtTime(df, t + stagger)
+    if (length > 0.28) vibrato(osc, t + stagger, df, length, 0.11, 0.0045)
+    osc.connect(lp)
+    osc.start(t + stagger)
+    osc.stop(t + length + 0.1)
+  }
+}
+
+/**
+ * A plucked upright bass: a triangle fundamental and a sawtooth harmonic
+ * layer through a darkening lowpass, with a brief finger-pluck pitch
+ * settle. Four nodes a note (five with `out`).
+ */
+function pluckedBass(v, t, midi, peak, length) {
+  const f = midiToHz(midi)
+  const lp = v.node(v.ctx.createBiquadFilter())
+  lp.type = 'lowpass'
+  lp.Q.value = 1.1
+  lp.frequency.setValueAtTime(520, t)
+  lp.frequency.exponentialRampToValueAtTime(150, t + Math.max(0.08, length * 0.7))
+  const g = envGain(v, t, peak, 0.005, length)
+  lp.connect(g)
+  g.connect(v.out)
+  for (const type of ['triangle', 'sawtooth']) {
+    const osc = v.source(v.ctx.createOscillator())
+    osc.type = type
+    osc.frequency.setValueAtTime(f * 1.03, t)
+    osc.frequency.exponentialRampToValueAtTime(f, t + 0.015)
+    osc.connect(lp)
+    osc.start(t)
+    osc.stop(t + length + 0.04)
+  }
 }
 
 /**
  * A small field snare: a burst of white noise through a broad bandpass
- * (the wires, ~3.2 kHz falling to 2 kHz) and a damped triangle "skin" tone
- * dropping 200 to 150 Hz. Five nodes a hit; a ghost hit is the wires only
+ * (the wires, ~2.8 kHz falling to 1.6 kHz) and a damped triangle "skin" tone
+ * dropping 185 to 135 Hz. Five nodes a hit; a ghost hit is the wires only
  * (three nodes).
  */
 function snare(v, t, peak, length, ghost = false) {
-  noise(v, { t, dur: Math.max(0.05, length), type: 'bandpass', f: 3200, f2: 2000, Q: 0.8, peak, attack: 0.0012 })
-  if (!ghost) tone(v, { type: 'triangle', f: 200, f2: 150, t, attack: 0.001, decay: Math.max(0.03, length * 0.45), peak: peak * 0.7 })
+  noise(v, { t, dur: Math.max(0.05, length), type: 'bandpass', f: 2800, f2: 1600, Q: 0.9, peak, attack: 0.0012 })
+  if (!ghost) tone(v, { type: 'triangle', f: 185, f2: 135, t, attack: 0.001, decay: Math.max(0.03, length * 0.45), peak: peak * 0.72 })
 }
 
 /**
- * A bodhran (frame drum) stroke: a short sine whose pitch drops from about
- * 105 to 52 Hz, the skin's "dum". Two nodes a stroke.
+ * A bodhran (frame drum) stroke: a warm sine skin dropping from 112 to 50 Hz
+ * plus a soft tipper beater tap. Five nodes a stroke (six with `out`).
  */
 function bodhran(v, t, peak, length) {
-  tone(v, { type: 'sine', f: 105, f2: 52, t, attack: 0.003, decay: length, peak, glide: Math.min(0.12, length) })
+  tone(v, { type: 'sine', f: 112, f2: 50, t, attack: 0.003, decay: length, peak, glide: Math.min(0.11, length) })
+  noise(v, { buffer: v.pink, t, dur: 0.045, type: 'bandpass', f: 340, f2: 160, Q: 1.4, peak: peak * 0.35, attack: 0.002 })
 }
 
-/** A squeezebox off-beat "pah": three sawtooth reeds through one lowpass. */
+/** A squeezebox off-beat "pah": three sawtooth reeds through a swelling lowpass. */
 function squeezebox(v, t, midis, peak, length) {
   const filter = v.node(v.ctx.createBiquadFilter())
   filter.type = 'lowpass'
-  filter.frequency.value = 1500
-  filter.Q.value = 0.8
-  const g = envGain(v, t, peak, 0.012, length)
+  filter.Q.value = 1.1
+  filter.frequency.setValueAtTime(900, t)
+  filter.frequency.exponentialRampToValueAtTime(1750, t + 0.025)
+  filter.frequency.exponentialRampToValueAtTime(1050, t + Math.max(0.04, length))
+  const g = envGain(v, t, peak, 0.01, length)
   filter.connect(g)
   g.connect(v.out)
   midis.forEach((m, i) => {
     const osc = v.source(v.ctx.createOscillator())
     osc.type = 'sawtooth'
     // A hair out of tune, like reeds.
-    osc.frequency.setValueAtTime(midiToHz(m) * (1 + (i - 1) * 0.002), t)
+    osc.frequency.setValueAtTime(midiToHz(m) * (1 + (i - 1) * 0.003), t)
     osc.connect(filter)
-    osc.start(t + i * 0.006)
+    osc.start(t + i * 0.005)
     osc.stop(t + 0.012 + length + 0.04)
   })
 }
@@ -562,25 +576,27 @@ function squeezebox(v, t, midis, peak, length) {
  * the lead and the bass are the last to be cut.
  */
 export const MUSIC_VOICES = {
-  whistle: [3, 0.1, (v, t, n) => whistle(v, t, n.midi, 0.16 * n.vel, n.length)],
-  fiddle: [3, 0.11, (v, t, n) => fiddle(v, t, n.midi, 0.09 * n.vel, n.length)],
-  harmony: [1, 0.11, (v, t, n) => fiddle(v, t, n.midi, 0.05 * n.vel, n.length, 1700)],
-  bass: [2, 0.05, (v, t, n) => tone(v, { type: 'triangle', f: midiToHz(n.midi), t, attack: 0.006, decay: n.length, peak: 0.45 * n.vel })],
-  chord: [1, 0.1, (v, t, n) => squeezebox(v, t, n.midi, 0.07 * n.vel, n.length)],
-  snare: [1, 0.05, (v, t, n) => snare(v, t, 0.2 * n.vel, n.length, n.vel < 0.3)],
-  bodhran: [2, 0.05, (v, t, n) => bodhran(v, t, 0.5 * n.vel, n.length)],
-  knock: [0, 0.05, (v, t, n) => tone(v, { type: 'sine', f: 1250, f2: 900, t, attack: 0.001, decay: n.length, peak: 0.12 * n.vel })],
+  whistle: [3, 0.1, (v, t, n) => whistle(v, t, n.midi, 0.17 * n.vel, n.length)],
+  fiddle: [3, 0.11, (v, t, n) => fiddle(v, t, n.midi, 0.085 * n.vel, n.length)],
+  harmony: [1, 0.11, (v, t, n) => fiddle(v, t, n.midi, 0.05 * n.vel, n.length, 1750)],
+  bass: [2, 0.05, (v, t, n) => pluckedBass(v, t, n.midi, 0.36 * n.vel, n.length)],
+  chord: [1, 0.1, (v, t, n) => squeezebox(v, t, n.midi, 0.075 * n.vel, n.length)],
+  snare: [1, 0.05, (v, t, n) => snare(v, t, 0.22 * n.vel, n.length, n.vel < 0.3)],
+  bodhran: [2, 0.05, (v, t, n) => bodhran(v, t, 0.52 * n.vel, n.length)],
+  knock: [0, 0.05, (v, t, n) => woodKnock(v, t, 980, 0.14 * n.vel)],
   bell: [0, 0.05, (v, t, n) => {
     const f = midiToHz(n.midi)
-    tone(v, { type: 'sine', f, t, attack: 0.003, decay: n.length, peak: 0.1 * n.vel })
+    tone(v, { type: 'sine', f, t, attack: 0.003, decay: n.length, peak: 0.11 * n.vel })
+    tone(v, { type: 'sine', f: f * 2.0, t, attack: 0.002, decay: n.length * 0.5, peak: 0.04 * n.vel })
     tone(v, { type: 'sine', f: f * 2.76, t, attack: 0.002, decay: n.length * 0.3, peak: 0.025 * n.vel })
   }],
 }
 
 function crumble(v, t, s) {
-  noise(v, { buffer: v.pink, t, dur: 0.7, type: 'lowpass', f: 300, f2: 110, peak: 0.34 * s, attack: 0.02 })
-  clatter(v, { t: t + 0.02, count: 6, spread: 0.45, lo: 1200, hi: 2700, peak: 0.12 * s, falling: true })
-  thud(v, t, 90, 0.42 * s, 0.4)
+  tone(v, { type: 'sine', f: 145, f2: 34, t, attack: 0.002, decay: 0.45, peak: 0.85 * s, glide: 0.14 })
+  noise(v, { buffer: v.white, t, dur: 0.35, type: 'lowpass', f: 4200, f2: 320, Q: 0.8, peak: 0.95 * s, attack: 0.002 })
+  noise(v, { buffer: v.pink, t, dur: 0.8, type: 'lowpass', f: 1400, f2: 95, peak: 0.78 * s, attack: 0.005 })
+  clatter(v, { t: t + 0.03, count: 7, spread: 0.5, lo: 1200, hi: 3200, peak: 0.3 * s, falling: true, type: 'square' })
 }
 
 function shipsBell(v, t, peak) {
@@ -625,46 +641,109 @@ export const SOUNDS = {
   enemyCannon: [1.3, 1, (v, t) => cannonBoom(v, t, 0.32, true)],
   // A ball dropping in the sea: a plunk, a fizz and one bubble.
   splash: [0.6, 1, (v, t, { strength }) => plunk(v, t, Math.min(1, 0.4 + strength * 0.6))],
-  // A ball striking a ship: a timber crack, a short thump of the hull and a
-  // few bricks rattling.
-  hitShip: [0.32, 2, (v, t) => {
-    timberHit(v, t, vary(320, 0.12), 0.42)
-    thud(v, t, vary(115), 0.22, 0.12)
-    clatter(v, { t: t + 0.01, count: 3, spread: 0.09, lo: 1800, hi: 3200, peak: 0.12 })
-  }],
-  // A ball striking a harbour pier: a deeper plank crack and a thump.
-  hitDock: [0.36, 2, (v, t) => {
-    timberHit(v, t, vary(200, 0.1), 0.45)
-    thud(v, t, 110, 0.32, 0.2)
-    clatter(v, { t: t + 0.02, count: 2, spread: 0.08, lo: 1500, hi: 2600, peak: 0.1 })
-  }],
-  // A ball striking a building: a thump and a spray of bricks.
-  hitBuilding: [0.36, 2, (v, t) => {
-    thud(v, t, 140, 0.34, 0.18)
-    clatter(v, { t, count: 4, spread: 0.14, lo: 2000, hi: 3800, peak: 0.13 })
-    noise(v, { t, dur: 0.18, type: 'lowpass', f: 900, peak: 0.14 })
-  }],
-  // A pirate ship sinks: bricks tumbling down, a falling "womp", bubbles.
+  // A ball striking a ship: punchy hull slam, wood splinter crack, hollow
+  // timber resonance, and rattling bricks.
+  hitShip: [0.38, 2, (v, t) => woodImpact(v, t, {
+    thumpF: vary(200, 0.08),
+    thumpEnd: 42,
+    thumpDecay: 0.22,
+    thumpPeak: 0.92,
+    crackF: vary(3800, 0.1),
+    crackEnd: 480,
+    crackPeak: 0.9,
+    crackDur: 0.18,
+    bodyF: vary(1600, 0.1),
+    bodyEnd: 160,
+    bodyQ: 0.7,
+    bodyPeak: 0.82,
+    bodyDur: 0.26,
+    bricks: 4,
+    bricksLo: 1500,
+    bricksHi: 3200,
+    bricksPeak: 0.34,
+    brickType: 'square',
+  })],
+  // A ball striking a harbour pier: heavier pier punch and thick plank crash.
+  hitDock: [0.42, 2, (v, t) => woodImpact(v, t, {
+    thumpF: vary(165, 0.08),
+    thumpEnd: 36,
+    thumpDecay: 0.26,
+    thumpPeak: 0.95,
+    crackF: vary(3200, 0.1),
+    crackEnd: 380,
+    crackPeak: 0.86,
+    crackDur: 0.2,
+    bodyF: vary(1400, 0.1),
+    bodyEnd: 130,
+    bodyQ: 0.7,
+    bodyPeak: 0.85,
+    bodyDur: 0.28,
+    bricks: 3,
+    bricksLo: 1100,
+    bricksHi: 2400,
+    bricksPeak: 0.3,
+  })],
+  // A ball striking a building: masonry crash, stone crunch, and falling bricks.
+  hitBuilding: [0.44, 2, (v, t) => woodImpact(v, t, {
+    thumpF: vary(185, 0.08),
+    thumpEnd: 38,
+    thumpDecay: 0.24,
+    thumpPeak: 0.92,
+    crackF: vary(4200, 0.1),
+    crackEnd: 520,
+    crackPeak: 0.92,
+    crackDur: 0.22,
+    bodyF: vary(1900, 0.1),
+    bodyEnd: 150,
+    bodyQ: 0.7,
+    bodyPeak: 0.82,
+    bodyDur: 0.3,
+    bricks: 4,
+    bricksLo: 1800,
+    bricksHi: 3600,
+    bricksPeak: 0.36,
+    bricksFalling: true,
+    brickType: 'square',
+  })],
+  // A pirate ship sinks: bricks tumbling down, deep hull groan, surging water, bubbles.
   sunk: [1.0, 3, (v, t) => {
-    clatter(v, { t, count: 6, spread: 0.5, lo: 1400, hi: 3000, peak: 0.13, falling: true })
-    tone(v, { type: 'triangle', f: 360, f2: 110, t, attack: 0.01, decay: 0.7, peak: 0.22 })
-    noise(v, { buffer: v.pink, t, dur: 0.6, type: 'lowpass', f: 500, f2: 160, peak: 0.2, attack: 0.01 })
-    for (const [at, f] of [
-      [0.35, 300],
-      [0.5, 380],
-      [0.66, 470],
-    ]) {
-      tone(v, { type: 'sine', f: vary(f), f2: f * 1.7, t: t + at, attack: 0.003, decay: 0.07, peak: 0.1 })
-    }
+    clatter(v, { t, count: 6, spread: 0.5, lo: 1300, hi: 2900, peak: 0.14, falling: true })
+    tone(v, { type: 'sine', f: 155, f2: 38, t, attack: 0.008, decay: 0.75, peak: 0.36, glide: 0.5 })
+    tone(v, { type: 'triangle', f: 340, f2: 105, t, attack: 0.01, decay: 0.55, peak: 0.18 })
+    noise(v, { buffer: v.pink, t, dur: 0.65, type: 'lowpass', f: 620, f2: 140, peak: 0.26, attack: 0.02 })
+    strikes(v, {
+      notes: [
+        { at: t + 0.32, f: vary(280, 0.08), decay: 0.06, p: 0.1 },
+        { at: t + 0.44, f: vary(360, 0.08), decay: 0.065, p: 0.11 },
+        { at: t + 0.56, f: vary(460, 0.08), decay: 0.07, p: 0.11 },
+        { at: t + 0.7, f: vary(580, 0.08), decay: 0.075, p: 0.09 },
+      ],
+    })
   }],
   // A pier or building falls down.
   collapse: [0.85, 3, (v, t) => crumble(v, t, 1)],
   // The player's own hull takes a knock.
-  hullHit: [0.36, 2, (v, t, { strength }) => {
+  hullHit: [0.42, 2, (v, t, { strength }) => {
     const s = Math.min(1, strength)
-    thud(v, t, 120, 0.45 * s, 0.25)
-    timberHit(v, t, vary(250, 0.12), 0.3 * s)
-    clatter(v, { t: t + 0.02, count: 2, spread: 0.1, lo: 1600, hi: 2800, peak: 0.1 * s })
+    woodImpact(v, t, {
+      thumpF: vary(155, 0.06),
+      thumpEnd: 36,
+      thumpDecay: 0.26,
+      thumpPeak: 0.94 * s,
+      crackF: vary(3000, 0.08),
+      crackEnd: 380,
+      crackPeak: 0.84 * s,
+      crackDur: 0.18,
+      bodyF: vary(1500, 0.08),
+      bodyEnd: 140,
+      bodyQ: 0.7,
+      bodyPeak: 0.82 * s,
+      bodyDur: 0.26,
+      bricks: 3,
+      bricksLo: 1300,
+      bricksHi: 2600,
+      bricksPeak: 0.3 * s,
+    })
   }],
   // The player's ship breaks up: a crumble and a sad little "wah-wah-wah".
   wrecked: [1.7, 3, (v, t) => {
@@ -675,30 +754,37 @@ export const SOUNDS = {
       [0.96, 60, 0.2, 0.7],
     ])
   }],
-  // Scraping a rock or reef: a soft grind and a bump.
+  // Scraping a rock or reef: a grind, a thump, and a wooden hull knock.
   bump: [0.36, 2, (v, t) => {
-    noise(v, { buffer: v.pink, t, dur: 0.3, type: 'lowpass', f: 650, f2: 200, peak: 0.24, attack: 0.01 })
-    thud(v, t, 95, 0.3, 0.2)
+    noise(v, { buffer: v.pink, t, dur: 0.3, type: 'lowpass', f: 650, f2: 180, peak: 0.28, attack: 0.008 })
+    thud(v, t, 90, 0.36, 0.22)
+    woodKnock(v, t + 0.01, vary(240, 0.08), 0.18)
   }],
-  // Coins earned: the bright two-note "pling" (three for a big haul).
-  coins: [0.6, 3, (v, t, { count }) => {
-    const notes = count >= 20 ? [83, 88, 91] : [83, 88]
-    chimes(v, t, notes.map((midi, i) => [i * 0.075, midi, 0.2, i === notes.length - 1 ? 0.4 : 0.15]))
+  // Coins earned: a bright rising sparkle (four notes for a big haul).
+  coins: [0.65, 3, (v, t, { count }) => {
+    const notes = count >= 20 ? [83, 88, 91, 95] : [83, 88, 91]
+    chimes(v, t, notes.map((midi, i) => [i * 0.065, midi, 0.2, i === notes.length - 1 ? 0.4 : 0.15]))
   }],
-  // Floating debris fished out to patch the hull: a quiet wooden tock and
-  // a little rising tick, short and soft.
-  debrisCollected: [0.22, 1, (v, t) => {
-    woodKnock(v, t, vary(420), 0.14)
-    tone(v, { type: 'sine', f: vary(1250, 0.04), f2: 1650, t: t + 0.05, attack: 0.002, decay: 0.08, peak: 0.06, glide: 0.06 })
+  // Floating debris fished out to patch the hull: a wooden knock and
+  // a cheerful rising two-note repair blip.
+  debrisCollected: [0.24, 1, (v, t) => {
+    woodKnock(v, t, vary(420), 0.16)
+    strikes(v, {
+      notes: [
+        { at: t + 0.045, f: vary(980, 0.04), decay: 0.05, p: 0.08 },
+        { at: t + 0.09, f: vary(1480, 0.04), decay: 0.09, p: 0.09 },
+      ],
+    })
   }],
   // A buoy or harbour passed: a ship's bell, ding-ding.
   bell: [2.0, 3, (v, t) => shipsBell(v, t, 0.22)],
-  // The voyage is done: a little marimba fanfare and the bell.
+  // The voyage is done: a warm marimba fanfare with bass root and the bell.
   finish: [2.2, 3, (v, t) => {
-    chimes(v, t, [72, 76, 79, 84].map((midi, i) => [i * 0.11, midi, 0.22, i === 3 ? 0.9 : 0.25]))
-    shipsBell(v, t + 0.33, 0.12)
+    chimes(v, t, [72, 76, 79, 84, 88].map((midi, i) => [i * 0.1, midi, 0.22, i === 4 ? 0.95 : 0.24]))
+    tone(v, { type: 'triangle', f: midiToHz(48), t, attack: 0.01, decay: 0.9, peak: 0.24 })
+    shipsBell(v, t + 0.36, 0.14)
   }],
-  // Race start: a toy steamer's horn, toot-tooot.
+  // Race start: a rich steamer's horn, toot-tooot.
   horn: [1.4, 3, (v, t) => {
     for (const [at, len] of [
       [0, 0.22],
@@ -706,17 +792,19 @@ export const SOUNDS = {
     ]) {
       const filter = v.node(v.ctx.createBiquadFilter())
       filter.type = 'lowpass'
-      filter.frequency.value = 560
-      filter.Q.value = 0.7
-      const g = v.node(v.ctx.createGain())
+      filter.Q.value = 0.8
       const s = t + at
+      filter.frequency.setValueAtTime(360, s)
+      filter.frequency.exponentialRampToValueAtTime(720, s + 0.07)
+      filter.frequency.exponentialRampToValueAtTime(500, s + len + 0.1)
+      const g = v.node(v.ctx.createGain())
       g.gain.setValueAtTime(0.0001, s)
-      g.gain.exponentialRampToValueAtTime(0.2, s + 0.06)
+      g.gain.exponentialRampToValueAtTime(0.22, s + 0.05)
       g.gain.setValueAtTime(0.2, s + len - 0.08)
       g.gain.exponentialRampToValueAtTime(0.0001, s + len + 0.12)
       filter.connect(g)
       g.connect(v.out)
-      for (const f of [146.8, 147.9]) {
+      for (const f of [146.8, 147.9, 220.2]) {
         const osc = v.source(v.ctx.createOscillator())
         osc.type = 'sawtooth'
         osc.frequency.setValueAtTime(f, s)
@@ -739,20 +827,22 @@ export const SOUNDS = {
     })
     woodKnock(v, t + 0.38, 300, 0.2)
   }],
-  // Lightning: a soft far rumble with a faint crack.
-  thunder: [1.5, 2, (v, t) => {
-    noise(v, { buffer: v.pink, t, dur: 1.4, type: 'lowpass', f: 190, f2: 90, peak: 0.45, attack: 0.05 })
-    noise(v, { t, dur: 0.08, type: 'highpass', f: 2000, peak: 0.08 })
+  // Lightning: a sharp crack, a sub-boom, and a rolling rumble.
+  thunder: [1.55, 2, (v, t) => {
+    noise(v, { buffer: v.white, t, dur: 0.11, type: 'bandpass', f: 1800, f2: 550, Q: 0.8, peak: 0.22, attack: 0.002 })
+    tone(v, { type: 'sine', f: 62, f2: 34, t: t + 0.01, attack: 0.02, decay: 0.8, peak: 0.32, glide: 0.45 })
+    noise(v, { buffer: v.pink, t, dur: 1.45, type: 'lowpass', f: 240, f2: 85, peak: 0.48, attack: 0.04 })
   }],
-  // The ghost ship appears: two slow wavering sines, a low hum.
+  // The ghost ship appears: wavering sines, low hum, and eerie spectral wind.
   ghostAppear: [1.7, 2, (v, t) => {
     tone(v, { type: 'sine', f: 440, f2: 392, t, attack: 0.3, decay: 1.2, peak: 0.1 })
     tone(v, { type: 'sine', f: 446, f2: 396, t, attack: 0.3, decay: 1.2, peak: 0.08 })
-    tone(v, { type: 'sine', f: 110, t, attack: 0.2, decay: 1.3, peak: 0.08 })
+    tone(v, { type: 'sine', f: 110, t, attack: 0.2, decay: 1.3, peak: 0.09 })
+    noise(v, { buffer: v.pink, t, dur: 1.4, type: 'bandpass', f: 520, f2: 260, Q: 3.5, peak: 0.08, attack: 0.25 })
   }],
   // The ghost ship banished: a rising music-box sparkle.
-  ghostBanish: [0.9, 3, (v, t) => {
-    chimes(v, t, [84, 88, 91, 96].map((midi, i) => [i * 0.06, midi, 0.14, 0.3]))
+  ghostBanish: [0.95, 3, (v, t) => {
+    chimes(v, t, [84, 88, 91, 96, 100].map((midi, i) => [i * 0.055, midi, 0.15, 0.32]))
   }],
   // A button pressed: a soft woodblock tick.
   click: [0.08, 1, (v, t) => {

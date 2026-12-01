@@ -40,7 +40,8 @@ import Game.MapParams as MapParams exposing (Biome(..), MapParams)
 import Random
 import Sails.Archipelago exposing (Archipelago)
 import Sails.IslandDecor as Decor exposing (HouseStyle(..), Look, TreeKind(..))
-import Sails.Physics as Physics
+import Sails.IslandGrid as IslandGrid exposing (Grid)
+import Sails.IslandTemplates as IslandTemplates
 import Sails.Types exposing (Island, IslandRole(..), Town)
 import Sails.World as World exposing (HubLandmark(..))
 
@@ -271,8 +272,8 @@ planIsland arch index isl =
         seed0 =
             Random.initialSeed (MapParams.streamSeed ("dressing/" ++ String.fromInt index) map)
 
-        grassY =
-            Physics.grassHeight isl
+        grid =
+            IslandTemplates.gridFor isl
 
         -- Docks of every route on this island, and the hub's final harbour.
         docks =
@@ -359,7 +360,7 @@ planIsland arch index isl =
                             -- Houses stand on the grass band, below the
                             -- landmark on the summit: only the docks' piers
                             -- (2.8 m either side) and the treasure limit them.
-                            townCluster look isl (dockLanes ++ treasureObstacles) t s
+                            townCluster look isl grid (dockLanes ++ treasureObstacles) t s
                     in
                     ( acc ++ [ part ], s2 )
                 )
@@ -371,7 +372,7 @@ planIsland arch index isl =
 
         ( farm, seed2 ) =
             if isl.role == HarbourIsle && dress.farm then
-                farmOf isl (fixedObstacles ++ townObstacles) seed1
+                farmOf isl grid (fixedObstacles ++ townObstacles) seed1
 
             else
                 ( { items = [], obstacles = [] }, seed1 )
@@ -380,7 +381,7 @@ planIsland arch index isl =
             fixedObstacles ++ townObstacles ++ farm.obstacles
 
         ( trees, seed3 ) =
-            placeTrees map isl obstacles seed2
+            placeTrees map isl grid obstacles seed2
 
         ( rocks, seed4 ) =
             if dress.rocks && isl.role /= Skerry && isl.role /= TreasureIsle then
@@ -390,7 +391,7 @@ planIsland arch index isl =
                 ( [], seed3 )
 
         ( undergrowth, _ ) =
-            placeUndergrowth look isl obstacles trees seed4
+            placeUndergrowth look isl grid obstacles trees seed4
 
         treeItems =
             List.indexedMap
@@ -400,13 +401,18 @@ planIsland arch index isl =
                 trees
 
         rockItems =
-            List.map (\( x, z ) -> item "rock" 16 2 1.7 { x = x, z = z, y = grassY, bearing = 37 * x }) rocks
+            List.filterMap
+                (\( x, z ) ->
+                    IslandGrid.snapToStud isl grid ( x, z )
+                        |> Maybe.map (\s -> item "rock" 16 2 1.7 { x = s.x, z = s.z, y = s.y, bearing = IslandGrid.snapBearing90 (37 * x) })
+                )
+                rocks
 
         landmark =
             if isl.role == Hub then
                 let
                     spot =
-                        { x = landmarkX, z = landmarkZ, y = -0.6 + 0.94 * isl.height, bearing = 0 }
+                        snapSpot isl grid { x = landmarkX, z = landmarkZ, y = -0.6 + 0.94 * isl.height, bearing = 0 }
                 in
                 case dress.landmark of
                     Fort ->
@@ -475,11 +481,31 @@ farFrom gap others ( x, z ) =
 -- TREES
 
 
+snapSpot : Island -> Grid -> Spot -> Spot
+snapSpot isl grid s =
+    case IslandGrid.snapToStud isl grid ( s.x, s.z ) of
+        Just stud ->
+            { x = stud.x
+            , y = stud.y
+            , z = stud.z
+            , bearing = IslandGrid.snapBearing90 s.bearing
+            }
+
+        Nothing ->
+            { x = s.x
+            , y = IslandGrid.heightAt isl grid s.x s.z
+            , z = s.z
+            , bearing = IslandGrid.snapBearing90 s.bearing
+            }
+
+
 {-| Trees in two or three groves, then a few loose ones, kept `treeSpacing`
-apart, in the band and clear of the obstacles, up to the role's cap.
+apart, in the band and clear of the obstacles, up to the role's cap. Every tree
+is snapped to an occupied island stud (`IslandGrid.snapToStud`) with a 90°
+orthogonal LEGO rotation.
 -}
-placeTrees : MapParams -> Island -> List Obstacle -> Random.Seed -> ( List ( Spot, TreeKind ), Random.Seed )
-placeTrees map isl obstacles seed0 =
+placeTrees : MapParams -> Island -> Grid -> List Obstacle -> Random.Seed -> ( List ( Spot, TreeKind ), Random.Seed )
+placeTrees map isl grid obstacles seed0 =
     let
         cap =
             treeCap isl.role
@@ -539,6 +565,22 @@ placeTrees map isl obstacles seed0 =
         groveTarget =
             round (0.8 * toFloat target)
 
+        snapCandidate placed p =
+            case IslandGrid.snapToStud isl grid p of
+                Just stud ->
+                    let
+                        q =
+                            ( stud.x, stud.z )
+                    in
+                    if ok placed q then
+                        Just ( q, stud.y )
+
+                    else
+                        Nothing
+
+                Nothing ->
+                    Nothing
+
         grown =
             case centres of
                 [] ->
@@ -561,11 +603,12 @@ placeTrees map isl obstacles seed0 =
                                     p =
                                         ( cx + d * sin (degrees a), cz + d * cos (degrees a) )
                                 in
-                                if ok acc p then
-                                    acc ++ [ p ]
+                                case snapCandidate (List.map Tuple.first acc) p of
+                                    Just hit ->
+                                        acc ++ [ hit ]
 
-                                else
-                                    acc
+                                    Nothing ->
+                                        acc
                         )
                         []
                         darts
@@ -579,24 +622,23 @@ placeTrees map isl obstacles seed0 =
                     if List.length acc >= target then
                         acc
 
-                    else if ok acc p then
-                        acc ++ [ p ]
-
                     else
-                        acc
+                        case snapCandidate (List.map Tuple.first acc) p of
+                            Just hit ->
+                                acc ++ [ hit ]
+
+                            Nothing ->
+                                acc
                 )
                 grown
                 loose
 
         ( picks, seed6 ) =
             Random.step (Random.list (List.length spots) (Random.map2 Tuple.pair (Random.float 0 1) (Random.float 0 360))) seed5
-
-        y =
-            Physics.grassHeight isl
     in
     ( List.map2
-        (\( x, z ) ( pick, yaw ) ->
-            ( { x = x, y = y, z = z, bearing = yaw }, weighted pick Pine kinds )
+        (\( ( x, z ), y ) ( pick, yaw ) ->
+            ( { x = x, y = y, z = z, bearing = IslandGrid.snapBearing90 yaw }, weighted pick Pine kinds )
         )
         spots
         picks
@@ -653,8 +695,8 @@ scatter isl obstacles trees n seed0 =
 {-| Bushes under about a third of the trees and flowers at the grove edges
 (not in autumn or winter).
 -}
-placeUndergrowth : Look -> Island -> List Obstacle -> List ( Spot, TreeKind ) -> Random.Seed -> ( List Item, Random.Seed )
-placeUndergrowth look isl obstacles trees seed0 =
+placeUndergrowth : Look -> Island -> Grid -> List Obstacle -> List ( Spot, TreeKind ) -> Random.Seed -> ( List Item, Random.Seed )
+placeUndergrowth look isl grid obstacles trees seed0 =
     let
         gen =
             Random.map3 (\p a d -> { p = p, a = a, d = d }) (Random.float 0 1) (Random.float 0 360) (Random.float 1.4 2.0)
@@ -667,26 +709,32 @@ placeUndergrowth look isl obstacles trees seed0 =
 
         one ( spot, _ ) r =
             let
-                ( x, z ) =
+                ( rx, rz ) =
                     ( spot.x + r.d * sin (degrees r.a), spot.z + r.d * cos (degrees r.a) )
-
-                placed =
-                    { x = x, y = spot.y, z = z, bearing = r.a }
-
-                fits =
-                    inBand isl 0.8 ( x, z ) && isClear isl obstacles ( x, z ) && farFrom 1.2 treePoints ( x, z )
             in
-            if not fits then
-                Nothing
+            case IslandGrid.snapToStud isl grid ( rx, rz ) of
+                Nothing ->
+                    Nothing
 
-            else if r.p < 0.35 then
-                Just (smallItem "dec:bush" look.bushes placed)
+                Just stud ->
+                    let
+                        placed =
+                            { x = stud.x, y = stud.y, z = stud.z, bearing = IslandGrid.snapBearing90 r.a }
 
-            else if r.p < 0.5 && look.flowers then
-                Just (smallItem "dec:flowers" 16 placed)
+                        fits =
+                            inBand isl 0.8 ( stud.x, stud.z ) && isClear isl obstacles ( stud.x, stud.z ) && farFrom 1.2 treePoints ( stud.x, stud.z )
+                    in
+                    if not fits then
+                        Nothing
 
-            else
-                Nothing
+                    else if r.p < 0.35 then
+                        Just (smallItem "dec:bush" look.bushes placed)
+
+                    else if r.p < 0.5 && look.flowers then
+                        Just (smallItem "dec:flowers" 16 placed)
+
+                    else
+                        Nothing
     in
     ( List.filterMap identity (List.map2 one trees draws), seed1 )
 
@@ -706,14 +754,11 @@ side of it round the island (in two rows facing the path between them where
 the grass band is wide enough, else one row facing the sea), the spur of
 path to the pier, street lamps by the square and flowers by some doors.
 -}
-townCluster : Look -> Island -> List Obstacle -> Town -> Random.Seed -> ( TownPart, Random.Seed )
-townCluster look isl blocked town seed0 =
+townCluster : Look -> Island -> Grid -> List Obstacle -> Town -> Random.Seed -> ( TownPart, Random.Seed )
+townCluster look isl grid blocked town seed0 =
     let
         ( rIn, rOut ) =
             grassBand isl
-
-        y =
-            Physics.grassHeight isl
 
         twoRows =
             rOut - rIn >= 11
@@ -830,17 +875,15 @@ townCluster look isl blocked town seed0 =
 
                 ( x, z ) =
                     polar isl b r
-            in
-            { x = x
-            , y = y
-            , z = z
-            , bearing =
-                if facingOut then
-                    b + jitter
 
-                else
-                    b + 180 + jitter
-            }
+                bearing =
+                    if facingOut then
+                        b + jitter
+
+                    else
+                        b + 180 + jitter
+            in
+            snapSpot isl grid { x = x, y = 0, z = z, bearing = bearing }
 
         hall =
             item (Decor.hallProp look.snow) 15 5 9 (spotOf ( innerR, 0 ) True 0)
@@ -870,7 +913,7 @@ townCluster look isl blocked town seed0 =
                             ( x, z ) =
                                 polar isl b0 (pathR + 0.7 + 2.8 * (toFloat k - 0.5))
                         in
-                        item "dec:tile" look.path 1.6 0.3 { x = x, y = y, z = z, bearing = b0 + 90 }
+                        item "dec:tile" look.path 1.6 0.3 (snapSpot isl grid { x = x, y = 0, z = z, bearing = b0 + 90 })
                     )
 
         lamps =
@@ -951,8 +994,8 @@ townCluster look isl blocked town seed0 =
 {-| A barn with hay and a fence on a harbour island of a farming biome, on
 the first clear spot of the band.
 -}
-farmOf : Island -> List Obstacle -> Random.Seed -> ( { items : List Item, obstacles : List Obstacle }, Random.Seed )
-farmOf isl obstacles seed0 =
+farmOf : Island -> Grid -> List Obstacle -> Random.Seed -> ( { items : List Item, obstacles : List Obstacle }, Random.Seed )
+farmOf isl grid obstacles seed0 =
     let
         ( draws, seed1 ) =
             Random.step (Random.list 40 (bandPoint isl)) seed0
@@ -969,9 +1012,6 @@ farmOf isl obstacles seed0 =
                 r =
                     radiusOf isl p
 
-                y =
-                    Physics.grassHeight isl
-
                 spotAt dr du facing =
                     let
                         bb =
@@ -980,7 +1020,7 @@ farmOf isl obstacles seed0 =
                         ( x, z ) =
                             polar isl bb (r + dr)
                     in
-                    { x = x, y = y, z = z, bearing = bb + facing }
+                    snapSpot isl grid { x = x, y = 0, z = z, bearing = bb + facing }
             in
             ( { items =
                     [ item "barn" 16 3.6 3.4 (spotAt 0 0 0)

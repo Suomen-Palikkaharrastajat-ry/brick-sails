@@ -100,6 +100,7 @@ import Sails.Scenery as Scenery
 import Sails.ShipMesh as ShipMesh exposing (ShipMesh)
 import Sails.Types exposing (Boat, BoatKind(..), Course, ViewMode(..))
 import Sails.VoyageSnapshot as VoyageSnapshot exposing (VoyageSnapshot)
+import Sails.World as World
 import Task
 
 
@@ -1436,8 +1437,14 @@ requestParts model =
                 model.meshes
                 progress
 
+        islandPrefix =
+            (World.islandPalette model.course.map).key ++ "-"
+
+        cachedProps =
+            Dict.filter (\k _ -> not (String.startsWith "island-" k) || String.startsWith islandPrefix k) model.props
+
         scenery =
-            BrickProps.refreshWith Render.propDetailOptions (Render.propSources model.course.map) (Resolve.markLoading needed model.partCache) (Dict.filter (\k _ -> not (String.startsWith "island-" k)) model.props)
+            BrickProps.refreshWith Render.propDetailOptions (Render.propSources model.course.map) (Resolve.markLoading needed model.partCache) cachedProps
     in
     ( { model
         | partCache = scenery.cache

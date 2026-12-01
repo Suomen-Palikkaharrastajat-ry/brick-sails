@@ -14,6 +14,8 @@ module Sails.IslandGrid exposing
     , rotatedDepth
     , rotatedWidth
     , seabedY
+    , snapBearing90
+    , snapToStud
     , toTriangles
     )
 
@@ -261,6 +263,58 @@ heightAt isl grid worldX worldZ =
 
         Nothing ->
             seabedY isl
+
+
+{-| Snap world `(x, z)` to the nearest occupied stud centre on `isl`, returning
+the stud-aligned `(x, z)`, exact plate-top `y`, and plate height. Returns
+`Nothing` if `(x, z)` falls outside occupied land.
+-}
+snapToStud : Island -> Grid -> ( Float, Float ) -> Maybe { x : Float, y : Float, z : Float, plates : Int }
+snapToStud isl grid ( worldX, worldZ ) =
+    let
+        span =
+            grid.worldSpan * isl.radius
+
+        half =
+            0.5 * span
+
+        rw =
+            rotatedWidth grid
+
+        rd =
+            rotatedDepth grid
+
+        stepX =
+            span / toFloat rw
+
+        stepZ =
+            span / toFloat rd
+
+        rx =
+            floor (((worldX - isl.x + half) / span) * toFloat rw)
+
+        rz =
+            floor (((worldZ - isl.z + half) / span) * toFloat rd)
+    in
+    case cellAt rx rz grid of
+        Just cell ->
+            Just
+                { x = isl.x - half + (toFloat rx + 0.5) * stepX
+                , y = heightOfPlates isl cell.plates
+                , z = isl.z - half + (toFloat rz + 0.5) * stepZ
+                , plates = cell.plates
+                }
+
+        Nothing ->
+            Nothing
+
+
+{-| Snap a compass bearing (degrees) to the nearest 90° orthogonal LEGO grid
+rotation.
+-}
+snapBearing90 : Float -> Float
+snapBearing90 deg =
+    toFloat (round (deg / 90)) * 90
 
 
 {-| Greedily merge all occupied cells of equal `(plates, tier)` into maximal

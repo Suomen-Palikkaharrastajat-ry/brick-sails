@@ -652,17 +652,43 @@ viewTopLeftButtons { language, hull, isAnchored, wind, cameraYaw, sailLevel, sta
         ]
 
 
-{-| The music toggle: a note icon, in the same button style as the mute
-toggle. It only silences the music; the effects keep their own mute.
+{-| The music toggle: a note icon (slashed when muted), in the same button
+style as the mute toggle. It only silences the music; the effects keep their
+own mute.
 -}
 viewMusicButton : Language -> Bool -> msg -> Html msg
 viewMusicButton language musicMuted onToggle =
     iconButton
         [ Events.onClick onToggle
         , Attr.attribute "data-testid" "hud-music-mute"
+        , Attr.attribute "aria-pressed"
+            (if musicMuted then
+                "true"
+
+             else
+                "false"
+            )
         ]
         (T.musicLabel language musicMuted)
-        FeatherIcons.music
+        (if musicMuted then
+            musicOffIcon
+
+         else
+            FeatherIcons.music
+        )
+
+
+{-| Feather's music note with a diagonal slash, matching `FeatherIcons.volumeX`
+and `FeatherIcons.bellOff` when music is muted.
+-}
+musicOffIcon : FeatherIcons.Icon
+musicOffIcon =
+    FeatherIcons.customIcon
+        [ Svg.path [ SA.d "M9 18V5l12-2v13" ] []
+        , Svg.circle [ SA.cx "6", SA.cy "18", SA.r "3" ] []
+        , Svg.circle [ SA.cx "18", SA.cy "16", SA.r "3" ] []
+        , Svg.line [ SA.x1 "2", SA.y1 "2", SA.x2 "22", SA.y2 "22" ] []
+        ]
 
 
 {-| The wind as an arrow (pointing where it blows to, turned to the camera's

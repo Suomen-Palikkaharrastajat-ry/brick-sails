@@ -11,7 +11,9 @@ import LDraw.Document as Document
 import Sails.Archipelago as Archipelago
 import Sails.IslandDecor as Decor
 import Sails.IslandDressing as Dressing exposing (IslandPlan)
+import Sails.IslandGrid as IslandGrid
 import Sails.IslandMesh as IslandMesh
+import Sails.IslandTemplates as IslandTemplates
 import Sails.Types exposing (Island, IslandRole(..))
 import Set
 import Test exposing (Test, describe, test)
@@ -180,7 +182,7 @@ problems arch plan =
 -}
 catalogParts : List String
 catalogParts =
-    [ "3470.dat", "3471.dat", "2417.dat", "2423.dat", "32607.dat", "3742.dat", "30136.dat", "98283.dat", "60592.dat", "60593.dat", "60601.dat", "60602.dat", "87552.dat", "6182.dat", "3037.dat", "3038.dat", "3039.dat", "3045.dat", "3298.dat", "3942c.dat", "4589.dat", "3633.dat", "2489.dat", "2335.dat", "3957a.dat", "4070.dat", "3068b.dat", "87079.dat", "3941.dat", "3062b.dat", "3005.dat", "3004.dat", "3010.dat", "3009.dat", "3001.dat", "3003.dat", "3622.dat", "3024.dat", "3022.dat", "3036.dat", "3010.dat", "3008.dat" ]
+    [ "3470.dat", "3471.dat", "2417.dat", "2423.dat", "32607.dat", "3742.dat", "30136.dat", "98283.dat", "60592.dat", "60593.dat", "60601.dat", "60602.dat", "87552.dat", "6182.dat", "3037.dat", "3038.dat", "3039.dat", "3045.dat", "3298.dat", "3942c.dat", "4589.dat", "3633.dat", "2489.dat", "2335.dat", "3957a.dat", "4070.dat", "3068b.dat", "87079.dat", "3941.dat", "3062b.dat", "3005.dat", "3004.dat", "3010.dat", "3009.dat", "3001.dat", "3003.dat", "3622.dat", "3024.dat", "3022.dat", "3023.dat", "3036.dat", "3008.dat", "15573.dat", "18674.dat", "32828.dat", "3937.dat", "3938.dat", "4032b.dat", "4733.dat", "59900.dat", "61252.dat", "6141.dat" ]
 
 
 suite : Test
@@ -307,4 +309,51 @@ suite =
                             |> Set.toList
                 in
                 Expect.equal [] (List.filter (\p -> not (List.member p [ "fort", "dec:lighthouse", "dec:cairn", "dec:fence" ])) missing)
+        , test "every building, tree, and prop connects legally to an island stud at exact groundHeight and 90° bearing" <|
+            \_ ->
+                let
+                    bad =
+                        maps
+                            |> List.take 8
+                            |> List.concatMap (\m -> Dressing.plans (Archipelago.generate m))
+                            |> List.concatMap
+                                (\plan ->
+                                    let
+                                        isl =
+                                            plan.island
+
+                                        grid =
+                                            IslandTemplates.gridFor isl
+                                    in
+                                    List.filterMap
+                                        (\it ->
+                                            let
+                                                s =
+                                                    it.spot
+                                            in
+                                            case IslandGrid.snapToStud isl grid ( s.x, s.z ) of
+                                                Nothing ->
+                                                    Just (it.prop ++ " off-island")
+
+                                                Just stud ->
+                                                    let
+                                                        rem90 =
+                                                            abs (s.bearing - IslandGrid.snapBearing90 s.bearing)
+                                                    in
+                                                    if abs (s.x - stud.x) > 1.0e-6 || abs (s.z - stud.z) > 1.0e-6 then
+                                                        Just (it.prop ++ " off-stud")
+
+                                                    else if abs (s.y - stud.y) > 1.0e-6 then
+                                                        Just (it.prop ++ " floating/sunk")
+
+                                                    else if rem90 > 1.0e-6 then
+                                                        Just (it.prop ++ " non-90 bearing")
+
+                                                    else
+                                                        Nothing
+                                        )
+                                        plan.items
+                                )
+                in
+                Expect.equal [] (List.take 10 bad)
         ]

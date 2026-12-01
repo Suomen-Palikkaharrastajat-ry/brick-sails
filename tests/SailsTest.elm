@@ -901,7 +901,7 @@ suite =
                         ()
             ]
         , describe "Phase 1 rendering optimizations"
-            [ test "propSources omits legacy LDraw island props once procedural IslandMesh renders islands" <|
+            [ test "propSources registers the 8 recoloured outermost-layer island props for the active palette" <|
                 \_ ->
                     let
                         maps =
@@ -915,10 +915,24 @@ suite =
                             Render.propSources map
                                 |> List.map Tuple.first
                                 |> List.filter (String.startsWith "island-")
+
+                        expectedPrefix map =
+                            (World.islandPalette map).key ++ "-"
                     in
                     Expect.all
                         (List.map
-                            (\m -> \_ -> Expect.equal [] (islandKeys m))
+                            (\m ->
+                                \_ ->
+                                    let
+                                        keys =
+                                            islandKeys m
+                                    in
+                                    Expect.all
+                                        [ \_ -> Expect.equal 8 (List.length keys)
+                                        , \_ -> Expect.equal True (List.all (String.startsWith (expectedPrefix m)) keys)
+                                        ]
+                                        ()
+                            )
                             maps
                         )
                         ()
@@ -963,7 +977,7 @@ suite =
                         , \_ -> Expect.equal True certifiedPier.scene.bfcCertified
                         ]
                         ()
-            , test "propDetailOptions strips studs, hollows and edges on island props while keeping foreground detail" <|
+            , test "propDetailOptions uses FullStuds and edges on island props while skipping hollows and keeping foreground detail" <|
                 \_ ->
                     let
                         studPart =
@@ -1012,14 +1026,14 @@ suite =
                             BrickProps.refreshWith Render.propDetailOptions [ ( palette.key, islandSource ), ( "rock", BrickModels.singlePart "3001.dat" ) ] cache Dict.empty
                     in
                     Expect.all
-                        [ \_ -> Expect.equal Geometry.NoStuds (Render.propDetailOptions palette.key).studs
+                        [ \_ -> Expect.equal Geometry.FullStuds (Render.propDetailOptions palette.key).studs
                         , \_ -> Expect.equal False (Render.propDetailOptions palette.key).includeHollows
-                        , \_ -> Expect.equal False (Render.propDetailOptions palette.key).includeLines
+                        , \_ -> Expect.equal True (Render.propDetailOptions palette.key).includeLines
                         , \_ -> Expect.equal Geometry.FullStuds (Render.propDetailOptions "rock").studs
                         , \_ -> Expect.equal True (Render.propDetailOptions "rock").includeHollows
                         , \_ ->
                             Dict.get palette.key strippedIsland.props
-                                |> Maybe.map (\p -> ( p.triangleCount < fullIsland.triangleCount, p.scene.bfcCertified ))
+                                |> Maybe.map (\p -> ( p.triangleCount == 10 && p.triangleCount < fullIsland.triangleCount, p.scene.bfcCertified ))
                                 |> Expect.equal (Just ( True, True ))
                         , \_ ->
                             Dict.get "rock" strippedIsland.props

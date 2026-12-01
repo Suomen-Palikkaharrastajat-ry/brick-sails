@@ -368,12 +368,7 @@ world coordinates.
 -}
 gridFor : Island -> Grid
 gridFor isl =
-    let
-        hash =
-            abs (round (isl.x * 13 + isl.z * 29))
-    in
-    IslandTemplates.templateFor isl.role (modBy 2 hash)
-        |> IslandGrid.rotate90 (modBy 4 (hash // 2))
+    IslandTemplates.gridFor isl
 
 
 {-| Generate the brick-grid stepped 4-tier triangles for `isl` in island-local

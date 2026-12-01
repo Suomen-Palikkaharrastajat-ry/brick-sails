@@ -295,24 +295,28 @@ function tuneBar(seed, shanty, entry, pass, i, bar) {
   const root = shanty.chords[i]
   const chord = triad(key, mode, root, 57)
   const harmonised = pass > 0 || i >= shanty.response
+  const lift = pass > 0 ? 0.06 : 0
   const events = []
   for (const [unit, degree, len] of shanty.bars[i]) {
     const onBeat = unit % UNITS_PER_BEAT === 0
-    events.push(note(unit, lead, degreeMidi(degree + shift, key, mode), Math.max(0.08, len * UNIT - 0.03), onBeat ? 0.8 : 0.6))
+    const downbeat = unit === 0
+    const leadVel = (downbeat ? 0.86 : onBeat ? 0.78 : 0.62) + lift
+    events.push(note(unit, lead, degreeMidi(degree + shift, key, mode), Math.max(0.08, len * UNIT - 0.03), Math.min(1, leadVel)))
     if (harmonised && onBeat) {
-      events.push(note(unit, 'harmony', degreeMidi(degree + shift - 2, key, mode), Math.max(0.1, Math.min(len, 4) * UNIT - 0.04), 0.4))
+      events.push(note(unit, 'harmony', degreeMidi(degree + shift - 2, key, mode), Math.max(0.1, Math.min(len, 4) * UNIT - 0.04), pass > 0 ? 0.48 : 0.38))
     }
   }
   for (let beat = 0; beat < shanty.meter; beat++) {
     const u = beat * UNITS_PER_BEAT
     const degree = beat % 2 === 0 ? root : root + 4
-    events.push(note(u, 'bass', fit(degreeMidi(degree, key, mode) - 24, RANGES.bass), 0.38, beat % 2 === 0 ? 0.85 : 0.7))
-    events.push(note(u + 2, 'chord', chord, 0.14, beat % 2 === 0 ? 0.5 : 0.45))
-    if (beat % 2 === 1) events.push(note(u, 'snare', null, 0.16, 0.7))
+    events.push(note(u, 'bass', fit(degreeMidi(degree, key, mode) - 24, RANGES.bass), 0.38, beat % 2 === 0 ? 0.85 : 0.72))
+    events.push(note(u + 2, 'chord', chord, 0.14, (beat % 2 === 0 ? 0.52 : 0.44) + lift))
+    if (beat % 2 === 1) events.push(note(u, 'snare', null, 0.16, 0.7 + lift))
   }
-  events.push(note(0, 'bodhran', null, 0.28, 0.9))
-  events.push(note(units - 2, 'bodhran', null, 0.2, 0.5))
-  events.push(note(units - 1, 'snare', null, 0.06, 0.2))
+  events.push(note(0, 'bodhran', null, 0.28, 0.92))
+  if (pass > 0 && shanty.meter >= 2) events.push(note(UNITS_PER_BEAT, 'bodhran', null, 0.22, 0.48))
+  events.push(note(units - 2, 'bodhran', null, 0.2, 0.52))
+  events.push(note(units - 1, 'snare', null, 0.06, 0.22))
   // Accents: the bell opens the section, the woodblock marks the second
   // time's phrase ends (its place moved by the seed).
   if (pass === 0 && i === 0) events.push(note(0, 'bell', fit(degreeMidi(shanty.home, key, mode) + 12, RANGES.bell), 1.2, 0.5))

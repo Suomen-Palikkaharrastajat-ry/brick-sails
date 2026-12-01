@@ -383,15 +383,7 @@ treeTint look pick kind =
 
 palmBricks : List Brick
 palmBricks =
-    fromLDraw BrickModels.palmTree
-        |> recolour
-            (\c ->
-                if c == 2 || c == 10 then
-                    16
-
-                else
-                    c
-            )
+    fromLDraw Scenery.palmTree
 
 
 treeBricks : Bool -> TreeKind -> List Brick
@@ -412,8 +404,8 @@ treeBricks snow kind =
             palmBricks
 
         TallPalm ->
-            put 70 ( 0, -24, 0 ) "3005.dat"
-                :: put 70 ( 0, -48, 0 ) "3005.dat"
+            put 70 ( 0, -24, 0 ) "3941.dat"
+                :: put 70 ( 0, -48, 0 ) "3941.dat"
                 :: shift ( 0, -48, 0 ) palmBricks
 
         Leafy ->
@@ -1205,9 +1197,9 @@ proxyOf name =
             ]
 
         palmProxy top =
-            [ box 70 ( 0, top ) ( 0.6, 0.6 ) 0
-            , box 16 ( top, top + 0.5 ) ( 3.4, 1.2 ) 0
-            , box 16 ( top, top + 0.5 ) ( 1.2, 3.4 ) 0
+            [ box 70 ( 0, top ) ( 0.7, 0.7 ) 0
+            , box 16 ( top, top + 0.5 ) ( 4.2, 1.4 ) 0
+            , box 16 ( top, top + 0.5 ) ( 1.4, 4.2 ) 0
             ]
     in
     case String.split ":" name of

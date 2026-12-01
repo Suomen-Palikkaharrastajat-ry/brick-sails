@@ -74,7 +74,9 @@ import Sails.DamageMarks as DamageMarks
 import Sails.Harbours as Harbours
 import Sails.IslandDecor as IslandDecor
 import Sails.IslandDressing as IslandDressing
+import Sails.IslandGrid as IslandGrid
 import Sails.IslandMesh as IslandMesh
+import Sails.IslandTemplates as IslandTemplates
 import Sails.LandParty as LandParty
 import Sails.OceanShader as Ocean exposing (Ctx, PropVertex)
 import Sails.Physics as Physics
@@ -139,14 +141,29 @@ type alias Props =
 
 
 {-| Every prop model the course uses for the given map, by name: load them with
-`Game.BrickProps.refresh`. Island terrain shells are generated procedurally by
-`Sails.IslandMesh`, so no `island-*` LDraw prop models are registered here.
-The island dressing's trees, houses and small props (`Sails.IslandDecor`)
-are constants for the map's season, so this list costs next to nothing to
-make on every part fetch.
+`Game.BrickProps.refreshWith`. Registers the eight outermost-layer island
+templates recoloured to `World.islandPalette map` (for the closest island),
+plus the map's seasonal dressing (`Sails.IslandDecor`) and gameplay props.
 -}
 propSources : MapParams -> List ( String, String )
 propSources map =
+    let
+        palette =
+            World.islandPalette map
+
+        islandTemplates =
+            List.concatMap
+                (\role ->
+                    List.map
+                        (\variant ->
+                            ( IslandTemplates.propName palette role variant
+                            , IslandTemplates.recolorLdr palette (IslandTemplates.ldrFor role variant)
+                            )
+                        )
+                        [ 0, 1 ]
+                )
+                [ Hub, HarbourIsle, TreasureIsle, Skerry ]
+    in
     [ ( "buoy", BrickModels.buoy )
     , ( "beacon", BrickModels.beacon )
     , ( "fort", Scenery.fort )
@@ -170,6 +187,7 @@ propSources map =
     , ( "3003.dat", BrickModels.singlePart "3003.dat" )
     , ( "92338-f1.dat", BrickModels.singlePart "92338-f1.dat" )
     ]
+        ++ islandTemplates
         ++ List.indexedMap (\i _ -> ( crewProp i, crewFigure i )) crewHats
         ++ List.map (\i -> ( bandProp i, bandFigure i )) (List.range 0 (LandParty.bandSize - 1))
         ++ [ ( landXProp, landX ) ]
@@ -177,18 +195,18 @@ propSources map =
 
 
 {-| Geometry detail options passed to `Game.BrickProps.refreshWith`: terrain
-island blocks (`island-*`) omit studs, underside hollows, edge lines, and
-conditional lines because `islandBase` renders them without edge outlines,
-while foreground props keep full brick detail.
+island blocks (`island-*`) use `FullStuds` and brick edge lines (`includeLines`)
+so real catalog plates and bricks show round 3D studs and seams while skipping
+underside hollows and conditional lines.
 -}
 propDetailOptions : String -> Geometry.DetailOptions
 propDetailOptions name =
     if String.startsWith "island-" name then
         { flipYZ = True
         , trackInherit = True
-        , studs = Geometry.NoStuds
+        , studs = Geometry.FullStuds
         , includeHollows = False
-        , includeLines = False
+        , includeLines = True
         , includeConditionals = False
         }
 
@@ -1204,23 +1222,77 @@ islandEntities :
     -> Course
     -> IslandMesh.CourseMesh
     -> List WebGL.Entity
-islandEntities inView ctx draw props _ islandMeshes =
+islandEntities inView ctx draw props course islandMeshes =
+    let
+        palette =
+            World.islandPalette course.map
+
+        propNameFor isl =
+            IslandTemplates.propName palette isl.role (IslandTemplates.variantFor isl).variant
+
+        shoreDistanceOf isl =
+            max 0 (Vec3.distance ctx.eye (vec3 isl.x 0 isl.z) - isl.radius)
+
+        isVisible isl =
+            inView (vec3 isl.x (0.45 * isl.height) isl.z) (1.1 * isl.radius + 0.6 * isl.height + 12)
+
+        isNear entry =
+            shoreDistanceOf entry.island < nearDressing && List.all (\name -> Dict.member name props) entry.propNames
+
+        closestBrickIsland =
+            islandMeshes
+                |> List.foldl
+                    (\entry best ->
+                        let
+                            isl =
+                                entry.island
+
+                            d =
+                                shoreDistanceOf isl
+                        in
+                        if isVisible isl && isNear entry && Dict.member (propNameFor isl) props then
+                            case best of
+                                Nothing ->
+                                    Just ( d, isl )
+
+                                Just ( bestD, _ ) ->
+                                    if d < bestD then
+                                        Just ( d, isl )
+
+                                    else
+                                        best
+
+                        else
+                            best
+                    )
+                    Nothing
+                |> Maybe.map Tuple.second
+
+        brickIslandMatrix isl =
+            let
+                { rotSteps } =
+                    IslandTemplates.variantFor isl
+
+                baseY =
+                    IslandGrid.heightOfPlates isl 0
+            in
+            Mat4.makeTranslate3 isl.x baseY isl.z
+                |> Mat4.rotate (degrees (-90 * toFloat rotSteps)) (vec3 0 1 0)
+                |> Mat4.scale3 Scenery.metersPerLdu Scenery.metersPerLdu -Scenery.metersPerLdu
+    in
     List.concatMap
         (\entry ->
             let
                 isl =
                     entry.island
             in
-            if not (inView (vec3 isl.x (0.45 * isl.height) isl.z) (1.1 * isl.radius + 0.6 * isl.height + 12)) then
+            if not (isVisible isl) then
                 []
 
             else
                 let
-                    shoreDistance =
-                        max 0 (Vec3.distance ctx.eye (vec3 isl.x 0 isl.z) - isl.radius)
-
                     near =
-                        shoreDistance < nearDressing && List.all (\name -> Dict.member name props) entry.propNames
+                        isNear entry
 
                     -- Placements are worked out once per voyage
                     -- (`IslandMesh.Placed`); only the culling runs per frame.
@@ -1235,7 +1307,15 @@ islandEntities inView ctx draw props _ islandMeshes =
                             []
                 in
                 if near then
-                    Ocean.islandEntity ctx isl entry.shell :: List.concatMap drawItem entry.placed
+                    let
+                        terrainEntities =
+                            if closestBrickIsland == Just isl then
+                                draw.prop (propNameFor isl) (brickIslandMatrix isl) plain
+
+                            else
+                                [ Ocean.islandEntity ctx isl entry.shell ]
+                    in
+                    terrainEntities ++ List.concatMap drawItem entry.placed
 
                 else
                     List.map (Ocean.islandEntity ctx isl) (IslandMesh.farMeshes entry) ++ List.concatMap drawItem entry.landmarks
@@ -1261,11 +1341,16 @@ hubOf course =
         |> List.head
 
 
-{-| Where the hub's landmark stands, on its hill.
+{-| Where the hub's landmark stands, on its hill (snapped to the summit stud).
 -}
 landmarkPos : Island -> Vec3
 landmarkPos isl =
-    vec3 (isl.x + 0.2 * isl.radius) (-0.6 + 0.94 * isl.height) (isl.z + 0.1 * isl.radius)
+    case IslandGrid.snapToStud isl (IslandTemplates.gridFor isl) ( isl.x + 0.2 * isl.radius, isl.z + 0.1 * isl.radius ) of
+        Just stud ->
+            vec3 stud.x stud.y stud.z
+
+        Nothing ->
+            vec3 (isl.x + 0.2 * isl.radius) (-0.6 + 0.94 * isl.height) (isl.z + 0.1 * isl.radius)
 
 
 {-| The sweeping light from the fort's watchtower or the lighthouse on the
