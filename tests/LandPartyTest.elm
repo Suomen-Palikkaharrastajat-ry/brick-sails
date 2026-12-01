@@ -98,7 +98,7 @@ suite =
                         [ \_ -> horizontal site centre |> Expect.within (Expect.Absolute 1.0e-6) (LandParty.landingShare * isle.radius)
                         , \_ -> Vec3.dot toBoat toSite |> Expect.within (Expect.Absolute 1.0e-9) 1
                         , \_ -> Vec3.getY site |> Expect.within (Expect.Absolute 1.0e-9) (Physics.beachHeight isle)
-                        , \_ -> IslandMesh.groundHeight isle (horizontal site centre) |> Expect.within (Expect.Absolute 1.0e-9) (Physics.beachHeight isle)
+                        , \_ -> IslandMesh.groundHeight isle (Vec3.getX site) (Vec3.getZ site) |> Expect.within (Expect.Absolute 1.0e-9) (Physics.beachHeight isle)
                         ]
                         ()
             , test "due east of the island for a boat due east" <|
@@ -119,14 +119,20 @@ suite =
 
                         mismatches isl =
                             IslandMesh.triangles palette isl
-                                |> List.concatMap (\( a, b, c ) -> [ a, b, c ])
+                                |> List.filter (\( a, _, _ ) -> Vec3.getY a.normal > 0.99)
                                 |> List.filter
-                                    (\v ->
+                                    (\( a, b, c ) ->
                                         let
-                                            p =
-                                                Vec3.toRecord v.position
+                                            cx =
+                                                (Vec3.getX a.position + Vec3.getX b.position + Vec3.getX c.position) / 3
+
+                                            cy =
+                                                Vec3.getY a.position
+
+                                            cz =
+                                                (Vec3.getZ a.position + Vec3.getZ b.position + Vec3.getZ c.position) / 3
                                         in
-                                        abs (IslandMesh.groundHeight isl (sqrt (p.x * p.x + p.z * p.z)) - p.y) > 1.0e-6
+                                        abs (IslandMesh.groundHeight isl (isl.x + cx) (isl.z + cz) - cy) > 1.0e-6
                                     )
                                 |> List.length
                     in
@@ -135,9 +141,9 @@ suite =
                         |> Expect.equal [ 0, 0, 0, 0 ]
             , test "beach terrace, grass plateau and summit at their band radii" <|
                 \_ ->
-                    [ IslandMesh.groundHeight isle (0.9 * isle.radius)
-                    , IslandMesh.groundHeight isle (0.6 * isle.radius)
-                    , IslandMesh.groundHeight isle 0
+                    [ IslandMesh.groundHeight isle (isle.x + 0.86 * isle.radius) isle.z
+                    , IslandMesh.groundHeight isle (isle.x + 0.6 * isle.radius) isle.z
+                    , IslandMesh.groundHeight isle isle.x isle.z
                     ]
                         |> List.map (\h -> round (h * 1000))
                         |> Expect.equal
@@ -145,14 +151,22 @@ suite =
                             , round ((0.58 * isle.height - 0.6) * 1000)
                             , round ((-0.6 + 0.94 * isle.height) * 1000)
                             ]
-            , test "halfway up the hill slope is halfway between grass and summit" <|
+            , test "all tier steps align to integer plate heights between seabed and summit" <|
                 \_ ->
                     let
-                        -- HarbourIsle: grass plateau inner edge 0.37R, hill top 0.24R.
-                        mid =
-                            0.5 * (0.37 + 0.24) * isle.radius
+                        palette =
+                            World.islandPalette Archipelago.defaultCourse.map
+
+                        heights =
+                            IslandMesh.triangles palette isle
+                                |> List.filter (\( a, _, _ ) -> Vec3.getY a.normal > 0.99)
+                                |> List.map (\( a, _, _ ) -> round (Vec3.getY a.position * 1000))
                     in
-                    IslandMesh.groundHeight isle mid
-                        |> Expect.within (Expect.Absolute 1.0e-6) (0.5 * ((0.58 * isle.height - 0.6) + (-0.6 + 0.94 * isle.height)))
+                    Expect.all
+                        [ \_ -> List.member (round (Physics.beachHeight isle * 1000)) heights |> Expect.equal True
+                        , \_ -> List.member (round (Physics.grassHeight isle * 1000)) heights |> Expect.equal True
+                        , \_ -> List.member (round ((-0.6 + 0.94 * isle.height) * 1000)) heights |> Expect.equal True
+                        ]
+                        ()
             ]
         ]

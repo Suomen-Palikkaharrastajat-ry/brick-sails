@@ -8,6 +8,7 @@ Brick Play link, a room invitation or other text.
 -}
 
 import Expect
+import Game.QrShare as SharedQr
 import I18n
 import LDraw.Document as Document exposing (Document)
 import Pages.Build as Build exposing (BuilderTab(..), Msg(..))
@@ -214,7 +215,7 @@ editorTests =
                 , test "the share dialog shows the build's link as a QR code from the start" <|
                     \_ ->
                         case (opened |> step (SelectTab ShareTab)).shareQr of
-                            Just ( link, QrReady _ ) ->
+                            Just ( link, SharedQr.QrReady _ ) ->
                                 Expect.equal (QrShare.shareUrl QrShare.defaultShareBase (Ingest.encodeShipLink first.document)) link
 
                             _ ->

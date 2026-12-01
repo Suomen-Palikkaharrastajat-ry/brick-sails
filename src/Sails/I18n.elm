@@ -8,6 +8,7 @@ module Sails.I18n exposing
     , biomeName
     , blueCoatsName
     , boatName
+    , bricksReadyLabel
     , buildHistoryAge
     , buildHistoryCurrent
     , buildHistoryEmpty
@@ -16,6 +17,7 @@ module Sails.I18n exposing
     , buildHistoryRestored
     , buildOwnShip
     , byChance
+    , cannonKeyBadge
     , citadelName
     , clipboardDenied
     , clipboardEmpty
@@ -25,6 +27,7 @@ module Sails.I18n exposing
     , coinsLabel
     , coinsScoreLabel
     , continueSavedGame
+    , controlsTitle
     , copyButton
     , copyLink
     , copyRoomLink
@@ -50,6 +53,8 @@ module Sails.I18n exposing
     , ghostShipAppearedToast
     , ghostShipBanishedToast
     , goBanner
+    , goalKindLabel
+    , goalsSummaryPrefix
     , graphicsFailed
     , graphicsRestoring
     , groupDisabledLabel
@@ -81,7 +86,9 @@ module Sails.I18n exposing
     , partyCaughtToast
     , pasteFromClipboard
     , pastePlaceholder
+    , pausePreviewLabel
     , personalBestShort
+    , playPreviewLabel
     , qrCameraFailed
     , qrScanButton
     , qrScanNotABuild
@@ -129,6 +136,8 @@ module Sails.I18n exposing
     , starsAria
     , startRace
     , steerLabel
+    , tapAnchorToMoorLabel
+    , tiltToSteerLabel
     , title
     , toCode
     , treasureStat
@@ -1348,6 +1357,18 @@ allPhrases =
     , ( "roomQrButton", roomQrButton )
     , ( "roomQrTitle", roomQrTitle )
     , ( "roomQrCaption", roomQrCaption )
+    , ( "controlsTitle", controlsTitle )
+    , ( "cannonKeyBadge", cannonKeyBadge )
+    , ( "tiltToSteerLabel", tiltToSteerLabel )
+    , ( "tapAnchorToMoorLabel", tapAnchorToMoorLabel )
+    , ( "pausePreviewLabel", pausePreviewLabel )
+    , ( "playPreviewLabel", playPreviewLabel )
+    , ( "bricksReadyLabel", bricksReadyLabel )
+    , ( "goalsSummaryPrefix", goalsSummaryPrefix )
+    , ( "goalKindLabel harbour", \l -> goalKindLabel l "harbour" )
+    , ( "goalKindLabel standard", \l -> goalKindLabel l "standard" )
+    , ( "goalKindLabel pirate", \l -> goalKindLabel l "pirate" )
+    , ( "goalKindLabel treasure", \l -> goalKindLabel l "treasure" )
     ]
 
 
@@ -1733,3 +1754,80 @@ continueSavedGame lang =
 deleteSavedGame : Language -> String
 deleteSavedGame lang =
     pick lang "Poista tallennettu peli" "Delete saved game"
+
+
+{-| Title of the controls help modal in `Sails.HUD`.
+-}
+controlsTitle : Language -> String
+controlsTitle lang =
+    pick lang "Ohjaimet" "Controls"
+
+
+{-| Key badge shown next to the cannon icon in the controls help modal.
+-}
+cannonKeyBadge : Language -> String
+cannonKeyBadge lang =
+    pick lang "F / Tykki" "F / Cannon"
+
+
+{-| Accessible label for the phone-tilt steering hint row in the help modal.
+-}
+tiltToSteerLabel : Language -> String
+tiltToSteerLabel lang =
+    pick lang "Kallista puhelinta ohjataksesi" "Tilt phone to steer"
+
+
+{-| Accessible label for the anchor-to-moor hint icon in the help modal.
+-}
+tapAnchorToMoorLabel : Language -> String
+tapAnchorToMoorLabel lang =
+    pick lang "Napauta ankkuria ankkuroituaksesi" "Tap anchor to moor"
+
+
+{-| Label for pausing the animated boat preview in the shipyard hero.
+-}
+pausePreviewLabel : Language -> String
+pausePreviewLabel lang =
+    pick lang "Pysäytä esikatselun liike" "Pause preview motion"
+
+
+{-| Label for resuming the animated boat preview in the shipyard hero.
+-}
+playPreviewLabel : Language -> String
+playPreviewLabel lang =
+    pick lang "Jatka esikatselun liikettä" "Resume preview motion"
+
+
+{-| Live-region announcement once all boat bricks finish loading.
+-}
+bricksReadyLabel : Language -> String
+bricksReadyLabel lang =
+    pick lang "Laivan palikat valmiina" "Ship bricks ready"
+
+
+{-| Screen-reader summary prefix for the moving HUD goal badges.
+-}
+goalsSummaryPrefix : Language -> String
+goalsSummaryPrefix lang =
+    pick lang "Tavoitteet" "Goals"
+
+
+{-| Screen-reader label for a goal kind in the HUD goals summary.
+-}
+goalKindLabel : Language -> String -> String
+goalKindLabel lang kind =
+    case kind of
+        "harbour" ->
+            pick lang "Satama" "Harbour"
+
+        "standard" ->
+            pick lang "Lippuvirsta" "Standard"
+
+        "pirate" ->
+            pick lang "Merirosvo" "Pirate"
+
+        "treasure" ->
+            pick lang "Aarre" "Treasure"
+
+        _ ->
+            pick lang "Kohde" "Target"

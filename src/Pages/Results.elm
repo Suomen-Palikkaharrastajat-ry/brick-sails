@@ -1,6 +1,7 @@
 module Pages.Results exposing
     ( CrewResult
     , ResultsActions
+    , menuButtonId
     , viewResults
     )
 
@@ -47,6 +48,13 @@ type alias ResultsActions msg =
     , onNewMap : msg
     , onBackToMenu : msg
     }
+
+
+{-| ID of the primary menu button in `viewResults`, focused when the dialog opens.
+-}
+menuButtonId : String
+menuButtonId =
+    "results-menu-button"
 
 
 viewResults :
@@ -168,7 +176,8 @@ viewResults { course, progress, boatName, personalBest, ending, crew, language, 
         [ Attr.class "fixed inset-0 z-30 flex items-center justify-center p-3 bg-brand/70 backdrop-blur-sm select-none overflow-y-auto"
         , Attr.attribute "data-testid" "ending"
         , Attr.attribute "role" "dialog"
-        , Attr.attribute "aria-label" (T.finishToast language)
+        , Attr.attribute "aria-modal" "true"
+        , Attr.attribute "aria-labelledby" "results-title"
         ]
         [ div
             [ Attr.class "w-full max-w-sm landscape:max-w-xl bg-brand border-2 border-brand-yellow/60 rounded-3xl p-4 sm:p-5 shadow-2xl shadow-brand-yellow/20 text-white flex flex-col items-center text-center gap-3"
@@ -182,7 +191,7 @@ viewResults { course, progress, boatName, personalBest, ending, crew, language, 
                 , Attr.attribute "aria-hidden" "true"
                 ]
                 [ text "⛵" ]
-            , h1 [ Attr.class "text-3xl font-black uppercase tracking-wider text-brand-yellow" ] [ text (T.finishToast language) ]
+            , h1 [ Attr.id "results-title", Attr.class "text-3xl font-black uppercase tracking-wider text-brand-yellow" ] [ text (T.finishToast language) ]
             , if crewWaiting then
                 div [ Attr.class "flex gap-1 text-sky-300" ] [ FeatherIcons.anchor |> FeatherIcons.withSize 44 |> FeatherIcons.toHtml [] ]
 
@@ -238,11 +247,12 @@ viewResults { course, progress, boatName, personalBest, ending, crew, language, 
             , div [ Attr.class "flex justify-center w-full pt-2", Attr.attribute "data-testid" "results-actions" ]
                 [ button
                     [ Attr.type_ "button"
+                    , Attr.id menuButtonId
                     , onClick actions.onBackToMenu
                     , Attr.attribute "data-testid" "ending-menu"
                     , Attr.class "min-h-[48px] px-6 rounded-2xl bg-brand-yellow hover:brightness-105 active:brightness-110 text-brand font-black text-sm uppercase tracking-wider shadow-lg shadow-brand-yellow/25 flex items-center justify-center gap-2 cursor-pointer transition-all"
                     ]
-                    [ FeatherIcons.home |> FeatherIcons.withSize 18 |> FeatherIcons.toHtml []
+                    [ FeatherIcons.home |> FeatherIcons.withSize 18 |> FeatherIcons.toHtml [ Attr.attribute "aria-hidden" "true" ]
                     , text
                         (case language of
                             I18n.Fi ->

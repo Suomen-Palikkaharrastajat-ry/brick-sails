@@ -1,16 +1,17 @@
 import './main.css'
-import { zipSync, strToU8 } from 'fflate'
 import { bootGame } from './vendor/packages/brick-frame-game/runtime/game-boot.js'
 import { readLanguage } from './vendor/packages/brick-frame-game/runtime/language.js'
-import { initGameThumbnails } from './thumbnails.js'
+import { initGameThumbnails } from './vendor/packages/brick-frame-game/runtime/thumbnails.js'
 import { createAudioEngine } from './audio.js'
 import { initVoyageFlag } from './voyage-flag.js'
-import { initWebglRelease } from './webgl-release.js'
-import { installBufferCache } from './webgl-buffer-cache.js'
-import { initCrashGuard } from './crash-guard.js'
-import { createVoyageSnapshotStore } from './voyage-snapshot.js'
-import { initWebglRecovery } from './webgl-recovery.js'
-import { createNotice } from './notice.js'
+import { initWebglRelease } from './vendor/packages/brick-frame-viewport/runtime/webgl-release.js'
+import { installBufferCache } from './vendor/packages/brick-frame-viewport/runtime/webgl-buffer-cache.js'
+import { initCrashGuard } from './vendor/packages/brick-frame-game/runtime/crash-guard.js'
+import { createVoyageSnapshotStore } from './vendor/packages/brick-frame-game/runtime/snapshot-store.js'
+import { setupBuilderShare } from './vendor/packages/brick-frame-game/runtime/builder-share.js'
+import { initFocusTrap } from './vendor/packages/brick-frame-game/runtime/focus-trap.js'
+import { initWebglRecovery } from './vendor/packages/brick-frame-viewport/runtime/webgl-recovery.js'
+import { createNotice } from './vendor/packages/brick-frame-game/runtime/notice.js'
 import { Elm } from './src/Main.elm'
 
 // The page language follows the game's (Finnish unless a ?lang= link or a
@@ -24,7 +25,11 @@ document.documentElement.lang = readLanguage()
 // load starts in safe mode: the 3D canvas at a lower resolution
 // (`Ports.safeModeChanged`), undrawn meshes freed sooner and no music. One
 // load only; the next normal start is back to full detail.
-const crashGuard = await initCrashGuard()
+const crashGuard = await initCrashGuard({
+  storageKey: 'palikkakehys.sails.session',
+  channelName: 'palikkakehys.sails.guard',
+  logPrefix: '[brick-sails]',
+})
 const safeMode = crashGuard.safeMode
 const notice = createNotice()
 
@@ -205,50 +210,5 @@ if (safeMode) {
   )
 }
 
-// The ship editor's paste button: read a shared build (a link or LDraw text)
-// from the clipboard. The browser may refuse (no permission, no API, an
-// insecure page); the editor then says so and the text field still works.
-ports?.readClipboard?.subscribe(async () => {
-  if (!navigator.clipboard?.readText) {
-    ports?.clipboardReadFailed?.send('unsupported')
-    return
-  }
-  try {
-    const text = await navigator.clipboard.readText()
-    ports?.clipboardRead?.send(String(text ?? ''))
-  } catch (err) {
-    ports?.clipboardReadFailed?.send(err?.name === 'NotAllowedError' ? 'denied' : 'failed')
-  }
-})
-
-// The share dialog's BrickLink Studio download: a .io archive holding the
-// build as model.ldr (the same archive Brick Play downloads).
-ports?.downloadStudioIo?.subscribe(({ filename, ldrText }) => {
-  const zipData = zipSync({ 'model.ldr': strToU8(String(ldrText ?? '')) })
-  const blob = new Blob([zipData], { type: 'application/octet-stream' })
-  const url = URL.createObjectURL(blob)
-  const link = document.createElement('a')
-  link.href = url
-  link.download = filename || 'ship.io'
-  document.body.appendChild(link)
-  link.click()
-  link.remove()
-  setTimeout(() => URL.revokeObjectURL(url), 0)
-})
-
-// Escape closes the camera's QR scanner (the shared runtime's overlay has its
-// own close button and backdrop, but no key). It is caught before the editor's
-// own Escape, which would otherwise also close the dialog under the scanner.
-window.addEventListener(
-  'keydown',
-  (event) => {
-    if (event.key !== 'Escape') return
-    const scanner = document.getElementById('brick-qr-scanner-modal')
-    if (scanner && scanner.style.display !== 'none') {
-      event.stopImmediatePropagation()
-      event.preventDefault()
-      qrScanner?.close()
-    }
-  },
-  true,
-)
+setupBuilderShare(ports, { defaultIoFilename: 'ship.io', qrScanner })
+initFocusTrap()

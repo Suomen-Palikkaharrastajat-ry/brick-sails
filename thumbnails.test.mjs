@@ -9,7 +9,7 @@ import assert from 'node:assert/strict'
 import { existsSync, readdirSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { initGameThumbnails } from './thumbnails.js'
+import { initGameThumbnails } from './vendor/packages/brick-frame-game/runtime/thumbnails.js'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
 

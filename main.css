@@ -20,11 +20,18 @@
     height: 100%;
     min-height: 100dvh;
     overflow: hidden;
-    touch-action: none;
     -webkit-touch-callout: none;
     -webkit-user-select: none;
     user-select: none;
     background-color: var(--color-bg-dark, #05131D);
+  }
+
+  .is-racing, .is-racing canvas {
+    touch-action: none;
+  }
+
+  button, a, input, [role="button"] {
+    touch-action: manipulation;
   }
 }
 

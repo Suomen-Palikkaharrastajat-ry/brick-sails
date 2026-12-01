@@ -53,6 +53,7 @@ type alias ShipyardActions msg =
     , onCommitSeed : msg
     , onCopyMapLink : msg
     , onKeepFocus : msg
+    , onToggleMotion : msg
     }
 
 
@@ -97,13 +98,14 @@ viewShipyard :
     , seedText : String
     , seedEditing : Bool
     , hasSavedGame : Bool
+    , motionPaused : Bool
     , actions : ShipyardActions msg
     }
     -> Html msg
 viewShipyard cfg =
     div
         [ Attr.class "fixed inset-0 overflow-y-auto overflow-x-hidden text-white font-sans select-none"
-        , Attr.style "touch-action" "pan-y"
+        , Attr.style "touch-action" "pan-y pinch-zoom"
         , Attr.style "background" ("linear-gradient(170deg, " ++ Brand.legoBlack ++ " 0%, #08263a 50%, " ++ Brand.legoBlack ++ " 100%)")
         , Attr.attribute "data-testid" "shipyard-page"
         ]
@@ -198,16 +200,31 @@ viewHero :
         , viewportHeight : Int
         , language : Language
         , hasSavedGame : Bool
+        , motionPaused : Bool
         , actions : ShipyardActions msg
     }
     -> Html msg
-viewHero { boat, mesh, loading, course, time, viewportWidth, viewportHeight, language, hasSavedGame, actions } =
+viewHero { boat, mesh, loading, course, time, viewportWidth, viewportHeight, language, hasSavedGame, motionPaused, actions } =
     let
         heroWidth =
             clamp 288 1024 (viewportWidth - 32)
 
         heroHeight =
             clamp 240 500 (round (toFloat viewportHeight * 0.46))
+
+        motionLabel =
+            if motionPaused then
+                T.playPreviewLabel language
+
+            else
+                T.pausePreviewLabel language
+
+        motionIcon =
+            if motionPaused then
+                FeatherIcons.play
+
+            else
+                FeatherIcons.pause
     in
     div
         [ Attr.class "relative w-full shrink-0 rounded-2xl overflow-hidden border border-white/10 bg-brand"
@@ -215,6 +232,13 @@ viewHero { boat, mesh, loading, course, time, viewportWidth, viewportHeight, lan
         , Attr.attribute "data-testid" "hero-preview"
         ]
         [ Render.renderShipyard course.map mesh time heroWidth heroHeight
+        , span
+            [ Attr.class "sr-only"
+            , Attr.attribute "role" "status"
+            , Attr.attribute "aria-live" "polite"
+            , Attr.attribute "aria-atomic" "true"
+            ]
+            [ text (loadingAnnouncement language mesh loading) ]
         , div [ Attr.class "absolute top-3 left-3 flex items-center gap-2 pointer-events-none" ]
             [ span [ Attr.class "px-3 py-1.5 rounded-xl bg-brand/90 border border-white/20 text-xs font-bold" ]
                 [ text (T.boatName language boat.name) ]
@@ -249,7 +273,46 @@ viewHero { boat, mesh, loading, course, time, viewportWidth, viewportHeight, lan
             [ statBar FeatherIcons.fastForward (T.speedLabel language) ((boat.topSpeed - 7) / 3.2)
             , statBar FeatherIcons.rotateCw (T.turnLabel language) ((boat.turnRate - 50) / 80)
             ]
+        , button
+            [ Attr.type_ "button"
+            , onClick actions.onToggleMotion
+            , Attr.title motionLabel
+            , Attr.attribute "aria-label" motionLabel
+            , Attr.attribute "aria-pressed"
+                (if motionPaused then
+                    "true"
+
+                 else
+                    "false"
+                )
+            , Attr.attribute "data-testid" "shipyard-motion-toggle"
+            , Attr.class "absolute bottom-2 right-2 w-11 h-11 flex items-center justify-center rounded-xl bg-slate-900/80 border border-white/20 text-white cursor-pointer pointer-events-auto active:bg-slate-800"
+            ]
+            [ motionIcon |> FeatherIcons.withSize 18 |> FeatherIcons.toHtml [ Attr.attribute "aria-hidden" "true" ] ]
         ]
+
+
+loadingAnnouncement : Language -> Maybe ShipMesh -> Maybe Loading -> String
+loadingAnnouncement language mesh loading =
+    case ( mesh, loading ) of
+        ( Just _, _ ) ->
+            T.bricksReadyLabel language
+
+        ( Nothing, Just l ) ->
+            let
+                total =
+                    max 1 l.total
+
+                pct =
+                    clamp 0 100 ((l.loaded * 100) // total)
+
+                milestone =
+                    (pct // 25) * 25
+            in
+            T.loadingBricks language ((milestone * total) // 100) total
+
+        ( Nothing, Nothing ) ->
+            ""
 
 
 {-| The two main buttons under the preview: open the ship editor (edit
@@ -412,7 +475,7 @@ viewTrackSection cfg =
                         , Attr.attribute "autocomplete" "off"
                         , Attr.attribute "inputmode" "text"
                         , Attr.attribute "data-testid" "track-seed-input"
-                        , Attr.class "min-w-[14rem] max-w-full min-h-[32px] px-2.5 rounded-md bg-slate-900/80 border border-slate-400/30 text-xs font-mono text-white text-right"
+                        , Attr.class "min-w-[14rem] max-w-full min-h-[44px] px-2.5 rounded-md bg-slate-900/80 border border-slate-400/30 text-base sm:text-xs font-mono text-white text-right"
                         ]
                         []
 
@@ -423,7 +486,7 @@ viewTrackSection cfg =
                         , Attr.title (T.editSeed cfg.language)
                         , Attr.attribute "aria-label" (T.editSeed cfg.language)
                         , Attr.attribute "data-testid" "track-seed-display"
-                        , Attr.class "min-h-[32px] px-2 rounded-md text-xs font-mono text-slate-400 cursor-pointer hover:text-white transition-colors"
+                        , Attr.class "min-h-[44px] px-2 rounded-md text-xs font-mono text-slate-400 cursor-pointer hover:text-white transition-colors"
                         ]
                         [ text codeText ]
                 , button
@@ -433,7 +496,7 @@ viewTrackSection cfg =
                     , Attr.title (T.copyLink cfg.language)
                     , Attr.attribute "aria-label" (T.copyLink cfg.language)
                     , Attr.attribute "data-testid" "track-seed-copy"
-                    , Attr.class "w-8 h-8 flex items-center justify-center rounded-md text-slate-400 cursor-pointer hover:text-white transition-colors"
+                    , Attr.class "w-11 h-11 flex items-center justify-center rounded-md text-slate-400 cursor-pointer hover:text-white transition-colors"
                     ]
                     [ FeatherIcons.copy |> FeatherIcons.withSize 14 |> FeatherIcons.toHtml [ Attr.attribute "aria-hidden" "true" ] ]
                 ]
@@ -586,7 +649,7 @@ viewCrew language roomCode actions =
                         , Attr.attribute "aria-label" (T.roomCodeLabel language)
                         , Attr.attribute "autocomplete" "off"
                         , Attr.attribute "data-testid" "crew-room-input"
-                        , Attr.class "flex-1 min-w-0 min-h-[44px] px-3 rounded-lg bg-slate-900/80 border border-slate-400/30 text-xs font-mono text-white placeholder:text-slate-400"
+                        , Attr.class "flex-1 min-w-0 min-h-[44px] px-3 rounded-lg bg-slate-900/80 border border-slate-400/30 text-base sm:text-xs font-mono text-white placeholder:text-slate-400"
                         ]
                         []
                     , scanRoomButton language actions.onScanRoomCode

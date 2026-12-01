@@ -232,7 +232,7 @@ suite =
                         after =
                             LandParty.step 3 { forward = True, back = False, turn = 0 } ground landingShore
                     in
-                    Expect.within (Expect.Absolute 1.0e-6) (IslandMesh.groundHeight island (fromCentre after.position)) (Vec3.getY after.position)
+                    Expect.within (Expect.Absolute 1.0e-6) (IslandMesh.groundHeight island (Vec3.getX after.position) (Vec3.getZ after.position)) (Vec3.getY after.position)
             , test "the party is pushed out of an obstacle in its way" <|
                 \_ ->
                     let

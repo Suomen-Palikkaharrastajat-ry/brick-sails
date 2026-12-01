@@ -245,8 +245,11 @@ shoreEdge isl point =
 
             else
                 ( dx / d, dz / d )
+
+        ( shoreX, shoreZ ) =
+            ( isl.x + ux * isl.radius, isl.z + uz * isl.radius )
     in
-    vec3 (isl.x + ux * isl.radius) (IslandMesh.groundHeight isl isl.radius) (isl.z + uz * isl.radius)
+    vec3 shoreX (IslandMesh.groundHeight isl shoreX shoreZ) shoreZ
 
 
 {-| Where the landing party is `sinceLanded` seconds into its landing
@@ -273,7 +276,7 @@ landingPosition isl shore =
             else
                 ( a.x + (b.x - a.x) * t, a.z + (b.z - a.z) * t )
     in
-    vec3 x (IslandMesh.groundHeight isl (sqrt ((x - isl.x) ^ 2 + (z - isl.z) ^ 2))) z
+    vec3 x (IslandMesh.groundHeight isl x z) z
 
 
 {-| The party on foot heading back to the ship: `Returning`, to the ship's
@@ -470,15 +473,12 @@ step dt input ground shore =
 
                 ( cx, cz ) =
                     clampToIsland isl pushed
-
-                dist =
-                    sqrt ((cx - isl.x) ^ 2 + (cz - isl.z) ^ 2)
             in
             { shore
                 | sinceLanded = since
                 , heading = heading
                 , speed = speed
-                , position = vec3 cx (IslandMesh.groundHeight isl dist) cz
+                , position = vec3 cx (IslandMesh.groundHeight isl cx cz) cz
             }
 
         Returning ->
@@ -522,7 +522,7 @@ step dt input ground shore =
 
                     else
                         walkSpeed
-                , position = vec3 x (IslandMesh.groundHeight isl (sqrt ((x - isl.x) ^ 2 + (z - isl.z) ^ 2))) z
+                , position = vec3 x (IslandMesh.groundHeight isl x z) z
             }
 
 
@@ -1045,4 +1045,4 @@ onGround isl p =
         ( cx, cz ) =
             clampToIsland isl p
     in
-    vec3 cx (IslandMesh.groundHeight isl (sqrt ((cx - isl.x) ^ 2 + (cz - isl.z) ^ 2))) cz
+    vec3 cx (IslandMesh.groundHeight isl cx cz) cz

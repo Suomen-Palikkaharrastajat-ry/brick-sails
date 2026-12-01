@@ -8,10 +8,11 @@ it is. Two quick taps on a selected brick (`TapTimed`) open it too.
 -}
 
 import Expect
+import Game.MoveMode exposing (StepSize(..))
 import I18n
 import LDraw.Document as Document
 import Math.Matrix4 as Mat4
-import Pages.Build as Build exposing (Msg(..), StepSize(..))
+import Pages.Build as Build exposing (Msg(..))
 import Sails.Editor as Editor exposing (Base)
 import Set
 import Studio.Core as Core

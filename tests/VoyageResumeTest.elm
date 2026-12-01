@@ -26,6 +26,7 @@ flags =
     , language = "en"
     , supportsPointerEvents = True
     , baseUrl = "https://ohoi.palikkaharrastajat.fi/"
+    , reducedMotion = False
     }
 
 

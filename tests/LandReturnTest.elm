@@ -228,7 +228,7 @@ suite =
                 \_ ->
                     List.range 0 75
                         |> List.map (\n -> (steps n 0.02 startShore).position)
-                        |> List.map (\p -> abs (Vec3.getY p - IslandMesh.groundHeight island (fromCentre p)))
+                        |> List.map (\p -> abs (Vec3.getY p - IslandMesh.groundHeight island (Vec3.getX p) (Vec3.getZ p)))
                         |> List.maximum
                         |> Maybe.withDefault 1
                         |> Expect.atMost 1.0e-9
@@ -314,7 +314,7 @@ suite =
                     in
                     List.range 1 (ceiling (flat s0.position s0.returnTo / LandParty.walkSpeed / 0.02))
                         |> List.map (\n -> (steps n 0.02 s0).position)
-                        |> List.map (\p -> abs (Vec3.getY p - IslandMesh.groundHeight island (fromCentre p)))
+                        |> List.map (\p -> abs (Vec3.getY p - IslandMesh.groundHeight island (Vec3.getX p) (Vec3.getZ p)))
                         |> List.maximum
                         |> Maybe.withDefault 1
                         |> Expect.atMost 1.0e-9

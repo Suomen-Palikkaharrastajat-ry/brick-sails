@@ -30,8 +30,14 @@
  * `unlock()` on it); the context is suspended while the page is hidden.
  */
 
-import { BaseAudioEngine, createPinkNoiseBuffer } from './vendor/packages/brick-frame-game/runtime/audio-engine.js'
-import { VoicePool } from './audio-voices.js'
+import {
+  BaseAudioEngine,
+  VoicePool,
+  attachUiClickSfx,
+  attachVisibilitySuspend,
+  createPinkNoiseBuffer,
+  isDocumentHidden,
+} from './vendor/packages/brick-frame-game/runtime/audio-engine.js'
 import { BEAT, barSeconds, composeBar, midiToHz } from './audio-music.js'
 import { initialAmbience, planAmbience } from './audio-ambience.js'
 
@@ -824,13 +830,8 @@ export function createAudioEngine(initialMuted = false, { lowMemory = false, mus
 
   function ready() {
     if (!gestured) return null
-    if (typeof document !== 'undefined' && document.hidden) return null
-    const ctx = engine.ensureContext()
-    // iOS Safari puts the context in 'interrupted' (a call, Siri, another
-    // app's audio, the page coming back from the background); the shared
-    // base only resumes a 'suspended' one, so the game would stay silent.
-    if (ctx && ctx.state === 'interrupted') ctx.resume?.().catch?.(() => {})
-    return ctx
+    if (isDocumentHidden()) return null
+    return engine.ensureContext()
   }
 
   /**
@@ -1056,27 +1057,12 @@ export function createAudioEngine(initialMuted = false, { lowMemory = false, mus
     }
   }
 
-  if (typeof document !== 'undefined' && document.addEventListener) {
-    // Save the phone's battery and the audio thread while the game is out
-    // of sight; the next frame after it is back resumes the context.
-    document.addEventListener('visibilitychange', () => {
-      if (!document.hidden || !engine.ctx) return
-      stopMusic(engine.ctx.currentTime)
-      engine.ctx.suspend?.().catch?.(() => {})
-    })
-    // Every button on the page gives a soft tick, except game controls
-    // marked `data-no-click-sfx` (fire, steering, anchor): they have their
-    // own sounds, so a tick on every tap would only clutter them.
-    document.addEventListener(
-      'click',
-      (event) => {
-        if (event.target?.closest?.('[data-no-click-sfx]')) return
-        const el = event.target?.closest?.('button, [role="button"], a[href], summary, select, input[type="checkbox"], input[type="radio"]')
-        if (el && !el.disabled) engine.playSfx('click')
-      },
-      { capture: true, passive: true },
-    )
-  }
+  attachVisibilitySuspend(engine, {
+    onHidden: (e) => {
+      if (e.ctx) stopMusic(e.ctx.currentTime)
+    },
+  })
+  attachUiClickSfx(engine)
 
   return engine
 }

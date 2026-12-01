@@ -78,6 +78,7 @@ import LDraw.Document as Document exposing (Document)
 import LDraw.Parser as Parser
 import LDraw.Resolve as Resolve exposing (PartCache, ResolverConfig)
 import Pages.Build as Build
+import Pages.Results as Results
 import Pages.Sail as Sail
 import Pages.Shipyard as Shipyard
 import Ports
@@ -112,6 +113,7 @@ type alias Flags =
     , language : String
     , supportsPointerEvents : Bool
     , baseUrl : String
+    , reducedMotion : Bool
     }
 
 
@@ -149,6 +151,7 @@ type alias Model =
     , leaderboard : Records.Board
     , tilt : { available : Bool, enabled : Bool }
     , shipyardTime : Float
+    , shipyardMotionPaused : Bool
     , viewportWidth : Int
     , viewportHeight : Int
     , roomCodeInput : String
@@ -191,6 +194,7 @@ type Msg
     | MusicMutedLoaded Bool
     | TiltStatusChanged { available : Bool, enabled : Bool }
     | ShipyardTick Float
+    | ToggleShipyardMotion
     | ViewportResized { width : Int, height : Int }
     | SailMessage Sail.SailMsg
     | PartFetched String (Result Http.Error String)
@@ -275,6 +279,7 @@ init flags =
             , leaderboard = board
             , tilt = { available = False, enabled = False }
             , shipyardTime = 0
+            , shipyardMotionPaused = flags.reducedMotion
             , viewportWidth = 1024
             , viewportHeight = 768
             , roomCodeInput = ""
@@ -994,7 +999,14 @@ update msg model =
             )
 
         ShipyardTick dt ->
-            ( { model | shipyardTime = model.shipyardTime + min 0.05 (dt / 1000) }, Cmd.none )
+            if model.shipyardMotionPaused then
+                ( model, Cmd.none )
+
+            else
+                ( { model | shipyardTime = model.shipyardTime + min 0.05 (dt / 1000) }, Cmd.none )
+
+        ToggleShipyardMotion ->
+            ( { model | shipyardMotionPaused = not model.shipyardMotionPaused }, Cmd.none )
 
         ViewportResized dims ->
             let
@@ -1522,7 +1534,7 @@ recordFinish sail model cmd =
                 model.leaderboard
     in
     ( { model | leaderboard = Records.tidy board, lastMap = Just model.course.map }
-    , Cmd.batch [ cmd, GamePorts.saveLeaderboard (Records.toJson (Records.tidy board)) ]
+    , Cmd.batch [ cmd, GamePorts.saveLeaderboard (Records.toJson (Records.tidy board)), Task.attempt (\_ -> NoOp) (Dom.focus Results.menuButtonId) ]
     )
 
 
@@ -1594,6 +1606,7 @@ view model =
                 , seedText = model.seedText
                 , seedEditing = model.seedEditing
                 , hasSavedGame = model.savedGame /= Nothing
+                , motionPaused = model.shipyardMotionPaused
                 , actions =
                     { onStartSailing = StartSailing
                     , onContinueSavedGame = ContinueSavedGame
@@ -1614,5 +1627,6 @@ view model =
                     , onCommitSeed = CommitSeed
                     , onCopyMapLink = CopyMapLink
                     , onKeepFocus = NoOp
+                    , onToggleMotion = ToggleShipyardMotion
                     }
                 }

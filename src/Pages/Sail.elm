@@ -57,11 +57,13 @@ and neither while the QR dialog is open.
 import Browser.Dom as Dom
 import Browser.Events
 import Dict exposing (Dict)
+import Game.FrameGuard as FrameGuard exposing (FrameGuard)
+import Game.GraphicsLoss as GraphicsLoss exposing (Graphics)
 import Game.Multiplayer as Multiplayer exposing (Role(..), RoomState, RoomStatus(..))
 import Game.Ports as GamePorts
 import Html exposing (Html, button, div, span, text)
 import Html.Attributes as Attr
-import Html.Events exposing (on, onClick, preventDefaultOn)
+import Html.Events exposing (on, onClick)
 import Html.Keyed as Keyed
 import I18n exposing (Language)
 import Json.Decode as Decode
@@ -76,7 +78,6 @@ import Sails.Crew as Crew exposing (Crew)
 import Sails.DamageMarks as DamageMarks
 import Sails.Difficulty as Difficulty exposing (Difficulty)
 import Sails.Ending as Ending exposing (Ending)
-import Sails.FrameGuard as FrameGuard exposing (FrameGuard)
 import Sails.GhostShip as GhostShip exposing (GhostShip)
 import Sails.HUD as HUD exposing (Side(..))
 import Sails.Harbours as Harbours
@@ -230,49 +231,11 @@ type alias SailModel =
     }
 
 
-type alias Graphics =
-    { lost : Bool, generation : Int, lostMs : Float, retries : Int }
-
-
-{-| How long (ms) the context may stay lost before the canvas is recreated.
--}
-graphicsRetryMs : Float
-graphicsRetryMs =
-    5000
-
-
-{-| How many times the canvas is recreated before giving up.
--}
-graphicsMaxRetries : Int
-graphicsMaxRetries =
-    3
-
-
-{-| The context stayed lost through every retry.
+{-| The context stayed lost through every retry (`Game.GraphicsLoss.gaveUp`).
 -}
 graphicsGaveUp : Graphics -> Bool
-graphicsGaveUp g =
-    g.lost && g.retries >= graphicsMaxRetries && g.lostMs >= graphicsRetryMs
-
-
-{-| Lost-time bookkeeping for one `Tick` (ms): nothing while the graphics
-are fine; otherwise count up, and at the timeout recreate the canvas (a new
-`generation`, no longer `lost`: a dead one reports `GraphicsLost` again) unless the retries are used up, when the count just stays at
-the timeout.
--}
-graphicsTick : Float -> Graphics -> Graphics
-graphicsTick dtMs g =
-    if not g.lost || graphicsGaveUp g then
-        g
-
-    else if g.lostMs + dtMs < graphicsRetryMs then
-        { g | lostMs = g.lostMs + dtMs }
-
-    else if g.retries < graphicsMaxRetries then
-        { g | generation = g.generation + 1, retries = g.retries + 1, lostMs = 0, lost = False }
-
-    else
-        { g | lostMs = graphicsRetryMs }
+graphicsGaveUp =
+    GraphicsLoss.gaveUp
 
 
 type SailMsg
@@ -596,7 +559,7 @@ initSailWith cachedIslands language boat baseCourse audioMuted pb maybeMulti til
     , structures = Structures.init course islandMeshes
     , damageMarks = DamageMarks.empty
     , frameGuard = FrameGuard.init
-    , graphics = { lost = False, generation = 0, lostMs = 0, retries = 0 }
+    , graphics = GraphicsLoss.init
     , landParty = LandParty.aboard
     , landTreasures = LandParty.landTreasures islandMeshes
     , band = Nothing
@@ -1454,21 +1417,13 @@ updateVoyage msg model =
             if model.graphics.lost then
                 -- Nothing is drawn while the WebGL context is lost: the
                 -- voyage waits for it to come back, and the wait is timed.
-                ( { model | graphics = graphicsTick dtMs model.graphics }, Cmd.none )
+                ( { model | graphics = GraphicsLoss.tick dtMs model.graphics }, Cmd.none )
 
             else
                 tick (clamp 0.001 0.05 (dtMs / 1000)) { model | frameGuard = FrameGuard.record dtMs model.frameGuard }
 
         GraphicsLost ->
-            ( { model
-                | graphics =
-                    if graphicsGaveUp model.graphics then
-                        -- Already given up: keep the give-up state (and its way out).
-                        model.graphics
-
-                    else
-                        { lost = True, generation = model.graphics.generation, lostMs = 0, retries = model.graphics.retries }
-              }
+            ( { model | graphics = GraphicsLoss.lost model.graphics }
                 |> releaseControls
             , silenceAudio
             )
@@ -1476,7 +1431,7 @@ updateVoyage msg model =
         GraphicsRestored ->
             -- The old canvas's cached shaders and buffers died with its
             -- context: a new key makes Elm draw on a fresh canvas instead.
-            ( { model | graphics = { lost = False, generation = model.graphics.generation + 1, lostMs = 0, retries = 0 } }, Cmd.none )
+            ( { model | graphics = GraphicsLoss.restored model.graphics }, Cmd.none )
 
         Steer Left down ->
             ( { model | touchLeft = down }, Cmd.none )
@@ -3228,8 +3183,15 @@ tick dt model =
                 Cmd.none
 
         wreckedCmd =
-            if justWrecked && model.multiplayer /= Nothing then
-                GamePorts.sendMultiplayerEvents [ Crew.wreckedEvent crewClock state.position state.heading ]
+            if justWrecked then
+                Cmd.batch
+                    [ focusById HUD.wreckedSailAgainId
+                    , if model.multiplayer /= Nothing then
+                        GamePorts.sendMultiplayerEvents [ Crew.wreckedEvent crewClock state.position state.heading ]
+
+                      else
+                        Cmd.none
+                    ]
 
             else
                 Cmd.none
@@ -3406,11 +3368,34 @@ focusById id =
     Task.attempt (\_ -> FocusSettled) (Dom.focus id)
 
 
+{-| Decode global keydowns, ignoring Enter and Space when focus sits on an
+interactive HTML control so native button/link activation does not double-fire
+with global shortcuts.
+-}
+keyDownDecoder : Decode.Decoder SailMsg
+keyDownDecoder =
+    Decode.map2 Tuple.pair
+        (Decode.field "code" Decode.string)
+        (Decode.oneOf [ Decode.at [ "target", "tagName" ] Decode.string, Decode.succeed "" ])
+        |> Decode.andThen
+            (\( code, tagName ) ->
+                let
+                    interactive =
+                        List.member (String.toUpper tagName) [ "BUTTON", "A", "INPUT", "TEXTAREA", "SELECT" ]
+                in
+                if interactive && (code == "Enter" || code == "Space") then
+                    Decode.fail "interactive target"
+
+                else
+                    Decode.succeed (KeyDown code)
+            )
+
+
 subscriptions : SailModel -> Sub SailMsg
 subscriptions _ =
     Sub.batch
         [ Browser.Events.onAnimationFrameDelta Tick
-        , Browser.Events.onKeyDown (Decode.map KeyDown (Decode.field "code" Decode.string))
+        , Browser.Events.onKeyDown keyDownDecoder
         , Browser.Events.onKeyUp (Decode.map KeyUp (Decode.field "code" Decode.string))
         , Browser.Events.onVisibilityChange VisibilityChanged
         , Ports.windowBlurred (\() -> WindowBlurred)
@@ -3660,8 +3645,9 @@ viewRace model callbacks maybeRoom =
                     (Decode.at [ "pointerType" ] Decode.string)
                 )
             ]
-            [ ( "world-" ++ String.fromInt model.graphics.generation
-              , Render.renderWorld graphicsEvents
+            [ ( GraphicsLoss.canvasKey "world" model.graphics
+              , Render.renderWorld
+                    (GraphicsLoss.canvasEvents { onLost = GraphicsLost, onRestored = GraphicsRestored })
                     (CameraRig.followView model.follow)
                     worldArgs
                     (FrameGuard.scaled model.frameGuard model.viewportWidth)
@@ -3796,38 +3782,6 @@ viewRace model callbacks maybeRoom =
         ]
 
 
-{-| Listeners on the 3D canvas for its WebGL context. A lost context is
-`preventDefault`ed so the browser may restore it (mobile browsers drop the
-context under memory pressure or when the tab is backgrounded). The canvas is
-marked as restoring itself, so `webgl-recovery.js` (which reloads the page
-for the other canvases) leaves it alone.
--}
-graphicsEvents : List (Html.Attribute SailMsg)
-graphicsEvents =
-    [ preventDefaultOn "webglcontextlost" (onShownCanvas ( GraphicsLost, True ))
-    , on "webglcontextrestored" (onShownCanvas GraphicsRestored)
-    , Attr.attribute "data-webgl-recovery" "self"
-    ]
-
-
-{-| Only for the canvas on the page: `webgl-release.js` loses the context of
-a canvas Elm has dropped (a voyage left, a restored context replaced by a
-fresh canvas), and that old canvas still carries these handlers.
--}
-onShownCanvas : a -> Decode.Decoder a
-onShownCanvas msg =
-    -- A browser without `isConnected` (none still in use) counts as shown.
-    Decode.oneOf [ Decode.at [ "target", "isConnected" ] Decode.bool, Decode.succeed True ]
-        |> Decode.andThen
-            (\connected ->
-                if connected then
-                    Decode.succeed msg
-
-                else
-                    Decode.fail "canvas no longer shown"
-            )
-
-
 {-| The whole crew of the room is in port: its voyage is complete.
 -}
 crewDone : SailModel -> Bool
@@ -3879,7 +3833,7 @@ startButton language =
     button
         [ Attr.type_ "button"
         , onClick StartMultiplayerCountdown
-        , Attr.class "text-xs font-black px-3.5 py-1 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-500 hover:brightness-110 active:scale-95 text-slate-950 shadow-lg shadow-emerald-500/25 whitespace-nowrap"
+        , Attr.class "text-xs font-black min-h-[44px] px-4 py-2 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-500 hover:brightness-110 active:scale-95 text-slate-950 shadow-lg shadow-emerald-500/25 whitespace-nowrap"
         ]
         [ text (T.startRace language) ]
 

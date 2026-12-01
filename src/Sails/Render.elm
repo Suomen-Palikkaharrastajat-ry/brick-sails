@@ -1691,7 +1691,7 @@ landPartyEntities inView draw course party =
                                     p.z + off * cos rad
 
                                 y =
-                                    IslandMesh.groundHeight isl (sqrt ((x - isl.x) ^ 2 + (z - isl.z) ^ 2))
+                                    IslandMesh.groundHeight isl x z
                             in
                             if inView (vec3 x (y + 1.3) z) 1.5 then
                                 draw.prop (crewProp i)

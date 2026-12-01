@@ -7,12 +7,12 @@ at most, restarts included. Without it a voyage is drawn at full size.
 -}
 
 import Expect
+import Game.FrameGuard as FrameGuard
 import I18n exposing (Language(..))
 import Main exposing (Flags, Model, Msg(..))
 import Pages.Sail as Sail exposing (SailModel, SailMsg(..))
 import Sails.Archipelago as Archipelago
 import Sails.Boats as Boats
-import Sails.FrameGuard as FrameGuard
 import Test exposing (Test, describe, test)
 
 
@@ -27,6 +27,7 @@ flags =
     , language = "en"
     , supportsPointerEvents = True
     , baseUrl = "https://ohoi.palikkaharrastajat.fi/"
+    , reducedMotion = False
     }
 
 

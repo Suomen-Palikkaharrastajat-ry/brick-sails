@@ -23,6 +23,7 @@ module Sails.HUD exposing
     , viewMinimalHealth
     , viewSailBadge
     , viewWrecked
+    , wreckedSailAgainId
     )
 
 {-| Touch-first race HUD, a glanceable dashboard as in Brick Racer.
@@ -226,6 +227,7 @@ viewHud cfg =
                  anchorSlot ++ exit ++ rest
                 )
             , viewHudGoals cfg.hintVisible cfg.goals
+            , viewHudGoalsSummary cfg.language cfg.goals
             , viewHelpModal cfg.language cfg.showHelp cfg.actions.onToggleHelp
             , case cfg.room of
                 Just room ->
@@ -280,13 +282,7 @@ viewHudGoals visible allGoals =
                  else
                     "false"
                 )
-            , Attr.attribute "aria-hidden"
-                (if visible then
-                    "false"
-
-                 else
-                    "true"
-                )
+            , Attr.attribute "aria-hidden" "true"
             , Attr.style "opacity"
                 (if visible then
                     "1"
@@ -297,6 +293,48 @@ viewHudGoals visible allGoals =
             , Attr.style "transition" "opacity 0.4s ease"
             ]
             (List.indexedMap viewHudGoal goals)
+
+
+{-| Screen-reader summary of the active HUD goals, kept as a sibling outside the
+moving `hud-goals` container so assistive technology does not chase frame-by-frame
+badge transforms.
+-}
+viewHudGoalsSummary : Language -> List HudGoal -> Html msg
+viewHudGoalsSummary language allGoals =
+    let
+        goals =
+            shownGoals allGoals
+
+        describe goal =
+            let
+                kindKey =
+                    case goal.kind of
+                        HarbourGoal ->
+                            "harbour"
+
+                        StandardGoal ->
+                            "standard"
+
+                        PirateGoal ->
+                            "pirate"
+
+                        TreasureGoal ->
+                            "treasure"
+            in
+            T.goalKindLabel language kindKey ++ " " ++ String.fromInt (round goal.distanceM) ++ "m"
+
+        summaryText =
+            if List.isEmpty goals then
+                ""
+
+            else
+                T.goalsSummaryPrefix language ++ ": " ++ String.join ", " (List.map describe goals)
+    in
+    div
+        [ Attr.class "sr-only"
+        , Attr.attribute "data-testid" "hud-goals-summary"
+        ]
+        [ text summaryText ]
 
 
 {-| Compass bearing in degrees (0 along +z, 90 along +x, as the boat's
@@ -468,10 +506,10 @@ viewHudGoal index goal =
             [ Attr.class "inline-flex items-center justify-center shrink-0"
             , Attr.style "transform" ("rotate(" ++ String.fromFloat goal.angleDeg ++ "deg)")
             ]
-            [ FeatherIcons.arrowUp |> FeatherIcons.withSize 14 |> FeatherIcons.toHtml [] ]
+            [ FeatherIcons.arrowUp |> FeatherIcons.withSize 14 |> FeatherIcons.toHtml [ Attr.attribute "aria-hidden" "true" ] ]
         , span
             [ Attr.class "inline-flex items-center justify-center shrink-0" ]
-            [ icon |> FeatherIcons.withSize 13 |> FeatherIcons.toHtml [] ]
+            [ icon |> FeatherIcons.withSize 13 |> FeatherIcons.toHtml [ Attr.attribute "aria-hidden" "true" ] ]
         , span
             [ Attr.class "font-mono font-black text-[11px] tabular-nums leading-none" ]
             [ text (String.fromInt (round goal.distanceM) ++ "m") ]
@@ -1139,17 +1177,17 @@ viewHelpModal language isOpen onClose =
                 [ div [ Attr.class "flex items-center justify-between border-b border-white/10 pb-3" ]
                     [ span [ Attr.class "text-lg font-black tracking-wide flex items-center gap-2", Attr.id "hud-help-title" ]
                         [ FeatherIcons.compass |> FeatherIcons.withSize 20 |> FeatherIcons.toHtml [ Attr.attribute "aria-hidden" "true" ]
-                        , text "Controls"
+                        , text (T.controlsTitle language)
                         ]
                     , button
                         [ Attr.type_ "button"
-                        , Attr.class "w-8 h-8 rounded-full bg-white/10 flex items-center justify-center active:bg-white/20"
+                        , Attr.class "w-11 h-11 rounded-full bg-white/10 flex items-center justify-center active:bg-white/20"
                         , Attr.attribute "data-testid" "help-close"
                         , Attr.title (T.closeDialog language)
                         , Attr.attribute "aria-label" (T.closeDialog language)
                         , Events.onClick onClose
                         ]
-                        [ FeatherIcons.x |> FeatherIcons.withSize 16 |> FeatherIcons.toHtml [] ]
+                        [ FeatherIcons.x |> FeatherIcons.withSize 18 |> FeatherIcons.toHtml [ Attr.attribute "aria-hidden" "true" ] ]
                     ]
                 , div [ Attr.class "grid grid-cols-2 gap-3 text-sm font-semibold" ]
                     [ div [ Attr.class "flex items-center justify-between p-3 rounded-2xl bg-white/5 border border-white/10" ]
@@ -1165,7 +1203,7 @@ viewHelpModal language isOpen onClose =
                         , FeatherIcons.anchor |> FeatherIcons.withSize 20 |> FeatherIcons.toHtml (SA.class "text-amber-300" :: iconLabel (T.dropAnchor language ++ " / " ++ T.weighAnchor language))
                         ]
                     , div [ Attr.class "flex items-center justify-between p-3 rounded-2xl bg-white/5 border border-white/10" ]
-                        [ span [ Attr.class "px-2 py-1 rounded-lg bg-white/15 font-mono text-xs font-bold" ] [ text "Cannon" ]
+                        [ span [ Attr.class "px-2 py-1 rounded-lg bg-white/15 font-mono text-xs font-bold" ] [ text (T.cannonKeyBadge language) ]
                         , FeatherIcons.crosshair |> FeatherIcons.withSize 20 |> FeatherIcons.toHtml (SA.class "text-red-400" :: iconLabel (T.fireTitle language))
                         ]
                     ]
@@ -1184,11 +1222,16 @@ viewHelpModal language isOpen onClose =
                     , span [] [ text (T.landPartyHelp language) ]
                     ]
                 , div [ Attr.class "flex items-center justify-between text-xs text-slate-300 bg-white/5 p-3 rounded-xl border border-white/10" ]
-                    [ div [ Attr.class "flex items-center gap-2" ]
-                        [ FeatherIcons.smartphone |> FeatherIcons.withSize 18 |> FeatherIcons.toHtml [ SA.class "text-sky-300" ]
-                        , FeatherIcons.rotateCw |> FeatherIcons.withSize 16 |> FeatherIcons.toHtml [ SA.class "text-slate-400" ]
+                    [ div
+                        [ Attr.class "flex items-center gap-2"
+                        , Attr.attribute "role" "img"
+                        , Attr.attribute "aria-label" (T.tiltToSteerLabel language)
+                        , Attr.title (T.tiltToSteerLabel language)
                         ]
-                    , FeatherIcons.anchor |> FeatherIcons.withSize 18 |> FeatherIcons.toHtml [ SA.class "text-amber-300" ]
+                        [ FeatherIcons.smartphone |> FeatherIcons.withSize 18 |> FeatherIcons.toHtml [ SA.class "text-sky-300", Attr.attribute "aria-hidden" "true" ]
+                        , FeatherIcons.rotateCw |> FeatherIcons.withSize 16 |> FeatherIcons.toHtml [ SA.class "text-slate-400", Attr.attribute "aria-hidden" "true" ]
+                        ]
+                    , FeatherIcons.anchor |> FeatherIcons.withSize 18 |> FeatherIcons.toHtml (SA.class "text-amber-300" :: iconLabel (T.tapAnchorToMoorLabel language))
                     ]
                 ]
             ]
@@ -1240,13 +1283,13 @@ viewRoomQrModal language room =
                         ]
                     , button
                         [ Attr.type_ "button"
-                        , Attr.class "w-8 h-8 rounded-full bg-white/10 flex items-center justify-center active:bg-white/20"
+                        , Attr.class "w-11 h-11 rounded-full bg-white/10 flex items-center justify-center active:bg-white/20"
                         , Attr.attribute "data-testid" "room-qr-close"
                         , Attr.title (T.closeDialog language)
                         , Attr.attribute "aria-label" (T.closeDialog language)
                         , Events.onClick room.onToggleQr
                         ]
-                        [ FeatherIcons.x |> FeatherIcons.withSize 16 |> FeatherIcons.toHtml [] ]
+                        [ FeatherIcons.x |> FeatherIcons.withSize 18 |> FeatherIcons.toHtml [ Attr.attribute "aria-hidden" "true" ] ]
                     ]
                 , case QrShare.qrCode room.link of
                     QrShare.QrReady qr ->
@@ -1342,11 +1385,15 @@ viewToast toast =
 
 viewCountdown : Language -> Maybe Int -> Html msg
 viewCountdown language countdown =
-    case countdown of
-        Just n ->
-            div
-                [ Attr.class "absolute inset-x-0 top-[14%] landscape:top-[4%] flex justify-center" ]
-                [ span [ Attr.class "text-7xl font-black text-amber-300 drop-shadow-[0_4px_8px_rgba(0,0,0,0.6)] font-mono" ]
+    div
+        [ Attr.class "absolute inset-x-0 top-[14%] landscape:top-[4%] flex justify-center pointer-events-none"
+        , Attr.attribute "role" "status"
+        , Attr.attribute "aria-live" "assertive"
+        , Attr.attribute "aria-atomic" "true"
+        ]
+        [ case countdown of
+            Just n ->
+                span [ Attr.class "text-7xl font-black text-amber-300 drop-shadow-[0_4px_8px_rgba(0,0,0,0.6)] font-mono" ]
                     [ text
                         (if n > 0 then
                             String.fromInt n
@@ -1355,10 +1402,17 @@ viewCountdown language countdown =
                             T.goBanner language
                         )
                     ]
-                ]
 
-        Nothing ->
-            text ""
+            Nothing ->
+                text ""
+        ]
+
+
+{-| ID of the Sail Again button inside `viewWrecked`, focused when shipwrecked.
+-}
+wreckedSailAgainId : String
+wreckedSailAgainId =
+    "wrecked-sail-again"
 
 
 {-| The boat broke up: the run is lost. Sail again or pick another boat.
@@ -1378,12 +1432,15 @@ viewWrecked language actions =
                 [ text (T.shipwreckedText language) ]
             , div [ Attr.class "flex gap-2" ]
                 [ button
-                    [ Events.onClick actions.onRestart
+                    [ Attr.type_ "button"
+                    , Attr.id wreckedSailAgainId
+                    , Events.onClick actions.onRestart
                     , Attr.class "px-4 h-11 rounded-xl bg-brand-yellow text-brand font-black"
                     ]
                     [ text (T.sailAgain language) ]
                 , button
-                    [ Events.onClick actions.onExit
+                    [ Attr.type_ "button"
+                    , Events.onClick actions.onExit
                     , Attr.class "px-4 h-11 rounded-xl bg-slate-800 border border-white/10 text-white font-bold"
                     ]
                     [ text (T.backToBoats language) ]

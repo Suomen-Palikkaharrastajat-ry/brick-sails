@@ -362,7 +362,7 @@ suite =
                             [ \_ -> Expect.equal 2 (List.length b.pirates)
                             , \_ ->
                                 b.pirates
-                                    |> List.map (\p -> abs (Vec3.getY p - IslandMesh.groundHeight island (flat p (vec3 island.x 0 island.z))))
+                                    |> List.map (\p -> abs (Vec3.getY p - IslandMesh.groundHeight island (Vec3.getX p) (Vec3.getZ p)))
                                     |> List.maximum
                                     |> Maybe.withDefault 1
                                     |> Expect.atMost 1.0e-9
