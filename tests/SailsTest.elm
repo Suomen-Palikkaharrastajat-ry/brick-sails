@@ -125,37 +125,33 @@ and once the course is done.
 -}
 harbourThrottle : List Waypoint -> CourseProgress -> SailingState -> Float
 harbourThrottle waypoints progress state =
-    if progress.finished then
-        1
+    case List.filter (\wp -> not (List.member wp.index progress.harboursVisited)) waypoints |> List.head of
+        Just wp ->
+            if Physics.horizontalDistance state.position wp.position <= wp.radius then
+                0
 
-    else
-        case List.drop progress.currentWaypointIndex waypoints |> List.head of
-            Just wp ->
-                if Physics.horizontalDistance state.position wp.position <= wp.radius then
-                    0
-
-                else
-                    1
-
-            Nothing ->
+            else
                 1
 
+        Nothing ->
+            1
 
-{-| Simple autopilot round a seat's course: steer at the next harbour,
-with the brake (`harbourThrottle`) to moor there, until the
-course is finished or the time limit runs out. Returns the progress.
+
+{-| Simple autopilot round a seat's archipelago: steer at each unvisited
+harbour, with the brake (`harbourThrottle`) to moor there, until all harbours
+are visited or the time limit runs out. Returns the progress.
 -}
 autopilot : Sails.Types.Course -> Boat -> Float -> CourseProgress
 autopilot seatCourse boat limit =
     let
         go state progress =
-            if progress.finished || progress.elapsedSeconds > limit then
+            if List.length progress.harboursVisited >= List.length seatCourse.waypoints || progress.elapsedSeconds > limit then
                 progress
 
             else
                 let
                     goal =
-                        List.drop progress.currentWaypointIndex seatCourse.waypoints
+                        List.filter (\wp -> not (List.member wp.index progress.harboursVisited)) seatCourse.waypoints
                             |> List.head
                             |> Maybe.map (.position >> Vec3.toRecord)
                             |> Maybe.withDefault { x = 0, y = 0, z = 0 }
@@ -558,7 +554,7 @@ suite =
                                     case List.drop i list |> List.head of
                                         Just p ->
                                             Expect.all
-                                                [ \pr -> Expect.equal True pr.finished
+                                                [ \pr -> Expect.equal (List.length course.waypoints) (List.length pr.harboursVisited)
                                                 , \pr -> Expect.atMost (referenceSeconds course * 1.3) pr.elapsedSeconds
                                                 ]
                                                 p
@@ -577,7 +573,7 @@ suite =
                         |> Expect.greaterThan (referenceSeconds course)
             ]
         , describe "Docking and scoring"
-            [ test "docking at a harbour: slow inside its radius for a moment docks; the last one finishes" <|
+            [ test "docking at a harbour: slow inside its radius for a moment docks in any order without ending the voyage" <|
                 \_ ->
                     let
                         start =
@@ -592,31 +588,28 @@ suite =
                         atLast =
                             List.drop last course.waypoints |> List.head |> Maybe.map .position |> Maybe.withDefault (vec3 0 0 0)
 
-                        atLastProgress =
-                            { progress0 | currentWaypointIndex = last }
-
                         ( p1, docked ) =
-                            Physics.stepProgress Physics.dockSeconds { start | position = atLast, speed = 0 } course.waypoints atLastProgress
+                            Physics.stepProgress Physics.dockSeconds { start | position = atLast, speed = 0 } course.waypoints progress0
 
                         ( pHalf, notYet ) =
-                            Physics.stepProgress 0.5 { start | position = atLast, speed = 0 } course.waypoints atLastProgress
+                            Physics.stepProgress 0.5 { start | position = atLast, speed = 0 } course.waypoints progress0
 
                         ( pFast, tooFast ) =
-                            Physics.stepProgress Physics.dockSeconds { start | position = atLast, speed = 8 } course.waypoints atLastProgress
+                            Physics.stepProgress Physics.dockSeconds { start | position = atLast, speed = 8 } course.waypoints progress0
 
                         ( p2, notPassed ) =
                             Physics.stepProgress 0.1 { start | position = vec3 500 0 500 } course.waypoints progress0
                     in
                     Expect.all
                         [ \_ -> Expect.equal (Just last) docked
-                        , \_ -> Expect.equal True p1.finished
+                        , \_ -> Expect.equal [ last ] p1.harboursVisited
                         , \_ -> Expect.equal Nothing notYet
                         , \_ -> Expect.within (Expect.Absolute 1.0e-6) 0.5 pHalf.berthSeconds
-                        , \_ -> Expect.equal False pHalf.finished
+                        , \_ -> Expect.equal [] pHalf.harboursVisited
                         , \_ -> Expect.equal Nothing tooFast
-                        , \_ -> Expect.equal last pFast.currentWaypointIndex
+                        , \_ -> Expect.equal [] pFast.harboursVisited
                         , \_ -> Expect.equal Nothing notPassed
-                        , \_ -> Expect.equal 0 p2.currentWaypointIndex
+                        , \_ -> Expect.equal [] p2.harboursVisited
                         ]
                         ()
             , test "stars follow the coins against the course's coin target (the whole fleet of six sunk); hits take no time off" <|

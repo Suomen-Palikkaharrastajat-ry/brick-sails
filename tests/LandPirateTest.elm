@@ -30,7 +30,7 @@ import Test exposing (Test, describe, test)
 
 fresh : SailModel
 fresh =
-    Sail.initSail En Boats.default Archipelago.defaultCourse True Nothing Nothing { available = False, enabled = False } 800 600
+    Sail.initSail En Boats.default Archipelago.defaultCourse True Nothing { available = False, enabled = False } 800 600
 
 
 besideIsland : Island -> Vec3

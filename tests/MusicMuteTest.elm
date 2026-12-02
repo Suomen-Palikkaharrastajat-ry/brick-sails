@@ -15,7 +15,7 @@ import Test exposing (Test, describe, test)
 
 fresh : Sail.SailModel
 fresh =
-    Sail.initSail En Boats.default Archipelago.defaultCourse False Nothing Nothing { available = False, enabled = False } 800 600
+    Sail.initSail En Boats.default Archipelago.defaultCourse False Nothing { available = False, enabled = False } 800 600
 
 
 after : SailMsg -> Sail.SailModel -> Sail.SailModel

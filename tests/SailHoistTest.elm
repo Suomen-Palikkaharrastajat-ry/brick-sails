@@ -91,7 +91,7 @@ meshOf doc =
 -}
 fresh : SailModel
 fresh =
-    Sail.initSail En Boats.default Archipelago.defaultCourse True Nothing Nothing { available = False, enabled = False } 800 600
+    Sail.initSail En Boats.default Archipelago.defaultCourse True Nothing { available = False, enabled = False } 800 600
 
 
 {-| Press a key `n` times (S lowers the sail a level, W raises it).

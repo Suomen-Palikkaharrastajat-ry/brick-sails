@@ -96,7 +96,6 @@ import Sails.Types
         , CourseProgress
         , DecorKind(..)
         , Faction(..)
-        , HarbourKind(..)
         , Island
         , SailingState
         , StandardState(..)
@@ -138,18 +137,17 @@ grassHeight island =
     0.58 * island.height - 0.6
 
 
-{-| A harbour on the way, with index `i`, docked on the shore of an island
+{-| A harbour, with index `i`, docked on the shore of an island
 at a compass bearing from its centre: `harbourOffshore` off the beach, just
 outside the rock the boat bumps into (`boatRadius` off the shore, see
 `pushOutOfIsland`). With the brake assist the boat stops a few metres short
 of the harbour's centre, out in open water, and moors alongside the pier.
 -}
-harbour : Int -> HarbourKind -> Island -> Float -> Waypoint
-harbour i kind island bearing =
+harbour : Int -> Island -> Float -> Waypoint
+harbour i island bearing =
     { index = i
     , position = shorePoint island bearing ((island.radius + harbourOffshore) / island.radius)
     , radius = harbourRadius
-    , kind = kind
     }
 
 
@@ -200,12 +198,9 @@ initSailingState course =
 
 
 initProgress : Course -> CourseProgress
-initProgress course =
-    { currentWaypointIndex = 0
-    , totalWaypoints = List.length course.waypoints
+initProgress _ =
+    { harboursVisited = []
     , elapsedSeconds = 0
-    , splits = []
-    , finished = False
     , shipsSunk = 0
     , treasureFound = []
     , landFound = []
@@ -982,100 +977,87 @@ roughSeaStrain sea time boat state =
 -- PROGRESS
 
 
-{-| Count time and dock at the next harbour. The boat docks once it has
-been inside the harbour's radius at `dockSpeed` or slower for `dockSeconds`
+{-| Find an unvisited harbour whose radius contains the boat.
+-}
+unvisitedHarbourAt : SailingState -> List Waypoint -> CourseProgress -> Maybe Waypoint
+unvisitedHarbourAt state waypoints progress =
+    waypoints
+        |> List.filter (\wp -> not (List.member wp.index progress.harboursVisited))
+        |> List.filter (\wp -> horizontalDistance state.position wp.position <= wp.radius)
+        |> List.head
+
+
+{-| Count time and dock at any unvisited harbour. The boat docks once it has
+been inside a harbour's radius at `dockSpeed` or slower for `dockSeconds`
 in all: sailing too fast inside the radius pauses the count, leaving the
 radius starts it again. Docking earns `Sails.Coins.harbourDocked` coins.
 Returns the index of the harbour just docked at, if any.
 -}
 stepProgress : Float -> SailingState -> List Waypoint -> CourseProgress -> ( CourseProgress, Maybe Int )
 stepProgress dt state waypoints progress =
-    if progress.finished then
-        ( progress, Nothing )
+    let
+        elapsed =
+            progress.elapsedSeconds + dt
 
-    else
-        let
-            elapsed =
-                progress.elapsedSeconds + dt
+        ticked =
+            { progress | elapsedSeconds = elapsed }
+    in
+    case unvisitedHarbourAt state waypoints progress of
+        Just wp ->
+            if state.speed > dockSpeed then
+                ( ticked, Nothing )
 
-            ticked =
-                { progress | elapsedSeconds = elapsed }
-        in
-        case List.drop progress.currentWaypointIndex waypoints |> List.head of
-            Just wp ->
-                if horizontalDistance state.position wp.position > wp.radius then
-                    ( { ticked | berthSeconds = 0 }, Nothing )
-
-                else if state.speed > dockSpeed then
-                    ( ticked, Nothing )
+            else
+                let
+                    berthed =
+                        progress.berthSeconds + dt
+                in
+                if berthed >= dockSeconds then
+                    ( { ticked
+                        | harboursVisited = progress.harboursVisited ++ [ wp.index ]
+                        , berthSeconds = 0
+                        , coins = progress.coins + Coins.harbourDocked
+                      }
+                    , Just wp.index
+                    )
 
                 else
-                    let
-                        berthed =
-                            progress.berthSeconds + dt
-                    in
-                    if berthed >= dockSeconds then
-                        let
-                            next =
-                                progress.currentWaypointIndex + 1
-                        in
-                        ( { ticked
-                            | currentWaypointIndex = next
-                            , splits = progress.splits ++ [ elapsed ]
-                            , finished = next >= progress.totalWaypoints
-                            , berthSeconds = 0
-                            , coins = progress.coins + Coins.harbourDocked
-                          }
-                        , Just progress.currentWaypointIndex
-                        )
+                    ( { ticked | berthSeconds = berthed }, Nothing )
 
-                    else
-                        ( { ticked | berthSeconds = berthed }, Nothing )
-
-            Nothing ->
-                ( { ticked | finished = True }, Nothing )
+        Nothing ->
+            ( { ticked | berthSeconds = 0 }, Nothing )
 
 
-{-| Whether the boat is in position to drop anchor and moor at the current harbour:
-inside the harbour radius and travelling at dock speed or slower.
+{-| Whether the boat is in position to drop anchor and moor at an unvisited
+harbour: inside the harbour radius and travelling at dock speed or slower.
 -}
 canDropAnchor : List Waypoint -> CourseProgress -> SailingState -> Bool
 canDropAnchor waypoints progress state =
-    if progress.finished then
-        False
+    case unvisitedHarbourAt state waypoints progress of
+        Just _ ->
+            state.speed <= dockSpeed
 
-    else
-        case List.drop progress.currentWaypointIndex waypoints |> List.head of
-            Just wp ->
-                (horizontalDistance state.position wp.position <= wp.radius) && (state.speed <= dockSpeed)
-
-            Nothing ->
-                False
+        Nothing ->
+            False
 
 
-{-| Drop anchor at the current harbour. Moors immediately, recording the split,
-earning the harbour's coins (`Sails.Coins.harbourDocked`) and advancing to
-the next harbour.
+{-| Drop anchor at an unvisited harbour. Moors immediately and earns the
+harbour's coins (`Sails.Coins.harbourDocked`).
 -}
-dropAnchorProgress : CourseProgress -> ( CourseProgress, Maybe Int )
-dropAnchorProgress progress =
-    if progress.finished then
-        ( progress, Nothing )
+dropAnchorProgress : List Waypoint -> SailingState -> CourseProgress -> ( CourseProgress, Maybe Int )
+dropAnchorProgress waypoints state progress =
+    case unvisitedHarbourAt state waypoints progress of
+        Just wp ->
+            ( { progress
+                | harboursVisited = progress.harboursVisited ++ [ wp.index ]
+                , berthSeconds = 0
+                , coins = progress.coins + Coins.harbourDocked
+              }
+            , Just wp.index
+            )
 
-    else
-        let
-            next =
-                progress.currentWaypointIndex + 1
-        in
-        ( { progress
-            | currentWaypointIndex = next
-            , splits = progress.splits ++ [ progress.elapsedSeconds ]
-            , finished = next >= progress.totalWaypoints
-            , berthSeconds = 0
-            , coins = progress.coins + Coins.harbourDocked
-          }
-        , Just progress.currentWaypointIndex
-        )
+        Nothing ->
+            ( progress, Nothing )
 
 
 horizontalDistance : Vec3 -> Vec3 -> Float

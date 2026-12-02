@@ -78,7 +78,6 @@ import LDraw.Document as Document exposing (Document)
 import LDraw.Parser as Parser
 import LDraw.Resolve as Resolve exposing (PartCache, ResolverConfig)
 import Pages.Build as Build
-import Pages.Results as Results
 import Pages.Sail as Sail
 import Pages.Shipyard as Shipyard
 import Ports
@@ -92,7 +91,6 @@ import Sails.I18n as SailsI18n
 import Sails.Ingest as Ingest
 import Sails.NpcShips as NpcShips
 import Sails.QrShare as QrShare
-import Sails.Records as Records
 import Sails.Render as Render
 import Sails.Room as SailsRoom
 import Sails.SavedGame as SavedGame exposing (SavedGame)
@@ -143,13 +141,11 @@ type alias Model =
       difficulty : Difficulty
     , seedText : String
     , seedEditing : Bool
-    , lastMap : Maybe MapParams
     , course : Course
     , viewMode : ViewMode
     , sailModel : Maybe Sail.SailModel
     , audioMuted : Bool
     , musicMuted : Bool
-    , leaderboard : Records.Board
     , tilt : { available : Bool, enabled : Bool }
     , shipyardTime : Float
     , shipyardMotionPaused : Bool
@@ -234,23 +230,13 @@ main =
 init : Flags -> ( Model, Cmd Msg )
 init flags =
     let
-        board =
-            Records.tidy (Records.fromJson flags.savedLeaderboardJson)
-
-        previous =
-            Records.lastMap board
-
-        -- A link's map, else the map sailed last, else every pick left to
-        -- chance with seed 1.
+        -- A link's map, else every pick left to chance with seed 1.
         selection =
-            case ( Ingest.mapFromHash flags.initialHash, previous ) of
-                ( Just linked, _ ) ->
+            case Ingest.mapFromHash flags.initialHash of
+                Just linked ->
                     exactSelection linked
 
-                ( Nothing, Just last ) ->
-                    exactSelection last
-
-                ( Nothing, Nothing ) ->
+                Nothing ->
                     MapParams.anySelection
 
         base =
@@ -271,13 +257,11 @@ init flags =
             , difficulty = Difficulty.default
             , seedText = MapParams.toCode (MapParams.resolve selection)
             , seedEditing = False
-            , lastMap = previous
             , course = courseOf selection
             , viewMode = ViewShipyard
             , sailModel = Nothing
             , audioMuted = flags.savedAudioMuted
             , musicMuted = False
-            , leaderboard = board
             , tilt = { available = False, enabled = False }
             , shipyardTime = 0
             , shipyardMotionPaused = flags.reducedMotion
@@ -447,14 +431,9 @@ nextRandomSeed seed =
     modBy 999999 (abs (seed * 1664525 + 1013904223)) + 1
 
 
-personalBest : Model -> Maybe Sails.Types.LeaderboardEntry
-personalBest model =
-    Records.bestForCourse model.course.id model.leaderboard
-
-
 newSail : Maybe Multiplayer.RoomState -> Model -> Sail.SailModel
 newSail room model =
-    Sail.initSail model.language model.boat model.course model.audioMuted (personalBest model) room model.tilt model.viewportWidth model.viewportHeight
+    Sail.initSail model.language model.boat model.course model.audioMuted room model.tilt model.viewportWidth model.viewportHeight
         |> Sail.setMusicMuted model.musicMuted
         |> Sail.setShareBase model.baseUrl
         |> Sail.setDifficulty model.difficulty
@@ -533,7 +512,7 @@ keepSavedGame model =
             if sail.multiplayer /= Nothing then
                 ( model, Cmd.none )
 
-            else if sail.progress.finished || Hull.wrecked sail.hull then
+            else if Hull.wrecked sail.hull then
                 ( { model | savedGame = Nothing }, Ports.deleteSavedGame () )
 
             else if sail.anchored then
@@ -614,7 +593,7 @@ voyageInProgress : Model -> Bool
 voyageInProgress model =
     case ( model.builder, model.viewMode, model.sailModel ) of
         ( Nothing, ViewSailing, Just sail ) ->
-            not sail.progress.finished && not (Hull.wrecked sail.hull)
+            not (Hull.wrecked sail.hull)
 
         _ ->
             False
@@ -835,20 +814,12 @@ update msg model =
                                 Nothing
                     in
                     case ( model.sailModel, hostMap ) of
-                        ( Just sModel, Just m ) ->
-                            if Sail.waitingForRoom sModel then
-                                let
-                                    switched =
-                                        withSelection (exactSelection m) model
-                                in
-                                requestParts { switched | sailModel = Just (newSail (Just room) switched) }
-
-                            else
-                                let
-                                    ( nextSail, sCmd ) =
-                                        Sail.update (Sail.UpdateMultiplayerRoom room) sModel
-                                in
-                                ( { model | sailModel = Just nextSail }, Cmd.map SailMessage sCmd )
+                        ( Just _, Just m ) ->
+                            let
+                                switched =
+                                    withSelection (exactSelection m) model
+                            in
+                            requestParts { switched | sailModel = Just (newSail (Just room) switched) }
 
                         ( Just sModel, Nothing ) ->
                             let
@@ -1104,18 +1075,6 @@ update msg model =
             , Cmd.batch [ partsCmd, GamePorts.leaveMultiplayerRoom (), silenceAudio, GamePorts.setUrlHash (mapLink refreshed) ]
             )
 
-        SailMessage Sail.RestartCourse ->
-            case model.sailModel of
-                Just sModel ->
-                    let
-                        ( nextSail, sCmd ) =
-                            Sail.update Sail.RestartCourse { sModel | personalBest = personalBest model }
-                    in
-                    ( { model | sailModel = Just nextSail }, Cmd.map SailMessage sCmd )
-
-                Nothing ->
-                    ( model, Cmd.none )
-
         SailMessage sMsg ->
             case model.sailModel of
                 Just sModel ->
@@ -1138,17 +1097,8 @@ update msg model =
 
                                 _ ->
                                     steppedSail
-
-                        justFinished =
-                            nextSail.progress.finished && not sModel.progress.finished
                     in
-                    -- Only a solo run is a personal record: a room's
-                    -- result is the crew's (see `Sails.Crew`).
-                    if justFinished && nextSail.multiplayer == Nothing then
-                        recordFinish nextSail { model | sailModel = Just nextSail } (Cmd.map SailMessage sCmd)
-
-                    else
-                        ( { model | sailModel = Just nextSail }, Cmd.map SailMessage sCmd )
+                    ( { model | sailModel = Just nextSail }, Cmd.map SailMessage sCmd )
 
                 Nothing ->
                     ( model, Cmd.none )
@@ -1526,27 +1476,6 @@ loadingOf model boat =
                 )
 
 
-{-| Save the finished run to the local leaderboard.
--}
-recordFinish : Sail.SailModel -> Model -> Cmd Msg -> ( Model, Cmd Msg )
-recordFinish sail model cmd =
-    let
-        board =
-            Records.recordRun
-                { courseId = model.course.id
-                , player = "You"
-                , coins = sail.progress.coins
-                , timeSeconds = sail.progress.elapsedSeconds
-                , isoDate = ""
-                , vehicleName = sail.boat.name
-                }
-                model.leaderboard
-    in
-    ( { model | leaderboard = Records.tidy board, lastMap = Just model.course.map }
-    , Cmd.batch [ cmd, GamePorts.saveLeaderboard (Records.toJson (Records.tidy board)), Task.attempt (\_ -> NoOp) (Dom.focus Results.menuButtonId) ]
-    )
-
-
 subscriptions : Model -> Sub Msg
 subscriptions model =
     Sub.batch
@@ -1601,7 +1530,6 @@ view model =
                 , loading = loadingOf model model.boat
                 , loadError = model.loadError
                 , course = model.course
-                , personalBest = personalBest model
                 , time = model.shipyardTime
                 , audioMuted = model.audioMuted
                 , viewportWidth = model.viewportWidth

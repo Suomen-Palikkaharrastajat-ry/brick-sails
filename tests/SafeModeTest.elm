@@ -43,7 +43,7 @@ ceilingOf model =
 
 voyage : SailModel
 voyage =
-    Sail.initSail En Boats.default Archipelago.defaultCourse True Nothing Nothing { available = False, enabled = False } 800 600
+    Sail.initSail En Boats.default Archipelago.defaultCourse True Nothing { available = False, enabled = False } 800 600
 
 
 near : Float -> Float -> Expect.Expectation

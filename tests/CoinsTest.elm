@@ -14,12 +14,10 @@ import Pages.Sail as Sail exposing (SailModel, SailMsg(..))
 import Sails.Archipelago as Archipelago
 import Sails.Boats as Boats
 import Sails.Coins as Coins
-import Sails.Ending as Ending
 import Sails.I18n as T
 import Sails.Physics as Physics
 import Sails.Pirates as Pirates exposing (Pirate)
-import Sails.Records as Records
-import Sails.Types exposing (Course, LeaderboardEntry)
+import Sails.Types exposing (Course)
 import Test exposing (Test, describe, test)
 
 
@@ -30,7 +28,7 @@ course =
 
 fresh : SailModel
 fresh =
-    Sail.initSail En Boats.default course True Nothing Nothing { available = False, enabled = False } 800 600
+    Sail.initSail En Boats.default course True Nothing { available = False, enabled = False } 800 600
 
 
 frame : Float
@@ -82,16 +80,6 @@ hitOnce p m =
     step { m | cannonballs = [ ball ] }
 
 
-entry : String -> Int -> Float -> LeaderboardEntry
-entry courseId coins time =
-    { courseId = courseId, player = "You", coins = coins, timeSeconds = time, isoDate = "", vehicleName = "Sloop" }
-
-
-key : String
-key =
-    "g1:boreal-winter-snow-48213"
-
-
 suite : Test
 suite =
     describe "Gold coins"
@@ -106,11 +94,20 @@ suite =
                         start =
                             Physics.initProgress course
 
-                        ( anchored, _ ) =
-                            Physics.dropAnchorProgress start
-
                         harbour =
                             List.head course.waypoints
+
+                        anchored =
+                            case harbour of
+                                Just wp ->
+                                    let
+                                        s =
+                                            Physics.initSailingState course
+                                    in
+                                    Tuple.first (Physics.dropAnchorProgress course.waypoints { s | position = wp.position, speed = 0 } start)
+
+                                Nothing ->
+                                    start
 
                         moored =
                             case harbour of
@@ -256,66 +253,6 @@ suite =
                         , \_ -> Expect.equal [] (later (Coins.lifetime + 0.1))
                         ]
                         ()
-            ]
-        , describe "ranking by coins"
-            [ test "the ending's score is the coins and its stars follow the coin target" <|
-                \_ ->
-                    let
-                        p0 =
-                            Physics.initProgress course
-
-                        target =
-                            Coins.courseTargetWith Pirates.fleetSize course
-
-                        endingFor coins seconds =
-                            Ending.start { coinTarget = target, personalBest = Nothing } { p0 | coins = coins, elapsedSeconds = seconds, finished = True }
-                    in
-                    Expect.all
-                        [ \_ -> Expect.equal ( target, 3 ) (endingFor target 500 |> (\e -> ( e.score, e.stars )))
-                        , \_ -> Expect.equal 2 (endingFor (target // 2 + 1) 10).stars
-                        , \_ -> Expect.equal 1 (endingFor 5 10).stars
-                        , -- A fast run with few coins is not better than a slow rich one.
-                          \_ -> Expect.equal True ((endingFor 5 1).stars < (endingFor target 900).stars)
-                        ]
-                        ()
-            , test "only more coins than the personal best is a new record, whatever the time" <|
-                \_ ->
-                    let
-                        p0 =
-                            Physics.initProgress course
-
-                        run =
-                            { p0 | coins = 40, elapsedSeconds = 999, finished = True }
-
-                        new best =
-                            (Ending.start { coinTarget = 75, personalBest = Just best } run).isNewRecord
-                    in
-                    Expect.equal [ True, False, False ] [ new 39, new 40, new 60 ]
-            , test "the best run is the one with the most coins, the faster of a tie" <|
-                \_ ->
-                    Records.empty
-                        |> Records.recordRun (entry key 30 50)
-                        |> Records.recordRun (entry key 60 120)
-                        |> Records.recordRun (entry key 60 100)
-                        |> Records.bestForCourse key
-                        |> Maybe.map (\e -> ( e.coins, e.timeSeconds ))
-                        |> Expect.equal (Just ( 60, 100 ))
-            , test "records round-trip through JSON with their coins" <|
-                \_ ->
-                    let
-                        board =
-                            Records.recordRun (entry key 45 80) Records.empty
-                    in
-                    Expect.equal board (Records.fromJson (Records.toJson board))
-            , test "old time-only records are left out and do not break the board" <|
-                \_ ->
-                    let
-                        json =
-                            """{"entries":[{"courseId":"g1:boreal-winter-snow-48213","player":"You","timeSeconds":42.5,"isoDate":"","vehicleName":"Sloop"},{"courseId":"g1:boreal-winter-snow-48213","player":"You","coins":20,"timeSeconds":90,"isoDate":"","vehicleName":"Sloop"}]}"""
-                    in
-                    Expect.equal [ 20 ] (List.map .coins (Records.fromJson json).entries)
-            , test "a board that does not read starts empty" <|
-                \_ -> Expect.equal Records.empty (Records.fromJson "[]")
             ]
         , describe "no time penalty"
             [ test "sinking a pirate shows its coins, not seconds off" <|

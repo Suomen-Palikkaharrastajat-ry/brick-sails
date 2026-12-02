@@ -24,9 +24,8 @@ sample =
     , hullHealth = 64.5
     , sailLevel = 3
     , anchored = False
-    , waypointIndex = 2
+    , harboursVisited = [ 0, 2 ]
     , elapsedSeconds = 301.125
-    , splits = [ 62.5, 150.0625 ]
     , treasureFound = [ 1, 4 ]
     , shipsSunk = 2
     , coins = 42
@@ -47,11 +46,10 @@ suite =
                     anchoredAtStart =
                         { sample
                             | anchored = True
-                            , splits = []
+                            , harboursVisited = []
                             , treasureFound = []
                             , shipsSunk = 0
                             , coins = 0
-                            , waypointIndex = 0
                             , difficulty = NoNpcs
                         }
                 in
@@ -65,7 +63,7 @@ suite =
                             [ \b -> b.heading |> Expect.within (Expect.Absolute 1.0e-9) 123.456
                             , \b -> b.speed |> Expect.within (Expect.Absolute 1.0e-9) 7.25
                             , \b -> b.simTime |> Expect.within (Expect.Absolute 1.0e-9) 812.375
-                            , \b -> b.splits |> Expect.equal [ 62.5, 150.0625 ]
+                            , \b -> b.harboursVisited |> Expect.equal [ 0, 2 ]
                             ]
                             back
 
@@ -74,7 +72,7 @@ suite =
         , test "a different schema version reads back as Nothing" <|
             \_ ->
                 VoyageSnapshot.toJsonString sample
-                    |> String.replace "\"version\":1" "\"version\":2"
+                    |> String.replace "\"version\":2" "\"version\":3"
                     |> VoyageSnapshot.fromJsonString
                     |> Expect.equal Nothing
         , test "garbage text reads back as Nothing" <|

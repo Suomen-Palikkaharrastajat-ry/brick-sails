@@ -46,7 +46,7 @@ room role status =
 
 start : Maybe RoomState -> SailModel
 start maybeRoom =
-    Sail.initSail En Boats.default Archipelago.defaultCourse True Nothing maybeRoom { available = False, enabled = False } 800 600
+    Sail.initSail En Boats.default Archipelago.defaultCourse True maybeRoom { available = False, enabled = False } 800 600
         |> Sail.setShareBase "https://ohoi.example/"
 
 
@@ -108,7 +108,7 @@ suite =
         , test "the room code is not shown in a room game's race view while the dialog is closed" <|
             \_ ->
                 view inRace |> Query.hasNot [ Selector.text roomCode ]
-        , test "nor to the host in the lobby, which keeps only the start button" <|
+        , test "nor to the host in the lobby" <|
             \_ ->
                 let
                     lobby =
@@ -116,7 +116,6 @@ suite =
                 in
                 Expect.all
                     [ Query.hasNot [ Selector.text roomCode ]
-                    , Query.has [ testId "host-start", Selector.containing [ Selector.text (T.startRace En) ] ]
                     , Query.hasNot [ Selector.text (T.copyLink En) ]
                     ]
                     (view lobby)
@@ -190,21 +189,17 @@ suite =
                     view (Tuple.first (Sail.update RestartCourse (toggle inRace)))
                         |> Query.findAll [ testId "room-qr-modal" ]
                         |> Query.count (Expect.equal 0)
-            , test "hides the host's start button and the lobby roster while open" <|
+            , test "hides the lobby roster while open" <|
                 \_ ->
                     view (toggle lobbyHost)
                         |> Expect.all
                             [ Query.has [ testId "room-qr-modal" ]
-                            , Query.findAll [ testId "host-start" ] >> Query.count (Expect.equal 0)
                             , Query.findAll [ testId "lobby-roster" ] >> Query.count (Expect.equal 0)
                             ]
-            , test "the host's start button and the lobby roster are back once it is closed" <|
+            , test "the lobby roster is back once it is closed" <|
                 \_ ->
                     view (toggle (toggle lobbyHost))
-                        |> Expect.all
-                            [ Query.has [ testId "host-start" ]
-                            , Query.has [ testId "lobby-roster" ]
-                            ]
+                        |> Query.has [ testId "lobby-roster" ]
             , test "opening the help shuts it" <|
                 \_ ->
                     view (Tuple.first (Sail.update ToggleHelp (toggle inRace)))

@@ -128,7 +128,7 @@ racingWith : Muzzle -> SailModel
 racingWith gun =
     let
         m =
-            steps 200 (Sail.initSail En Boats.default Archipelago.defaultCourse True Nothing Nothing { available = False, enabled = False } 800 600)
+            steps 200 (Sail.initSail En Boats.default Archipelago.defaultCourse True Nothing { available = False, enabled = False } 800 600)
     in
     { m | cannons = [ gun ], cannonCooldown = 0, combatTurnTarget = Just (m.state.heading + 90) }
 

@@ -132,7 +132,7 @@ racing : Maybe ( Float, Float ) -> SailModel
 racing foe =
     let
         m =
-            List.foldl (\_ x -> step x) (Sail.initSail En Boats.default Archipelago.defaultCourse True Nothing Nothing { available = False, enabled = False } 800 600) (List.range 1 200)
+            List.foldl (\_ x -> step x) (Sail.initSail En Boats.default Archipelago.defaultCourse True Nothing { available = False, enabled = False } 800 600) (List.range 1 200)
     in
     { m
         | cannons = [ portGun, starboardGun ]

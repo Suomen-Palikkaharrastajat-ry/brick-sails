@@ -85,7 +85,6 @@ hudConfig visible goals =
     , audioMuted = False
     , musicMuted = False
     , tilt = { available = False, enabled = False }
-    , countdown = Nothing
     , toast = Nothing
     , sailLevel = Physics.defaultSailLevel
     , wind = course.wind
@@ -93,7 +92,6 @@ hudConfig visible goals =
     , flash = 0
     , hull = Hull.fresh
     , hazards = { rocks = False, pounding = False }
-    , nextHarbourDistance = Nothing
     , language = En
     , canAnchor = False
     , isAnchored = False
@@ -479,7 +477,7 @@ suite =
                 \_ ->
                     let
                         fresh =
-                            Sail.initSail En Boats.default course True Nothing Nothing { available = False, enabled = False } 800 600
+                            Sail.initSail En Boats.default course True Nothing { available = False, enabled = False } 800 600
 
                         tick m =
                             Tuple.first (Sail.update (Tick 20) m)
@@ -501,7 +499,7 @@ suite =
                 \_ ->
                     let
                         goals =
-                            [ { kind = HUD.HarbourGoal, angleDeg = 30, distanceM = 120 } ]
+                            [ { kind = HUD.TreasureGoal, angleDeg = 30, distanceM = 120 } ]
 
                         sea visible =
                             Query.fromHtml (HUD.viewHud (hudConfig visible goals))
@@ -517,7 +515,7 @@ suite =
                 \_ ->
                     let
                         goals =
-                            [ { kind = HUD.HarbourGoal, angleDeg = 30, distanceM = 120 }
+                            [ { kind = HUD.TreasureGoal, angleDeg = 30, distanceM = 120 }
                             , { kind = HUD.PirateGoal, angleDeg = -60, distanceM = 90 }
                             , { kind = HUD.StandardGoal, angleDeg = 150, distanceM = 200 }
                             ]
@@ -543,7 +541,7 @@ suite =
                 \_ ->
                     let
                         config =
-                            hudConfig True [ { kind = HUD.HarbourGoal, angleDeg = 30, distanceM = 120 } ]
+                            hudConfig True [ { kind = HUD.TreasureGoal, angleDeg = 30, distanceM = 120 } ]
 
                         hurt =
                             Hull.fresh |> (\h -> { h | health = Hull.maxHealth / 2 })

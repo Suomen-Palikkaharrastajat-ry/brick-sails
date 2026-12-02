@@ -20,7 +20,7 @@ import Sails.Physics as Physics
 import Sails.Render as Render
 import Sails.Scenery as Scenery
 import Sails.ShipMesh as ShipMesh
-import Sails.Types exposing (CourseProgress, Faction(..), HarbourKind(..), SailingState, Wind)
+import Sails.Types exposing (CourseProgress, Faction(..), SailingState, Wind)
 import Sails.Weather as Weather exposing (Spell(..), Weather)
 import SailsTest
 import Test exposing (Test, describe, test)
@@ -167,13 +167,13 @@ raceIn : Sails.Types.Course -> Weather -> Float -> Float -> CourseProgress
 raceIn seatCourse weather0 area limit =
     let
         go weather state progress =
-            if progress.finished || progress.elapsedSeconds > limit then
+            if List.length progress.harboursVisited >= List.length seatCourse.waypoints || progress.elapsedSeconds > limit then
                 progress
 
             else
                 let
                     goal =
-                        List.drop progress.currentWaypointIndex seatCourse.waypoints
+                        List.filter (\wp -> not (List.member wp.index progress.harboursVisited)) seatCourse.waypoints
                             |> List.head
                             |> Maybe.map (.position >> Vec3.toRecord)
                             |> Maybe.withDefault { x = 0, y = 0, z = 0 }
@@ -312,14 +312,14 @@ treasureHunt seatCourse limit =
             List.map (\t -> ( detourLeg t, t )) seatCourse.treasures
 
         go state progress found =
-            if progress.finished || progress.elapsedSeconds > limit then
+            if List.length progress.harboursVisited >= List.length seatCourse.waypoints || progress.elapsedSeconds > limit then
                 ( progress, found )
 
             else
                 let
                     chest =
                         detours
-                            |> List.filter (\( leg, t ) -> leg == progress.currentWaypointIndex && not (List.member t.id found))
+                            |> List.filter (\( leg, t ) -> leg == List.length progress.harboursVisited && not (List.member t.id found))
                             |> List.head
 
                     goal =
@@ -331,7 +331,7 @@ treasureHunt seatCourse limit =
                                 buoyGoal
 
                     buoyGoal =
-                        List.drop progress.currentWaypointIndex seatCourse.waypoints
+                        List.filter (\wp -> not (List.member wp.index progress.harboursVisited)) seatCourse.waypoints
                             |> List.head
                             |> Maybe.map (.position >> Vec3.toRecord)
                             |> Maybe.withDefault { x = 0, y = 0, z = 0 }
@@ -596,8 +596,8 @@ suite =
                                     raceIn seatCourse (Weather.init Weather.stormProfile 1) 1 400
                             in
                             Expect.all
-                                [ \_ -> Expect.equal True reefed.finished
-                                , \_ -> Expect.equal True full.finished
+                                [ \_ -> Expect.equal (List.length seatCourse.waypoints) (List.length reefed.harboursVisited)
+                                , \_ -> Expect.equal (List.length seatCourse.waypoints) (List.length full.harboursVisited)
                                 , \_ -> Expect.atMost (SailsTest.referenceSeconds seatCourse * 3) reefed.elapsedSeconds
                                 , \_ -> Expect.greaterThan fairRace.elapsedSeconds reefed.elapsedSeconds
                                 ]
@@ -744,7 +744,7 @@ suite =
                             in
                             Expect.all
                                 [ \_ -> Expect.equal (List.map .id seatCourse.treasures) (List.sort found)
-                                , \_ -> Expect.equal True progress.finished
+                                , \_ -> Expect.equal (List.length seatCourse.waypoints) (List.length progress.harboursVisited)
                                 , -- Every harbour docked at earned its coins.
                                   \_ -> Expect.equal (Coins.harbourDocked * List.length seatCourse.waypoints) progress.coins
                                 ]
@@ -775,7 +775,7 @@ suite =
                         final seatCourse =
                             List.reverse seatCourse.waypoints
                                 |> List.head
-                                |> Maybe.map (\wp -> ( wp.kind, Vec3.getX wp.position, Vec3.getZ wp.position ))
+                                |> Maybe.map (\wp -> ( Vec3.getX wp.position, Vec3.getZ wp.position ))
 
                         positions seatCourse =
                             List.map (\wp -> ( Vec3.getX wp.position, Vec3.getZ wp.position )) seatCourse.waypoints
@@ -816,7 +816,6 @@ suite =
                                         , \_ -> Expect.equal (List.length course.waypoints) (List.length seatCourse.waypoints)
                                         , \_ -> Expect.equal (List.range 0 (List.length seatCourse.waypoints - 1)) (List.map .index seatCourse.waypoints)
                                         , \_ -> Expect.equal (final course) (final seatCourse)
-                                        , \_ -> Expect.equal [ FinalHarbour ] (List.filter (\k -> k == FinalHarbour) (List.map .kind seatCourse.waypoints))
                                         , \_ -> Expect.equal seatCourse.id course.id
                                         ]
                                         ()
@@ -856,7 +855,7 @@ suite =
                     let
                         wp0 =
                             List.head course.waypoints
-                                |> Maybe.withDefault { index = 0, position = Vec3.vec3 0 0 0, radius = 16, kind = Sails.Types.Harbour }
+                                |> Maybe.withDefault { index = 0, position = Vec3.vec3 0 0 0, radius = 16 }
 
                         progress0 =
                             Physics.initProgress course
@@ -879,38 +878,46 @@ suite =
                         , \_ -> Expect.equal False (Physics.canDropAnchor course.waypoints progress0 farAway)
                         ]
                         ()
-            , test "dropAnchorProgress immediately moors and advances the waypoint split" <|
+            , test "dropAnchorProgress immediately moors at any unvisited harbour in any order" <|
                 \_ ->
                     let
                         progress0 =
                             Physics.initProgress course
 
-                        ( p1, harbour0 ) =
-                            Physics.dropAnchorProgress progress0
+                        startState =
+                            Physics.initSailingState course
 
                         lastIndex =
                             List.length course.waypoints - 1
 
-                        atFinalProgress =
-                            { progress0 | currentWaypointIndex = lastIndex }
+                        wp0 =
+                            List.head course.waypoints
+                                |> Maybe.withDefault { index = 0, position = Vec3.vec3 0 0 0, radius = 16 }
 
-                        ( pFinal, finalHarbour ) =
-                            Physics.dropAnchorProgress atFinalProgress
+                        wpLast =
+                            List.drop lastIndex course.waypoints
+                                |> List.head
+                                |> Maybe.withDefault { index = lastIndex, position = Vec3.vec3 0 0 0, radius = 16 }
+
+                        ( p1, harbourLast ) =
+                            Physics.dropAnchorProgress course.waypoints { startState | position = wpLast.position, speed = 0 } progress0
+
+                        ( p2, harbour0 ) =
+                            Physics.dropAnchorProgress course.waypoints { startState | position = wp0.position, speed = 0 } p1
                     in
                     Expect.all
-                        [ \_ -> Expect.equal (Just 0) harbour0
-                        , \_ -> Expect.equal 1 p1.currentWaypointIndex
-                        , \_ -> Expect.equal 1 (List.length p1.splits)
-                        , \_ -> Expect.equal False p1.finished
-                        , \_ -> Expect.equal (Just lastIndex) finalHarbour
-                        , \_ -> Expect.equal True pFinal.finished
+                        [ \_ -> Expect.equal (Just lastIndex) harbourLast
+                        , \_ -> Expect.equal [ lastIndex ] p1.harboursVisited
+                        , \_ -> Expect.equal (Just 0) harbour0
+                        , \_ -> Expect.equal [ lastIndex, 0 ] p2.harboursVisited
+                        , \_ -> Expect.equal (2 * Coins.harbourDocked) p2.coins
                         ]
                         ()
             , test "dropping anchor via DropAnchor sets anchored and hangs 92338 Chain 5 Links segments from the bow" <|
                 \_ ->
                     let
                         sail0 =
-                            Sail.initSail I18n.En Boats.default course True Nothing Nothing { available = False, enabled = False } 1280 720
+                            Sail.initSail I18n.En Boats.default course True Nothing { available = False, enabled = False } 1280 720
 
                         ( anchoredModel, _ ) =
                             Sail.update Sail.DropAnchor sail0
@@ -964,7 +971,7 @@ suite =
                 \_ ->
                     let
                         sail0 =
-                            Sail.initSail I18n.En Boats.default course True Nothing Nothing { available = False, enabled = False } 1280 720
+                            Sail.initSail I18n.En Boats.default course True Nothing { available = False, enabled = False } 1280 720
 
                         ( anchoredModel, _ ) =
                             Sail.update Sail.DropAnchor sail0

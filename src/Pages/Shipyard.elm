@@ -31,7 +31,7 @@ import Sails.I18n as T
 import Sails.MenuIcons as MenuIcons
 import Sails.Render as Render
 import Sails.ShipMesh exposing (ShipMesh)
-import Sails.Types exposing (Boat, Course, LeaderboardEntry)
+import Sails.Types exposing (Boat, Course)
 
 
 type alias ShipyardActions msg =
@@ -85,7 +85,6 @@ viewShipyard :
     , loading : Maybe Loading
     , loadError : Maybe String
     , course : Course
-    , personalBest : Maybe LeaderboardEntry
     , time : Float
     , audioMuted : Bool
     , viewportWidth : Int

@@ -29,7 +29,7 @@ import Test.Html.Selector as Selector
 
 fresh : SailModel
 fresh =
-    Sail.initSail En Boats.default Archipelago.defaultCourse True Nothing Nothing { available = False, enabled = False } 800 600
+    Sail.initSail En Boats.default Archipelago.defaultCourse True Nothing { available = False, enabled = False } 800 600
 
 
 besideIsland : Island -> Vec3
@@ -289,22 +289,6 @@ suite =
                    , test "the new run's walk keys do not walk anyone: the party is aboard" <|
                         \_ -> (apply (KeyDown "KeyW" :: seconds 1) (apply [ RestartCourse ] walking)).landParty |> Expect.equal Aboard
                    ]
-            )
-        , describe "Room countdown while ashore"
-            (List.map
-                (\( name, m ) ->
-                    test ("the host's start with the party " ++ name ++ " starts clean") <|
-                        \_ ->
-                            let
-                                inRoom =
-                                    { m | multiplayer = Just (room Multiplayer.InRace) }
-
-                                started =
-                                    apply [ UpdateMultiplayerRoom (room (Multiplayer.Countdown 3)) ] inRoom
-                            in
-                            ( landingState started, Sail.waitingForRoom started ) |> Expect.equal ( clean, True )
-                )
-                ashoreCases
             )
         , describe "In a room while ashore"
             [ test "the telemetry still sends the anchored ship, in the same shape, never the party" <|

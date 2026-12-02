@@ -62,7 +62,7 @@ everywhere ok =
 
 fresh : SailModel
 fresh =
-    Sail.initSail En Boats.default course True Nothing Nothing { available = False, enabled = False } 800 600
+    Sail.initSail En Boats.default course True Nothing { available = False, enabled = False } 800 600
 
 
 {-| Under way, with the boat moved onto a pirate's track at the time of the

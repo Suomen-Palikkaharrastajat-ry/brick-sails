@@ -16,7 +16,6 @@ import Pages.Sail as Sail exposing (SailModel, SailMsg(..))
 import Sails.Archipelago as Archipelago
 import Sails.Boats as Boats
 import Sails.Coins as Coins
-import Sails.Ending as Ending
 import Sails.HUD as HUD
 import Sails.IslandDressing as Dressing
 import Sails.IslandMesh as IslandMesh
@@ -66,7 +65,7 @@ everyX =
 
 fresh : SailModel
 fresh =
-    Sail.initSail En Boats.default Archipelago.defaultCourse True Nothing Nothing { available = False, enabled = False } 800 600
+    Sail.initSail En Boats.default Archipelago.defaultCourse True Nothing { available = False, enabled = False } 800 600
 
 
 firstX : LandTreasure
@@ -235,27 +234,18 @@ suite =
                     LandParty.collectLandTreasure (Ashore { shore | position = Vec3.add firstX.position (vec3 (LandParty.landTreasureReach + 0.1) 0 0) }) [ firstX ] (Physics.initProgress fresh.course)
                         |> Tuple.second
                         |> Expect.equal []
-            , test "a land X does not stand in for a missed sea chest in the stars" <|
+            , test "digging up an X awards treasureChest coins and records landFound" <|
                 \_ ->
                     let
-                        target =
-                            Coins.courseTargetWith Pirates.fleetSize fresh.course
-
-                        -- Everything at sea but one chest, then the X dug up:
-                        -- as many coins as the target, but not from the sea.
-                        missedChest =
+                        p0 =
                             Physics.initProgress fresh.course
-                                |> (\p -> { p | coins = target - Coins.treasureChest, finished = True })
 
-                        ( withX, _ ) =
-                            LandParty.collectLandTreasure (Ashore (standingOn firstX OnFoot)) [ firstX ] missedChest
-
-                        ending progress =
-                            Ending.start { coinTarget = target, personalBest = Nothing } progress
+                        ( withX, dug ) =
+                            LandParty.collectLandTreasure (Ashore (standingOn firstX OnFoot)) [ firstX ] p0
                     in
                     Expect.equal
-                        ( ( (ending withX).score, (ending withX).stars ), (ending missedChest).stars, (ending { missedChest | coins = target }).stars )
-                        ( ( target, (ending missedChest).stars ), 2, 3 )
+                        ( Coins.treasureChest, [ firstX.id ], [ firstX ] )
+                        ( withX.coins, withX.landFound, dug )
             , test "the party aboard (the boat on the X) never digs it up" <|
                 \_ ->
                     LandParty.collectLandTreasure Aboard [ firstX ] (Physics.initProgress fresh.course)

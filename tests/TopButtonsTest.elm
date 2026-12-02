@@ -45,7 +45,6 @@ hudConfig showHelp =
     , audioMuted = False
     , musicMuted = False
     , tilt = { available = False, enabled = False }
-    , countdown = Nothing
     , toast = Nothing
     , sailLevel = Physics.defaultSailLevel
     , wind = course.wind
@@ -53,7 +52,6 @@ hudConfig showHelp =
     , flash = 0
     , hull = Hull.fresh
     , hazards = { rocks = False, pounding = False }
-    , nextHarbourDistance = Nothing
     , language = En
     , canAnchor = False
     , isAnchored = False

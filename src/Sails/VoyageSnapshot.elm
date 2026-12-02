@@ -39,11 +39,10 @@ import Sails.Difficulty as Difficulty exposing (Difficulty)
   - `hullHealth`: the hull health (`health` of `Sails.Hull.Hull`).
   - `sailLevel`: the sail level (the sail level of `Sails.Physics`).
   - `anchored`: whether the boat is anchored.
-  - `waypointIndex`: the next waypoint to reach
-    (`CourseProgress.currentWaypointIndex`).
+  - `harboursVisited`: the indices of the harbours docked at
+    (`CourseProgress.harboursVisited`).
   - `elapsedSeconds`: the time the run has taken so far
     (`CourseProgress.elapsedSeconds`).
-  - `splits`: the times of the checkpoints reached (`CourseProgress.splits`).
   - `treasureFound`: the ids of the treasure collected
     (`CourseProgress.treasureFound`).
   - `shipsSunk`: how many patrol ships have been sunk
@@ -63,9 +62,8 @@ type alias VoyageSnapshot =
     , hullHealth : Float
     , sailLevel : Int
     , anchored : Bool
-    , waypointIndex : Int
+    , harboursVisited : List Int
     , elapsedSeconds : Float
-    , splits : List Float
     , treasureFound : List Int
     , shipsSunk : Int
     , coins : Int
@@ -77,7 +75,7 @@ type alias VoyageSnapshot =
 -}
 version : Int
 version =
-    1
+    2
 
 
 {-| Encode a snapshot as a JSON value, with the current `version` first.
@@ -100,9 +98,8 @@ encode snapshot =
         , ( "hullHealth", Encode.float snapshot.hullHealth )
         , ( "sailLevel", Encode.int snapshot.sailLevel )
         , ( "anchored", Encode.bool snapshot.anchored )
-        , ( "waypointIndex", Encode.int snapshot.waypointIndex )
+        , ( "harboursVisited", Encode.list Encode.int snapshot.harboursVisited )
         , ( "elapsedSeconds", Encode.float snapshot.elapsedSeconds )
-        , ( "splits", Encode.list Encode.float snapshot.splits )
         , ( "treasureFound", Encode.list Encode.int snapshot.treasureFound )
         , ( "shipsSunk", Encode.int snapshot.shipsSunk )
         , ( "coins", Encode.int snapshot.coins )
@@ -139,9 +136,8 @@ bodyDecoder =
         |> required "hullHealth" Decode.float
         |> required "sailLevel" Decode.int
         |> required "anchored" Decode.bool
-        |> required "waypointIndex" Decode.int
+        |> required "harboursVisited" (Decode.list Decode.int)
         |> required "elapsedSeconds" Decode.float
-        |> required "splits" (Decode.list Decode.float)
         |> required "treasureFound" (Decode.list Decode.int)
         |> required "shipsSunk" Decode.int
         |> required "coins" Decode.int

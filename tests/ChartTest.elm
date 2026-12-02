@@ -17,7 +17,7 @@ import Test.Html.Selector as Selector
 suite : Test
 suite =
     describe "Sails.Chart"
-        [ test "fromMap captures all archipelago islands, non-empty silhouettes, piers, and route points" <|
+        [ test "fromMap captures all archipelago islands, non-empty silhouettes, and piers" <|
             \_ ->
                 let
                     arch =
@@ -33,7 +33,6 @@ suite =
                     [ \_ -> Expect.equal (List.length arch.islands) (List.length chart.islands)
                     , \_ -> Expect.equal True (List.all (\s -> not (List.isEmpty s.rects)) chart.islands)
                     , \_ -> Expect.greaterThan 0 pierCount
-                    , \_ -> Expect.greaterThan 2 (List.length chart.routePoints)
                     , \_ -> Expect.greaterThan chart.bounds.minX chart.bounds.maxX
                     , \_ -> Expect.greaterThan chart.bounds.minZ chart.bounds.maxZ
                     ]

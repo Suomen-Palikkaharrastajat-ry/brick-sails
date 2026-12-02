@@ -15,7 +15,6 @@ module Pages.Sail exposing
     , subscriptions
     , update
     , viewSail
-    , waitingForRoom
     )
 
 {-| The voyage: a 3-2-1 start, then dock at the harbours in order while a
@@ -70,16 +69,14 @@ import Html.Keyed as Keyed
 import I18n exposing (Language)
 import Json.Decode as Decode
 import Math.Vector3 as Vec3 exposing (Vec3, vec3)
-import Pages.Results as Results
 import Ports
 import Sails.Archipelago as Archipelago
 import Sails.CameraRig as CameraRig exposing (Follow)
 import Sails.CannonPick as CannonPick
 import Sails.Coins as Coins exposing (FlyingCoin)
-import Sails.Crew as Crew exposing (Crew)
+import Sails.Crew as Crew
 import Sails.DamageMarks as DamageMarks
 import Sails.Difficulty as Difficulty exposing (Difficulty)
-import Sails.Ending as Ending exposing (Ending)
 import Sails.GhostShip as GhostShip exposing (GhostShip)
 import Sails.HUD as HUD exposing (Side(..))
 import Sails.Harbours as Harbours
@@ -105,9 +102,9 @@ import Sails.Types
         , Course
         , CourseProgress
         , Faction(..)
-        , LeaderboardEntry
         , SailingState
         , StandardState(..)
+        , Waypoint
         , standardForCarrier
         )
 import Sails.VoyageSnapshot exposing (VoyageSnapshot)
@@ -117,22 +114,15 @@ import Sails.Wreck as Wreck
 import Task
 
 
-type Phase
-    = Racing
-    | WaitingForRoom
-
-
 type alias SailModel =
     { boat : Boat
     , course : Course
     , state : SailingState
     , progress : CourseProgress
-    , phase : Phase
     , follow : Follow
     , simTime : Float
     , audioMuted : Bool
     , musicMuted : Bool
-    , personalBest : Maybe LeaderboardEntry
     , multiplayer : Maybe RoomState
     , cannonballs : List Cannonball
     , impacts : List CombatImpact
@@ -162,7 +152,6 @@ type alias SailModel =
     , seaStrain : Float
     , debris : List Wreck.Piece
     , flyingCoins : List FlyingCoin
-    , ending : Maybe Ending
     , -- How hostile the sea is (`setDifficulty`, `Sails.Difficulty`):
       -- it decides `pirates`, `traffic` and whether the ghost ship rises.
       difficulty : Difficulty
@@ -179,8 +168,6 @@ type alias SailModel =
     , language : Language
     , crewClock : Float
     , remoteCrews : Dict Int LandParty.Shore
-    , moorings : Dict Int Float
-    , crewTime : Maybe Float
     , playerFaction : Faction
     , standards : List StandardState
     , ghostShip : GhostShip
@@ -264,7 +251,6 @@ type SailMsg
     | RestartCourse
     | NewMap
     | CopyShareUrl
-    | StartMultiplayerCountdown
     | UpdateMultiplayerRoom RoomState
     | DropAnchor
     | GraphicsLost
@@ -445,7 +431,6 @@ initSail :
     -> Boat
     -> Course
     -> Bool
-    -> Maybe LeaderboardEntry
     -> Maybe RoomState
     -> { available : Bool, enabled : Bool }
     -> Int
@@ -461,13 +446,12 @@ initSailWith :
     -> Boat
     -> Course
     -> Bool
-    -> Maybe LeaderboardEntry
     -> Maybe RoomState
     -> { available : Bool, enabled : Bool }
     -> Int
     -> Int
     -> SailModel
-initSailWith cachedIslands language boat baseCourse audioMuted pb maybeMulti tilt width height =
+initSailWith cachedIslands language boat baseCourse audioMuted maybeMulti tilt width height =
     let
         course =
             routeCourse maybeMulti baseCourse
@@ -480,35 +464,15 @@ initSailWith cachedIslands language boat baseCourse audioMuted pb maybeMulti til
 
         follow =
             CameraRig.initFollow state.position state.heading
-
-        heldByRoom =
-            case maybeMulti of
-                Just room ->
-                    case room.status of
-                        Multiplayer.Countdown _ ->
-                            True
-
-                        _ ->
-                            False
-
-                Nothing ->
-                    False
     in
     { boat = boat
     , course = course
     , state = state
     , progress = Physics.initProgress course
-    , phase =
-        if heldByRoom then
-            WaitingForRoom
-
-        else
-            Racing
     , follow = follow
     , simTime = 0
     , audioMuted = audioMuted
     , musicMuted = False
-    , personalBest = pb
     , multiplayer = maybeMulti
     , cannonballs = []
     , impacts = []
@@ -535,7 +499,6 @@ initSailWith cachedIslands language boat baseCourse audioMuted pb maybeMulti til
     , seaStrain = 0
     , debris = []
     , flyingCoins = []
-    , ending = Nothing
     , difficulty = Difficulty.default
     , pirates = Pirates.fleet (pirateSeed course maybeMulti 0) course
     , traffic = []
@@ -547,8 +510,6 @@ initSailWith cachedIslands language boat baseCourse audioMuted pb maybeMulti til
     , language = language
     , crewClock = 0
     , remoteCrews = Dict.empty
-    , moorings = Dict.empty
-    , crewTime = Nothing
     , playerFaction =
         maybeMulti
             |> Maybe.map (\r -> Physics.factionForSlot r.mySlot)
@@ -575,23 +536,13 @@ initSailWith cachedIslands language boat baseCourse audioMuted pb maybeMulti til
     }
 
 
-{-| Whether the race is held on the start line until the room's host
-starts it.
--}
-waitingForRoom : SailModel -> Bool
-waitingForRoom model =
-    model.phase == WaitingForRoom
-
-
 {-| The voyage as a snapshot (`Sails.VoyageSnapshot`), so that a browser crash
 can resume it (`restoreSnapshot`). Nothing when the voyage is not running
-normally: the course is finished, the hull is wrecked, the boat sails in a
-multiplayer room (the room keeps its own record of the crew) or the race is
-not under way (`WaitingForRoom`).
+normally: the hull is wrecked or the boat sails in a multiplayer room.
 -}
 captureSnapshot : SailModel -> Maybe VoyageSnapshot
 captureSnapshot model =
-    if model.progress.finished || Hull.wrecked model.hull || model.multiplayer /= Nothing || model.phase /= Racing then
+    if Hull.wrecked model.hull || model.multiplayer /= Nothing then
         Nothing
 
     else
@@ -610,9 +561,8 @@ captureSnapshot model =
             , hullHealth = model.hull.health
             , sailLevel = model.sailLevel
             , anchored = model.anchored
-            , waypointIndex = model.progress.currentWaypointIndex
+            , harboursVisited = model.progress.harboursVisited
             , elapsedSeconds = model.progress.elapsedSeconds
-            , splits = model.progress.splits
             , treasureFound = model.progress.treasureFound
             , shipsSunk = model.progress.shipsSunk
             , coins = model.progress.coins
@@ -624,7 +574,7 @@ captureSnapshot model =
 on the same course (`initSail`). The boat's position, heading, speed, hull,
 sail, anchor, clock and progress come from the snapshot, with the values
 clamped to the ranges the game uses: the sail level to `Physics.sailLevels`,
-the hull health to `Hull.maxHealth`, the waypoint to the course's harbours.
+the hull health to `Hull.maxHealth`.
 A snapshot of another course leaves the model as it is. The pirates, the
 meshes and the camera are not part of the snapshot and stay as they are, and
 so does the sea, unless the snapshot names another difficulty (`setDifficulty`).
@@ -663,9 +613,8 @@ restoreSnapshot snapshot model =
                     , anchored = snapshot.anchored
                     , progress =
                         { progress
-                            | currentWaypointIndex = clamp 0 (max 0 (progress.totalWaypoints - 1)) snapshot.waypointIndex
+                            | harboursVisited = snapshot.harboursVisited
                             , elapsedSeconds = max 0 snapshot.elapsedSeconds
-                            , splits = snapshot.splits
                             , treasureFound = snapshot.treasureFound
                             , shipsSunk = max 0 snapshot.shipsSunk
                             , coins = max 0 snapshot.coins
@@ -746,14 +695,6 @@ withSea run model =
             else
                 { ghost | banished = True }
     }
-
-
-{-| The coin target of the voyage (`Sails.Coins.courseTargetWith`): the
-course's harbours and chests and every hostile ship its sea puts out.
--}
-coinTarget : SailModel -> Int
-coinTarget model =
-    Coins.courseTargetWith (Difficulty.fleetConfig model.difficulty).hostileShips model.course
 
 
 {-| The hash of a room's invitation link, as the copy-link button shares it
@@ -915,17 +856,6 @@ steerInput model =
                     0
 
 
-nextHarbour : SailModel -> Maybe Vec3
-nextHarbour model =
-    if model.progress.finished then
-        Nothing
-
-    else
-        List.drop model.progress.currentWaypointIndex model.course.waypoints
-            |> List.head
-            |> Maybe.map .position
-
-
 {-| What the cannons aim at: the pirate ships still afloat, the ghost ship
 when it can be fought and the other players' ships. Never a crewmate's ship.
 -}
@@ -950,27 +880,15 @@ aimPoints model =
 
 {-| What the cannons choose among (`Sails.Structures.cannonTargets`): the
 foes of `aimPoints` while one is in range, else those and the structures in
-range: the buildings and town piers still standing and the harbours' piers,
-but never the harbour the boat is to dock at next.
+range: the buildings and town piers still standing and the harbours' piers.
 -}
 cannonTargets : SailModel -> List Vec3
 cannonTargets model =
     Structures.cannonTargets model.state.position
         (aimPoints model)
-        (Structures.pierAims (dockingAt model) (Harbours.intactFrom model.harbourDamage model.harbourFootprints)
+        (Structures.pierAims Nothing (Harbours.intactFrom model.harbourDamage model.harbourFootprints)
             ++ List.map Structures.aimPoint (Structures.standing model.structures)
         )
-
-
-{-| The harbour the boat is to dock at next, if the voyage is not over.
--}
-dockingAt : SailModel -> Maybe Int
-dockingAt model =
-    if model.progress.finished then
-        Nothing
-
-    else
-        Just model.progress.currentWaypointIndex
 
 
 {-| The pirates still afloat, with where they are now.
@@ -1002,29 +920,6 @@ onTheWaves model ps =
             (Weather.conditions model.course.wind model.weather).sea
     in
     { ps | position = vec3 r.x (Physics.seaElevation sea r.x r.z model.simTime) r.z }
-
-
-{-| The crew of the room this player sails in, while the room is on its
-voyage (see `Sails.Crew`).
--}
-crewOf : SailModel -> Maybe Crew
-crewOf model =
-    Crew.ofRoom model.multiplayer model.progress.finished
-
-
-{-| The room's voyage is under way (or done): the crew clock runs.
--}
-roomVoyage : SailModel -> Bool
-roomVoyage model =
-    case model.multiplayer |> Maybe.map .status of
-        Just InRace ->
-            True
-
-        Just Finished ->
-            True
-
-        _ ->
-            False
 
 
 remotePlayers : SailModel -> List Multiplayer.RemotePlayer
@@ -1089,13 +984,7 @@ buildHudGoals model =
                         }
                     )
 
-        -- 1. Next harbour waypoint (harbours are sailed in order, so the
-        -- current one is the only harbour that counts)
-        harbourGoal =
-            nextHarbour model
-                |> Maybe.andThen (calcGoal HUD.HarbourGoal)
-
-        -- 2. Nearest lost standard at sea (within 350m)
+        -- 1. Nearest lost standard at sea (within 350m)
         standardGoal =
             model.standards
                 |> List.filterMap
@@ -1175,7 +1064,7 @@ buildHudGoals model =
                 |> Maybe.andThen (\( _, ppos ) -> calcGoal HUD.PirateGoal ppos)
     in
     -- Closest first; HUD.shownGoals drops those the boat is on.
-    HUD.shownGoals (List.filterMap identity [ harbourGoal, standardGoal, pirateGoal, landTreasureGoal, bandGoal ])
+    HUD.shownGoals (List.filterMap identity [ standardGoal, pirateGoal, landTreasureGoal, bandGoal ])
 
 
 update : SailMsg -> SailModel -> ( SailModel, Cmd SailMsg )
@@ -1257,19 +1146,18 @@ multiplayerTelemetry state progress =
     { pos = [ p.x, p.y, p.z ]
     , rot = [ state.pitch, state.heading, state.heel ]
     , speed = state.speed
-    , progress = toFloat progress.currentWaypointIndex / toFloat (max 1 progress.totalWaypoints)
-    , finished = progress.finished
+    , progress = toFloat (List.length progress.harboursVisited)
+    , finished = False
     }
 
 
-{-| What `LandParty.canLand` needs to know of the voyage now: the race on
-(not waiting for the room, not finished), the anchor, the wreck, the boat
-and the island it would land on (`LandParty.landingIsland`, the nearest
-that is not a skerry).
+{-| What `LandParty.canLand` needs to know of the voyage now: not wrecked,
+the anchor, the boat and the island it would land on
+(`LandParty.landingIsland`, the nearest that is not a skerry).
 -}
 landingFacts : SailModel -> LandParty.LandingFacts
 landingFacts model =
-    { racing = model.phase == Racing && not model.progress.finished
+    { racing = not (Hull.wrecked model.hull)
     , anchored = model.anchored
     , wrecked = Hull.wrecked model.hull
     , boat = model.state.position
@@ -1401,9 +1289,6 @@ pausedWhileLost msg =
             False
 
         CopyShareUrl ->
-            False
-
-        StartMultiplayerCountdown ->
             False
 
         UpdateMultiplayerRoom _ ->
@@ -1572,10 +1457,10 @@ updateVoyage msg model =
                 , sfx Sound.AnchorWeigh
                 )
 
-            else if Physics.canDropAnchor model.course.waypoints model.progress model.state then
+            else if Physics.canDropAnchor (intactWaypoints model) model.progress model.state then
                 let
                     ( newProgress, passed ) =
-                        Physics.dropAnchorProgress model.progress
+                        Physics.dropAnchorProgress (intactWaypoints model) model.state model.progress
 
                     state =
                         model.state
@@ -1585,35 +1470,17 @@ updateVoyage msg model =
 
                     passedToast =
                         case passed of
-                            Just i ->
-                                if newProgress.finished then
-                                    Just ( T.finishToast model.language, 2.5 )
-
-                                else
-                                    Just ( T.harbourToast model.language (i + 1) newProgress.totalWaypoints ++ " · " ++ T.coinsGained model.language Coins.harbourDocked, 2.0 )
+                            Just _ ->
+                                Just ( T.harbourToast model.language (List.length newProgress.harboursVisited) (List.length model.course.waypoints) ++ " · " ++ T.coinsGained model.language Coins.harbourDocked, 2.0 )
 
                             Nothing ->
                                 Nothing
-
-                    ending =
-                        if newProgress.finished then
-                            Just
-                                (Ending.start
-                                    { coinTarget = coinTarget model
-                                    , personalBest = Maybe.map .coins model.personalBest
-                                    }
-                                    newProgress
-                                )
-
-                        else
-                            model.ending
                 in
                 ( { model
                     | progress = newProgress
                     , state = stoppedState
                     , sailLevel = 0
                     , toast = passedToast
-                    , ending = ending
                     , anchored = True
                   }
                     |> releaseSteerButtons
@@ -1622,11 +1489,7 @@ updateVoyage msg model =
                         :: (case passed of
                                 Just _ ->
                                     [ sfx (Sound.Coins Coins.harbourDocked)
-                                    , if newProgress.finished then
-                                        sfx Sound.Finish
-
-                                      else
-                                        sfx Sound.Bell
+                                    , sfx Sound.Bell
                                     ]
 
                                 Nothing ->
@@ -1826,10 +1689,10 @@ updateVoyage msg model =
                     update RestartCourse model
 
                 "Enter" ->
-                    if model.progress.finished || Hull.wrecked model.hull then
+                    if Hull.wrecked model.hull then
                         update RestartCourse model
 
-                    else if Physics.canDropAnchor model.course.waypoints model.progress model.state then
+                    else if Physics.canDropAnchor (intactWaypoints model) model.progress model.state then
                         update DropAnchor model
 
                     else
@@ -1870,7 +1733,7 @@ updateVoyage msg model =
         RestartCourse ->
             let
                 fresh =
-                    initSailWith (Just model.islandMeshes) model.language model.boat model.course model.audioMuted model.personalBest model.multiplayer model.tilt model.viewportWidth model.viewportHeight
+                    initSailWith (Just model.islandMeshes) model.language model.boat model.course model.audioMuted model.multiplayer model.tilt model.viewportWidth model.viewportHeight
                         |> setMusicMuted model.musicMuted
             in
             ( withSea (model.run + 1)
@@ -1887,8 +1750,6 @@ updateVoyage msg model =
 
                     -- Back to the start line alone: the crew's voyage goes on.
                     , crewClock = model.crewClock
-                    , moorings = Dict.remove (mySlot model) model.moorings
-                    , crewTime = model.crewTime
                 }
             , Cmd.batch
                 [ GamePorts.calibrateTilt ()
@@ -1906,15 +1767,8 @@ updateVoyage msg model =
                 (model.multiplayer |> Maybe.map (\r -> roomHash r.roomId) |> Maybe.withDefault "")
             )
 
-        StartMultiplayerCountdown ->
-            ( model, GamePorts.startMultiplayerCountdown () )
-
         UpdateMultiplayerRoom room ->
             let
-                -- The crewmates' moorings this room state tells of.
-                heard =
-                    Crew.heardMoorings room model.moorings
-
                 -- Crewmates' ships wrecked: they break up into their own
                 -- bricks here too.
                 crewWrecks =
@@ -1933,47 +1787,16 @@ updateVoyage msg model =
                 -- parties stand on their islands (or are gone).
                 numberedShots =
                     List.indexedMap (\i b -> { b | id = model.nextCannonId + i }) (Crew.heardShots model.crewClock room)
-
-                withWrecks =
-                    { model
-                        | debris = model.debris ++ crewWrecks
-                        , cannonballs = model.cannonballs ++ numberedShots
-                        , nextCannonId = model.nextCannonId + List.length numberedShots
-                        , remoteCrews = Crew.heardCrews room model.remoteCrews
-                    }
-
-                wasCounting =
-                    case model.multiplayer |> Maybe.map .status of
-                        Just (Multiplayer.Countdown _) ->
-                            True
-
-                        _ ->
-                            False
             in
-            case room.status of
-                Multiplayer.Countdown _ ->
-                    if wasCounting then
-                        ( { withWrecks | multiplayer = Just room, moorings = heard }, Cmd.none )
-
-                    else
-                        -- The host started the voyage: the whole crew, the
-                        -- host too, back to the start line to sail together.
-                        let
-                            fresh =
-                                initSailWith (Just model.islandMeshes) model.language model.boat model.course model.audioMuted model.personalBest (Just room) model.tilt model.viewportWidth model.viewportHeight
-                                    |> setMusicMuted model.musicMuted
-                        in
-                        ( withSea fresh.run { fresh | phase = WaitingForRoom, shareBase = model.shareBase, tiltPitch = TiltPitch.calibrate model.tiltPitch, frameGuard = model.frameGuard, graphics = model.graphics, difficulty = model.difficulty }, GamePorts.calibrateTilt () )
-
-                InRace ->
-                    if model.phase == WaitingForRoom then
-                        ( { withWrecks | multiplayer = Just room, moorings = heard, phase = Racing, toast = Just ( T.goBanner model.language, 0.8 ) }, sfx Sound.Horn )
-
-                    else
-                        ( { withWrecks | multiplayer = Just room, moorings = heard }, Cmd.none )
-
-                _ ->
-                    ( { withWrecks | multiplayer = Just room, moorings = heard }, Cmd.none )
+            ( { model
+                | debris = model.debris ++ crewWrecks
+                , cannonballs = model.cannonballs ++ numberedShots
+                , nextCannonId = model.nextCannonId + List.length numberedShots
+                , remoteCrews = Crew.heardCrews room model.remoteCrews
+                , multiplayer = Just room
+              }
+            , Cmd.none
+            )
 
         ReturnToShipyard ->
             ( model, Cmd.none )
@@ -2036,7 +1859,7 @@ turned and the camera follows the shot along its bearing.
 -}
 fireShotWith : Bool -> (SailModel -> ( List Cannonball, Float, Float )) -> Vec3 -> SailModel -> ( SailModel, Cmd SailMsg )
 fireShotWith cannon shoot aimDir m =
-    if m.cannonCooldown <= 0 && m.phase == Racing && not (Hull.wrecked m.hull) && not m.progress.finished then
+    if m.cannonCooldown <= 0 && not (Hull.wrecked m.hull) then
         let
             ( balls, _, targetHeading ) =
                 shoot m
@@ -2150,14 +1973,11 @@ tick dt model =
         time =
             model.simTime + dt
 
-        phase =
-            model.phase
-
         wreckedBefore =
             Hull.wrecked model.hull
 
         racing =
-            phase == Racing && not model.progress.finished && not wreckedBefore
+            not wreckedBefore
 
         ( weather, boltStruck ) =
             Weather.step dt model.weather
@@ -2231,20 +2051,12 @@ tick dt model =
         standingPiers =
             Harbours.intactFrom model.harbourDamage model.harbourFootprints
 
-        -- The harbour the boat docks at next only stops it, at any speed.
-        dockingHarbour =
-            if model.progress.finished then
-                Nothing
-
-            else
-                Just model.progress.currentWaypointIndex
-
         ( bumpedDrifted, rammedHarbours ) =
             if model.anchored then
                 ( bumpedShips, [] )
 
             else
-                Harbours.collide dockingHarbour standingPiers bumpedShips
+                Harbours.collide standingPiers bumpedShips
 
         reefImpact =
             Physics.checkReefGrounding (Physics.reefsOf model.course) model.boat model.state bumpedDrifted
@@ -2311,17 +2123,18 @@ tick dt model =
         ( progressAfterHarbours, passed ) =
             if racing then
                 let
+                    openHarbours =
+                        intactWaypoints model
+
                     ( p, passedWp ) =
-                        Physics.stepProgress dt state model.course.waypoints model.progress
+                        Physics.stepProgress dt state openHarbours model.progress
                 in
-                if Physics.canDropAnchor model.course.waypoints model.progress state then
+                if Physics.canDropAnchor openHarbours model.progress state then
                     -- In interactive sailing, docking requires the anchor icon to drop anchor.
-                    -- Time in berth accumulates for the mooring indicator, but the waypoint does not advance until anchor is dropped:
+                    -- Time in berth accumulates for the mooring indicator, but the harbour does not mark visited until anchor is dropped:
                     -- Nor does it earn the harbour's coins before then.
                     ( { p
-                        | currentWaypointIndex = model.progress.currentWaypointIndex
-                        , splits = model.progress.splits
-                        , finished = model.progress.finished
+                        | harboursVisited = model.progress.harboursVisited
                         , coins = model.progress.coins
                         , berthSeconds = min (Physics.dockSeconds - 0.05) p.berthSeconds
                       }
@@ -2672,11 +2485,7 @@ tick dt model =
             boardingPirate /= Nothing
 
         countedHits =
-            if model.progress.finished then
-                0
-
-            else
-                List.length sunkNow
+            List.length sunkNow
 
         treasure =
             if racing then
@@ -2688,11 +2497,7 @@ tick dt model =
         -- The coins of this frame (`Sails.Coins`); the harbour's coins
         -- are already in `progressAfterHarbours`.
         sunkCoins =
-            if model.progress.finished then
-                0
-
-            else
-                Coins.pirateSunk * List.length sunkNow
+            Coins.pirateSunk * List.length sunkNow
 
         boardingCoins =
             if boarding then
@@ -2722,7 +2527,7 @@ tick dt model =
 
         -- Caught by the pirate band: they take `Coins.pirateBoarded` of
         -- the coins, never below 0; treasure already dug up stays.
-        scored =
+        progress =
             if caught then
                 { landScored | coins = max 0 (landScored.coins - Coins.pirateBoarded) }
 
@@ -2730,22 +2535,10 @@ tick dt model =
                 landScored
 
         caughtCoins =
-            landScored.coins - scored.coins
+            landScored.coins - progress.coins
 
         landCoins =
             Coins.treasureChest * List.length landDug
-
-        -- A smashed harbour can no longer be docked at: its leg is done
-        -- and the boat sails on to the next (`Harbours.skipWrecked`).
-        ( progress, skippedHarbours ) =
-            if racing then
-                Harbours.skipWrecked harbourDamage scored
-
-            else
-                ( scored, [] )
-
-        finishedBySkip =
-            not (List.isEmpty skippedHarbours) && progress.finished && not scored.finished
 
         -- Coins flying: a burst out of each ship sunk, a pop over the boat
         -- for a boarding fought off or a chest taken aboard.
@@ -2776,19 +2569,11 @@ tick dt model =
 
         passToast =
             case passed of
-                Just i ->
-                    if progress.finished then
-                        Just ( T.finishToast model.language, 1.5 )
-
-                    else
-                        Just ( T.harbourToast model.language (i + 1) progress.totalWaypoints ++ " · " ++ T.coinsGained model.language Coins.harbourDocked, 1.0 )
+                Just _ ->
+                    Just ( T.harbourToast model.language (List.length progress.harboursVisited) (List.length model.course.waypoints) ++ " · " ++ T.coinsGained model.language Coins.harbourDocked, 1.0 )
 
                 Nothing ->
-                    if finishedBySkip then
-                        Just ( T.finishToast model.language, 1.5 )
-
-                    else
-                        Nothing
+                    Nothing
 
         harbourToast =
             if not (List.isEmpty smashedHarbours) then
@@ -2896,18 +2681,10 @@ tick dt model =
         sfxCmds =
             [ case passed of
                 Just _ ->
-                    if progress.finished then
-                        sfx Sound.Finish
-
-                    else
-                        sfx Sound.Bell
+                    sfx Sound.Bell
 
                 Nothing ->
-                    if finishedBySkip then
-                        sfx Sound.Finish
-
-                    else
-                        Cmd.none
+                    Cmd.none
 
             -- What the boat's balls struck this frame, plus what others'
             -- balls struck within earshot (`combatHearingRange`): the
@@ -2982,16 +2759,6 @@ tick dt model =
               else
                 Cmd.none
             ]
-
-        next =
-            Maybe.map .position (List.head (List.drop progress.currentWaypointIndex model.course.waypoints))
-                |> (\n ->
-                        if progress.finished then
-                            Nothing
-
-                        else
-                            n
-                   )
 
         aspect =
             toFloat (max 1 model.viewportWidth) / toFloat (max 1 model.viewportHeight)
@@ -3095,7 +2862,7 @@ tick dt model =
                     CameraRig.stepFollow dt aspect shore.position shore.heading shore.speed Nothing model.follow
 
                 Aboard ->
-                    CameraRig.stepFollow dt aspect state.position state.heading state.speed next model.follow
+                    CameraRig.stepFollow dt aspect state.position state.heading state.speed Nothing model.follow
             )
                 |> CameraRig.jolt shake
 
@@ -3105,7 +2872,7 @@ tick dt model =
 
             else
                 Ports.updateAudioState
-                    { active = not progress.finished
+                    { active = not (Hull.wrecked hull)
                     , windGain = clamp 0 0.9 ((0.15 + 0.35 * state.sailPower) * (0.6 + 0.4 * conditions.wind.speed / model.course.wind.speed) + 0.2 * conditions.rain)
                     , windHz = 300 + 200 * state.sailPower + 120 * conditions.gloom
                     , washGain = clamp 0 0.6 (state.speed / 14)
@@ -3123,73 +2890,20 @@ tick dt model =
                 Nothing ->
                     Cmd.none
 
-        -- The finish celebration (`Sails.Ending`): it starts when the last
-        -- harbour is reached, and bricks burst over the boat as it goes on.
-        ending =
-            if progress.finished then
-                case model.ending of
-                    Just e ->
-                        Just (Ending.step dt e)
-
-                    Nothing ->
-                        Just
-                            (Ending.start
-                                { coinTarget = coinTarget model
-                                , personalBest = Maybe.map .coins model.personalBest
-                                }
-                                progress
-                            )
+        celebration =
+            if regalia.repatriated then
+                Wreck.burst Wreck.GhostShip state.position state.heading 0
+                    |> Wreck.unsalvageable
 
             else
-                Nothing
-
-        celebration =
-            (if regalia.repatriated then
-                Ending.confetti 1 state
-
-             else
                 []
-            )
-                ++ (case ending of
-                        Just e ->
-                            let
-                                -- Bursts already gone off before this step.
-                                done =
-                                    model.ending
-                                        |> Maybe.map (Ending.bursts Nothing)
-                                        |> Maybe.withDefault 0
-                            in
-                            List.range done (done + Ending.bursts model.ending e - 1)
-                                |> List.concatMap (\n -> Ending.confetti n state)
-
-                        Nothing ->
-                            []
-                   )
 
         crewClock =
-            if roomVoyage model then
+            if model.multiplayer /= Nothing then
                 model.crewClock + dt
 
             else
                 model.crewClock
-
-        -- This ship just moored on the room's voyage: tell the crew when.
-        justMoored =
-            roomVoyage model && progress.finished && not (Dict.member (mySlot model) model.moorings)
-
-        moorings =
-            if justMoored then
-                Dict.insert (mySlot model) crewClock model.moorings
-
-            else
-                model.moorings
-
-        mooredCmd =
-            if justMoored then
-                GamePorts.sendMultiplayerEvents [ Crew.mooredEvent crewClock state.position ]
-
-            else
-                Cmd.none
 
         -- This ship was just wrecked in a room: the crew sees it break up.
         -- The party ashore is sent about twice a second as it walks, so the
@@ -3227,25 +2941,6 @@ tick dt model =
             else
                 Cmd.none
 
-        -- The latest mooring of the crew, once all are in port, is the
-        -- crew's time.
-        crewTime =
-            case ( model.crewTime, model.multiplayer ) of
-                ( Nothing, Just room ) ->
-                    case Crew.ofRoom model.multiplayer progress.finished of
-                        Just crew ->
-                            if Crew.allInPort crew then
-                                Just (Crew.sharedTime room moorings crewClock)
-
-                            else
-                                Nothing
-
-                        Nothing ->
-                            Nothing
-
-                _ ->
-                    model.crewTime
-
         ghostDebris =
             if ghostBanished then
                 Wreck.breakUp Wreck.GhostShip updatedGhostShip.state
@@ -3259,7 +2954,6 @@ tick dt model =
     ( { model
         | state = state
         , progress = progress
-        , phase = phase
         , follow = follow
         , simTime = time
         , weather = weather
@@ -3305,10 +2999,7 @@ tick dt model =
                 ++ ghostDebris
                 ++ celebration
         , flyingCoins = Coins.step dt model.flyingCoins ++ newCoins
-        , ending = ending
         , crewClock = crewClock
-        , moorings = moorings
-        , crewTime = crewTime
         , ghostShip = updatedGhostShip
         , harbourDamage = harbourDamage
         , structures = structures
@@ -3345,8 +3036,15 @@ tick dt model =
                 Nothing ->
                     Nothing
       }
-    , Cmd.batch (audioCmd :: telemetryCmd :: mooredCmd :: wreckedCmd :: boardedCmd :: crewAtCmd :: sfxCmds)
+    , Cmd.batch (audioCmd :: telemetryCmd :: wreckedCmd :: boardedCmd :: crewAtCmd :: sfxCmds)
     )
+
+
+{-| The harbours whose piers are still intact and can be docked at.
+-}
+intactWaypoints : SailModel -> List Waypoint
+intactWaypoints model =
+    List.filter (\wp -> not (Harbours.isWrecked model.harbourDamage wp.index)) model.course.waypoints
 
 
 {-| What a sunk patrol ship breaks up into: the parts of its own kind's
@@ -3597,19 +3295,6 @@ viewRace model callbacks maybeRoom =
         boats =
             List.map Tuple.second slottedBoats
 
-        countdown =
-            case model.phase of
-                WaitingForRoom ->
-                    case maybeRoom |> Maybe.map .status of
-                        Just (Multiplayer.Countdown n) ->
-                            Just n
-
-                        _ ->
-                            Nothing
-
-                Racing ->
-                    Nothing
-
         -- The weather of this frame, worked out once for the scene and the HUD.
         conditions =
             Weather.conditions model.course.wind model.weather
@@ -3630,12 +3315,7 @@ viewRace model callbacks maybeRoom =
 
         worldArgs =
             { course = model.course
-            , nextIndex =
-                if model.progress.finished then
-                    model.progress.totalWaypoints
-
-                else
-                    model.progress.currentWaypointIndex
+            , harboursVisited = model.progress.harboursVisited
             , boats = boats
             , balls = model.cannonballs
             , impacts = model.impacts
@@ -3691,10 +3371,7 @@ viewRace model callbacks maybeRoom =
                     (FrameGuard.scaled model.frameGuard model.viewportHeight)
               )
             ]
-        , if model.progress.finished then
-            text ""
-
-          else if wrecked then
+        , if wrecked then
             HUD.viewWrecked model.language { onRestart = callbacks.onRestartCourse, onExit = callbacks.onReturnToShipyard }
 
           else
@@ -3708,7 +3385,6 @@ viewRace model callbacks maybeRoom =
                 , audioMuted = model.audioMuted
                 , musicMuted = model.musicMuted
                 , tilt = model.tilt
-                , countdown = countdown
                 , toast =
                     if graphicsGaveUp model.graphics then
                         Just (T.graphicsFailed model.language)
@@ -3724,11 +3400,8 @@ viewRace model callbacks maybeRoom =
                 , flash = conditions.flash
                 , hull = model.hull
                 , hazards = { rocks = model.rockTimer > 0, pounding = model.seaStrain > poundingStrain }
-                , nextHarbourDistance =
-                    nextHarbour model
-                        |> Maybe.map (\n -> Vec3.distance (Vec3.setY 0 n) (Vec3.setY 0 model.state.position))
                 , language = model.language
-                , canAnchor = Physics.canDropAnchor model.course.waypoints model.progress model.state
+                , canAnchor = Physics.canDropAnchor (intactWaypoints model) model.progress model.state
                 , isAnchored = model.anchored
                 , canLand = partyCanLand model
                 , ashore = isAshore model
@@ -3776,103 +3449,13 @@ viewRace model callbacks maybeRoom =
             text ""
 
         -- Hidden under the open room QR dialog, which sits in the HUD's
-        -- lower layer: the start button would take a tap meant for the
-        -- dialog, and the roster would cover its QR code.
-        , if model.showRoomQr then
-            text ""
-
-          else
-            hostStart model.language (crewDone model) maybeRoom
+        -- lower layer: the roster would cover its QR code.
         , if model.showRoomQr then
             text ""
 
           else
             lobbyRoster model.language maybeRoom
-        , case ( model.progress.finished, model.ending ) of
-            ( True, Just ending ) ->
-                Results.viewResults
-                    { course = model.course
-                    , progress = model.progress
-                    , boatName = model.boat.name
-                    , personalBest = model.personalBest
-                    , ending = ending
-                    , crew =
-                        crewOf model
-                            |> Maybe.map
-                                (\crew ->
-                                    { inPort = crew.inPort
-                                    , total = crew.total
-                                    , clock = model.crewClock
-                                    , crewTime = model.crewTime
-                                    }
-                                )
-                    , language = model.language
-                    , actions =
-                        { onSailAgain = callbacks.onRestartCourse
-                        , onNewMap = callbacks.onNewMap
-                        , onBackToMenu = callbacks.onReturnToShipyard
-                        }
-                    }
-
-            _ ->
-                text ""
         ]
-
-
-{-| The whole crew of the room is in port: its voyage is complete.
--}
-crewDone : SailModel -> Bool
-crewDone model =
-    model.crewTime /= Nothing
-
-
-{-| The host's start button, the only host control of the room game HUD: in
-the room's lobby, and once the whole crew is in port (`done`, marked
-`crew-done`) for the crew's next voyage. Nothing while the voyage is under
-way or counting down (the HUD shows the countdown itself), and nothing for a
-joined player. In portrait it sits below the HUD's top bar and the
-countdown, which share the top of a narrow screen.
--}
-hostStart : Language -> Bool -> Maybe RoomState -> Html SailMsg
-hostStart language done maybeRoom =
-    case maybeRoom of
-        Just room ->
-            case ( room.role, room.status, done ) of
-                ( HostCommentator, Lobby, _ ) ->
-                    hostStartBar [] language
-
-                ( HostCommentator, Multiplayer.Countdown _, _ ) ->
-                    text ""
-
-                ( HostCommentator, _, True ) ->
-                    hostStartBar [ Attr.attribute "data-testid" "crew-done" ] language
-
-                _ ->
-                    text ""
-
-        Nothing ->
-            text ""
-
-
-hostStartBar : List (Html.Attribute SailMsg) -> Language -> Html SailMsg
-hostStartBar attrs language =
-    div
-        ([ Attr.class "absolute top-[200px] landscape:top-3 inset-x-0 mx-auto w-fit z-40 pointer-events-auto"
-         , Attr.attribute "data-testid" "host-start"
-         ]
-            ++ attrs
-        )
-        [ startButton language ]
-
-
-startButton : Language -> Html SailMsg
-startButton language =
-    button
-        [ Attr.type_ "button"
-        , onClick StartMultiplayerCountdown
-        , Attr.class "text-xs font-black min-h-[44px] px-4 py-2 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-500 hover:brightness-110 active:scale-95 text-slate-950 shadow-lg shadow-emerald-500/25 whitespace-nowrap"
-        ]
-        [ text (T.startRace language) ]
 
 
 {-| Who is in the room, while it waits in its lobby: every seat, with the

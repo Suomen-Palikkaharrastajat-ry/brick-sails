@@ -26,7 +26,7 @@ import Test exposing (Test, describe, test)
 
 fresh : SailModel
 fresh =
-    Sail.initSail En Boats.default Archipelago.defaultCourse True Nothing Nothing { available = False, enabled = False } 800 600
+    Sail.initSail En Boats.default Archipelago.defaultCourse True Nothing { available = False, enabled = False } 800 600
 
 
 frame : Float
@@ -175,7 +175,7 @@ suite =
                                     fresh.state
 
                                 ( pushed, rammed ) =
-                                    Harbours.collide Nothing [ ( 0, fp ) ] { s | position = onPier fp 0.5 0.2, speed = 1 }
+                                    Harbours.collide [ ( 0, fp ) ] { s | position = onPier fp 0.5 0.2, speed = 1 }
                             in
                             Expect.all
                                 [ \_ -> Expect.equal [] rammed
@@ -185,25 +185,7 @@ suite =
 
                         Nothing ->
                             Expect.fail "no harbours"
-            , test "a ship at ramming speed only stops against the harbour it is to dock at" <|
-                \_ ->
-                    case firstPier of
-                        Just ( i, fp ) ->
-                            let
-                                after =
-                                    step (placed (offHead fp) (towardsIsland fp) (Harbours.ramSpeed + 1.5) fresh)
-                            in
-                            Expect.all
-                                [ \_ -> Expect.equal 0 after.progress.currentWaypointIndex
-                                , \_ -> Expect.equal False (Harbours.isWrecked after.harbourDamage i)
-                                , \_ -> Expect.equal 0 after.state.speed
-                                , \_ -> Expect.equal 0 (harbourPieces after)
-                                ]
-                                ()
-
-                        Nothing ->
-                            Expect.fail "no harbours"
-            , test "a ship at ramming speed breaks a later harbour and its pieces fly" <|
+            , test "a ship at ramming speed breaks a harbour and its pieces fly" <|
                 \_ ->
                     case secondPier of
                         Just ( i, fp ) ->
@@ -249,38 +231,38 @@ suite =
 
                         Nothing ->
                             Expect.fail "no harbours"
-            , test "a destroyed harbour cannot be docked at: its leg is marked done, without its coins" <|
+            , test "a destroyed harbour cannot be docked at" <|
                 \_ ->
                     case firstPier of
                         Just ( i, fp ) ->
                             let
                                 smashed =
                                     shell Harbours.hitsToDestroy fp fresh
+
+                                alongside =
+                                    onPier fp 0.4 (fp.halfWidth + Physics.boatRadius + 0.5)
+
+                                parked =
+                                    placed alongside (towardsIsland fp) 0 smashed
+
+                                docked =
+                                    Tuple.first (Sail.update DropAnchor parked)
                             in
                             Expect.all
                                 [ \_ -> Expect.equal 0 i
-                                , \_ -> Expect.equal 1 smashed.progress.currentWaypointIndex
-                                , \_ -> Expect.equal 1 (List.length smashed.progress.splits)
-                                , \_ -> Expect.equal fresh.progress.coins smashed.progress.coins
-                                , \_ -> Expect.equal False smashed.progress.finished
+                                , \_ -> Expect.equal [] docked.progress.harboursVisited
+                                , \_ -> Expect.equal fresh.progress.coins docked.progress.coins
                                 ]
                                 ()
 
                         Nothing ->
                             Expect.fail "no harbours"
-            , test "smashing every harbour ends the voyage" <|
-                \_ ->
-                    let
-                        all =
-                            List.foldl (\( i, _ ) d -> Harbours.wreck i d) Dict.empty (Harbours.footprints fresh.course)
-                    in
-                    Expect.equal True (Tuple.first (Harbours.skipWrecked all fresh.progress)).finished
             ]
         , describe "Intact harbours"
-            [ test "an intact harbour still docks: a boat moored alongside its pier drops anchor and moves on" <|
+            [ test "an intact harbour still docks: a boat moored alongside its pier drops anchor and records the visit" <|
                 \_ ->
                     case firstPier of
-                        Just ( _, fp ) ->
+                        Just ( i, fp ) ->
                             let
                                 alongside =
                                     onPier fp 0.4 (fp.halfWidth + Physics.boatRadius + 0.5)
@@ -294,9 +276,8 @@ suite =
                             Expect.all
                                 [ \_ -> Expect.equal True (Physics.canDropAnchor moored.course.waypoints moored.progress moored.state)
                                 , \_ -> Expect.within (Expect.Absolute 0.2) 0 (Vec3.distance alongside moored.state.position)
-                                , \_ -> Expect.equal 1 docked.progress.currentWaypointIndex
+                                , \_ -> Expect.equal [ i ] docked.progress.harboursVisited
                                 , \_ -> Expect.equal Dict.empty docked.harbourDamage
-                                , \_ -> Expect.equal ( fresh.progress, [] ) (Harbours.skipWrecked Dict.empty fresh.progress)
                                 ]
                                 ()
 

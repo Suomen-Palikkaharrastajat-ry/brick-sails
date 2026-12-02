@@ -595,11 +595,11 @@ suite =
                                                 run =
                                                     SailsTest.autopilot c Boats.default (2 * SailsTest.referenceSeconds c)
                                             in
-                                            if run.finished && run.elapsedSeconds <= 2 * SailsTest.referenceSeconds c then
+                                            if List.length run.harboursVisited == List.length c.waypoints && run.elapsedSeconds <= 2 * SailsTest.referenceSeconds c then
                                                 Nothing
 
                                             else
-                                                Just ( MapParams.toCode m, seat, run.currentWaypointIndex )
+                                                Just ( MapParams.toCode m, seat, List.length run.harboursVisited )
                                         )
                                     |> List.filterMap identity
                             )

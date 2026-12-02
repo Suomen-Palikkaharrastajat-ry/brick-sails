@@ -21,7 +21,7 @@ import Test exposing (Test, describe, test)
 
 fresh : SailModel
 fresh =
-    Sail.initSail I18n.En Boats.default Archipelago.defaultCourse True Nothing Nothing { available = False, enabled = False } 1280 720
+    Sail.initSail I18n.En Boats.default Archipelago.defaultCourse True Nothing { available = False, enabled = False } 1280 720
 
 
 near : Float -> Float -> Expectation
@@ -38,15 +38,6 @@ withHealth health model =
     { model | hull = { hull | health = health } }
 
 
-finished : SailModel -> SailModel
-finished model =
-    let
-        progress =
-            model.progress
-    in
-    { model | progress = { progress | finished = True } }
-
-
 sample : VoyageSnapshot
 sample =
     { courseId = Archipelago.defaultCourse.id
@@ -59,9 +50,8 @@ sample =
     , hullHealth = 64.5
     , sailLevel = 2
     , anchored = False
-    , waypointIndex = 1
+    , harboursVisited = [ 0, 2 ]
     , elapsedSeconds = 301.125
-    , splits = [ 62.5, 150.0625 ]
     , treasureFound = [ 1, 4 ]
     , shipsSunk = 2
     , coins = 42
@@ -90,10 +80,8 @@ suite =
                     , \_ -> near sample.hullHealth restored.hull.health
                     , \_ -> Expect.equal sample.sailLevel restored.sailLevel
                     , \_ -> Expect.equal sample.anchored restored.anchored
-                    , \_ -> Expect.equal sample.waypointIndex restored.progress.currentWaypointIndex
+                    , \_ -> Expect.equal sample.harboursVisited restored.progress.harboursVisited
                     , \_ -> near sample.elapsedSeconds restored.progress.elapsedSeconds
-                    , \_ -> Expect.equal (List.length sample.splits) (List.length restored.progress.splits)
-                    , \_ -> Expect.all (List.map2 (\expected actual _ -> near expected actual) sample.splits restored.progress.splits) ()
                     , \_ -> Expect.equal sample.treasureFound restored.progress.treasureFound
                     , \_ -> Expect.equal sample.shipsSunk restored.progress.shipsSunk
                     , \_ -> Expect.equal sample.coins restored.progress.coins
@@ -103,9 +91,6 @@ suite =
         , test "a wrecked hull is not captured" <|
             \_ ->
                 Expect.equal Nothing (Sail.captureSnapshot (withHealth 0 fresh))
-        , test "a finished course is not captured" <|
-            \_ ->
-                Expect.equal Nothing (Sail.captureSnapshot (finished fresh))
         , test "a snapshot of another course leaves the model unchanged" <|
             \_ ->
                 let
@@ -116,25 +101,23 @@ suite =
                     [ \_ -> Expect.equal (Sail.captureSnapshot fresh) (Sail.captureSnapshot restored)
                     , \_ -> near fresh.hull.health restored.hull.health
                     , \_ -> Expect.equal fresh.sailLevel restored.sailLevel
-                    , \_ -> Expect.equal fresh.progress.currentWaypointIndex restored.progress.currentWaypointIndex
+                    , \_ -> Expect.equal fresh.progress.harboursVisited restored.progress.harboursVisited
                     ]
                     ()
-        , test "out-of-range hull health, sail level and waypoint are clamped without a crash" <|
+        , test "out-of-range hull health and sail level are clamped without a crash" <|
             \_ ->
                 let
                     high =
-                        Sail.restoreSnapshot { sample | hullHealth = 999, sailLevel = 42, waypointIndex = 999 } fresh
+                        Sail.restoreSnapshot { sample | hullHealth = 999, sailLevel = 42 } fresh
 
                     low =
-                        Sail.restoreSnapshot { sample | hullHealth = -5, sailLevel = -3, waypointIndex = -1 } fresh
+                        Sail.restoreSnapshot { sample | hullHealth = -5, sailLevel = -3 } fresh
                 in
                 Expect.all
                     [ \_ -> near Hull.maxHealth high.hull.health
                     , \_ -> Expect.equal 4 high.sailLevel
-                    , \_ -> Expect.equal (List.length fresh.course.waypoints - 1) high.progress.currentWaypointIndex
                     , \_ -> near 0 low.hull.health
                     , \_ -> Expect.equal 0 low.sailLevel
-                    , \_ -> Expect.equal 0 low.progress.currentWaypointIndex
                     ]
                     ()
         ]

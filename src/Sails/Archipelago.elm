@@ -68,7 +68,6 @@ import Sails.Types
         , Decor
         , DecorKind(..)
         , Faction(..)
-        , HarbourKind(..)
         , Island
         , IslandRole(..)
         , Town
@@ -1701,17 +1700,17 @@ courseFor arch seat =
                 [] ->
                     { harbours = [], finalBearing = 0, startHeading = 0, treasures = [], lengthM = 950 }
 
-        harbour i kind island bearing =
+        harbour i island bearing =
             let
                 ( x, z ) =
                     dockPoint island bearing
             in
-            { index = i, position = vec3 x 0 z, radius = 10, kind = kind }
+            { index = i, position = vec3 x 0 z, radius = 10 }
 
         waypoints : List Waypoint
         waypoints =
-            List.indexedMap (\i ( island, bearing ) -> harbour i Harbour island bearing) route.harbours
-                ++ [ harbour (List.length route.harbours) FinalHarbour arch.hub route.finalBearing ]
+            List.indexedMap (\i ( island, bearing ) -> harbour i island bearing) route.harbours
+                ++ [ harbour (List.length route.harbours) arch.hub route.finalBearing ]
 
         chest ( t, bearing ) =
             let
@@ -1725,7 +1724,7 @@ courseFor arch seat =
     { id = MapParams.leaderboardKey arch.map
     , map = arch.map
     , title = MapParams.toCode arch.map
-    , description = "Dock at each harbour in order, round the islands and back to the final harbour. Pirate treasure chests lie on small islands beside the route."
+    , description = "Explore the archipelago, dock at harbours, hunt pirate treasure and battle rival ships."
     , waypoints = waypoints
     , islands = arch.islands
     , towns = arch.towns

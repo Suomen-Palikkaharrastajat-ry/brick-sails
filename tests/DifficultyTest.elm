@@ -47,7 +47,7 @@ someCourses =
 
 fresh : SailModel
 fresh =
-    Sail.initSail En Boats.default course True Nothing Nothing { available = False, enabled = False } 800 600
+    Sail.initSail En Boats.default course True Nothing { available = False, enabled = False } 800 600
 
 
 voyageOn : Difficulty -> SailModel
@@ -91,17 +91,6 @@ ballOnto p m =
             (Pirates.stateAt (m.simTime + frame) p).position
     in
     { m | cannonballs = [ { id = 99, sourceSlot = 1, position = Vec3.add at (Vec3.vec3 0 1.5 0), velocity = Vec3.vec3 0 0 0, age = 0 } ] }
-
-
-{-| The run as the last harbour is reached, then one frame for the ending.
--}
-finished : SailModel -> SailModel
-finished m =
-    let
-        p =
-            m.progress
-    in
-    step { m | progress = { p | finished = True, elapsedSeconds = 50, coins = 40, currentWaypointIndex = p.totalWaypoints } }
 
 
 {-| A room of two seen from the host's seat, with no other player listed.
@@ -247,8 +236,6 @@ suite =
                 \_ -> Expect.equal fresh (Sail.setDifficulty Hostile fresh)
             , test "a voyage starts on the default sea" <|
                 \_ -> Expect.equal ( Hostile, 6, 0 ) ( fresh.difficulty, List.length fresh.pirates, List.length fresh.traffic )
-            , test "the ending counts on the whole fleet" <|
-                \_ -> Expect.equal (Just (Coins.courseTargetWith Pirates.fleetSize course)) (Maybe.map .coinTarget (finished fresh).ending)
             ]
         , describe "on an empty sea"
             [ test "no ships, and the ghost ship is gone for good" <|
@@ -279,8 +266,6 @@ suite =
                     in
                     Expect.equal ( ( 0, [] ), ( 0, 0 ), [] )
                         ( ( m.progress.shipsSunk, m.piratesSunk ), ( m.pirateCooldown, m.progress.coins ), List.filter (\b -> b.sourceSlot >= Pirates.shipSlot 0) m.cannonballs )
-            , test "the ending counts on no ships to sink" <|
-                \_ -> Expect.equal (Just (Coins.courseTargetWith 0 course)) (Maybe.map .coinTarget (finished (voyageOn NoNpcs)).ending)
             , test "sailing again keeps the sea empty" <|
                 \_ ->
                     let
@@ -371,7 +356,7 @@ suite =
                 \_ ->
                     let
                         inRoom d =
-                            Sail.initSail En Boats.default course True Nothing (Just (room InRace)) { available = False, enabled = False } 800 600
+                            Sail.initSail En Boats.default course True (Just (room InRace)) { available = False, enabled = False } 800 600
                                 |> Sail.setDifficulty d
 
                         started d =
@@ -383,7 +368,7 @@ suite =
                 \_ ->
                     let
                         m =
-                            Sail.initSail En Boats.default course True Nothing (Just (room InRace)) { available = False, enabled = False } 800 600
+                            Sail.initSail En Boats.default course True (Just (room InRace)) { available = False, enabled = False } 800 600
 
                         started =
                             Tuple.first (Sail.update (UpdateMultiplayerRoom (room (Multiplayer.Countdown 3))) m)
@@ -398,8 +383,6 @@ suite =
                             voyageOn FewHostile
                     in
                     Expect.equal ( 2, 0, False ) ( List.length m.pirates, List.length m.traffic, m.ghostShip.banished )
-            , test "the ending counts on two ships to sink" <|
-                \_ -> Expect.equal (Just (Coins.courseTargetWith 2 course)) (Maybe.map .coinTarget (finished (voyageOn FewHostile)).ending)
             , test "a hostile ship alongside does board the boat (the peaceful test is no fluke)" <|
                 \_ ->
                     case (voyageOn FewHostile).pirates of

@@ -7,7 +7,6 @@ boat can pick up (`Sails.Wreck.collect`), how much a piece patches the hull
 
 import Expect
 import Math.Vector3 exposing (Vec3, vec3)
-import Sails.Ending as Ending
 import Sails.Harbours as Harbours
 import Sails.Hull as Hull exposing (Hull)
 import Sails.Types exposing (SailingState)
@@ -175,18 +174,6 @@ suite =
                         [ \_ -> Expect.equal False (List.any .salvageable pieces)
                         , \_ -> Expect.equal ( 0, pieces ) (Wreck.collect origin pieces)
                         , \_ -> Expect.equal Wreck.pieceCount (List.length pieces)
-                        ]
-                        ()
-            , test "the finish's confetti is not collected" <|
-                \_ ->
-                    let
-                        pieces =
-                            settledAtOrigin (Ending.confetti 0 boatAtOrigin)
-                    in
-                    Expect.all
-                        [ \_ -> Expect.equal False (List.any .salvageable pieces)
-                        , \_ -> Expect.equal ( 0, pieces ) (Wreck.collect origin pieces)
-                        , \_ -> Expect.equal True (List.all .afloat pieces)
                         ]
                         ()
             , test "unsalvageable pieces still expire" <|

@@ -30,7 +30,7 @@ import Test exposing (Test, describe, test)
 
 sail : Maybe RoomState -> SailModel
 sail maybeRoom =
-    Sail.initSail En Boats.default Archipelago.defaultCourse True Nothing maybeRoom { available = False, enabled = False } 800 600
+    Sail.initSail En Boats.default Archipelago.defaultCourse True maybeRoom { available = False, enabled = False } 800 600
 
 
 frame : Float

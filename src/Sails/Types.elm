@@ -8,10 +8,8 @@ module Sails.Types exposing
     , Decor
     , DecorKind(..)
     , Faction(..)
-    , HarbourKind(..)
     , Island
     , IslandRole(..)
-    , LeaderboardEntry
     , SailingState
     , ShipSpec
     , StandardState(..)
@@ -26,8 +24,8 @@ module Sails.Types exposing
     , standardForCarrier
     )
 
-{-| Domain data types for Brick Sails: the toy boats, the harbour course,
-the arcade sailing state and leaderboard records.
+{-| Domain data types for Brick Sails: the toy boats, the archipelago,
+and the arcade sailing state.
 -}
 
 import Game.MapParams exposing (MapParams)
@@ -42,22 +40,13 @@ lduToMeters =
     0.04
 
 
-{-| A harbour's role: one to dock at on the way, or the final harbour
-that ends the voyage.
--}
-type HarbourKind
-    = Harbour
-    | FinalHarbour
-
-
-{-| A harbour the player must dock at, in order: slow down inside its
-`radius` and stay there for a moment (see `Sails.Physics.stepProgress`).
+{-| A harbour the player can dock at: slow down inside its `radius` and stay
+there for a moment (see `Sails.Physics.stepProgress`).
 -}
 type alias Waypoint =
     { index : Int
     , position : Vec3
     , radius : Float
-    , kind : HarbourKind
     }
 
 
@@ -318,19 +307,17 @@ type alias SailingState =
     }
 
 
-{-| Progress through the course. `treasureFound` lists the ids of the
-treasure collected, `landFound` the ids of the land treasure the land party
-dug up (`Sails.LandParty.landTreasures`), `coins` the gold coins earned so far, the run's score
+{-| Progress through the archipelago. `harboursVisited` lists the indices of
+harbours docked at, `treasureFound` the ids of the sea treasure collected,
+`landFound` the ids of the land treasure the land party dug up
+(`Sails.LandParty.landTreasures`), `coins` the gold coins earned so far
 (see `Sails.Coins`), `shipsSunk` how many patrol ships the boat's cannon
-balls have sunk. `berthSeconds` counts how long the boat has been
-moored, slow enough, at the harbour it is docking at.
+balls have sunk. `berthSeconds` counts how long the boat has been moored,
+slow enough, at a harbour it is docking at.
 -}
 type alias CourseProgress =
-    { currentWaypointIndex : Int
-    , totalWaypoints : Int
+    { harboursVisited : List Int
     , elapsedSeconds : Float
-    , splits : List Float
-    , finished : Bool
     , shipsSunk : Int
     , treasureFound : List Int
     , landFound : List Int
@@ -344,16 +331,3 @@ type alias CourseProgress =
 type ViewMode
     = ViewShipyard
     | ViewSailing
-
-
-{-| Leaderboard run entry (`Sails.Records`): ranked by `coins`, the time is
-kept to show and to break ties.
--}
-type alias LeaderboardEntry =
-    { courseId : String
-    , player : String
-    , coins : Int
-    , timeSeconds : Float
-    , isoDate : String
-    , vehicleName : String
-    }

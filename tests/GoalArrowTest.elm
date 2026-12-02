@@ -138,16 +138,16 @@ suite =
         , describe "which goals"
             [ test "closest first, whatever kind" <|
                 \_ ->
-                    Expect.equal [ PirateGoal, StandardGoal, HarbourGoal ]
-                        (List.map .kind (HUD.shownGoals [ goal HarbourGoal 300, goal StandardGoal 120, goal PirateGoal 40 ]))
-            , test "equal distances keep the given order (harbour first)" <|
+                    Expect.equal [ PirateGoal, StandardGoal, TreasureGoal ]
+                        (List.map .kind (HUD.shownGoals [ goal TreasureGoal 300, goal StandardGoal 120, goal PirateGoal 40 ]))
+            , test "equal distances keep the given order" <|
                 \_ ->
-                    Expect.equal [ HarbourGoal, StandardGoal, PirateGoal ]
-                        (List.map .kind (HUD.shownGoals [ goal HarbourGoal 50, goal StandardGoal 50, goal PirateGoal 50 ]))
+                    Expect.equal [ TreasureGoal, StandardGoal, PirateGoal ]
+                        (List.map .kind (HUD.shownGoals [ goal TreasureGoal 50, goal StandardGoal 50, goal PirateGoal 50 ]))
             , test "a goal the boat is on gets no badge" <|
                 \_ ->
                     Expect.equal [ StandardGoal ]
-                        (List.map .kind (HUD.shownGoals [ goal HarbourGoal 0, goal StandardGoal 9, goal PirateGoal (HUD.goalHideWithin - 0.1) ]))
+                        (List.map .kind (HUD.shownGoals [ goal TreasureGoal 0, goal StandardGoal 9, goal PirateGoal (HUD.goalHideWithin - 0.1) ]))
             , test "badges shrink as the boat closes in and hide on the goal" <|
                 \_ ->
                     Expect.equal [ Nothing, Just 0.7, Just 0.85, Just 1, Just 1 ]
@@ -159,69 +159,9 @@ suite =
                     Archipelago.defaultCourse
 
                 fresh =
-                    Sail.initSail En Boats.default course True Nothing Nothing { available = False, enabled = False } 800 600
-
-                harbourAt i =
-                    List.drop i course.waypoints |> List.head |> Maybe.map .position
-
-                harbourGoal m =
-                    Sail.buildHudGoals m |> List.filter (\g -> g.kind == HarbourGoal) |> List.head |> Maybe.map .distanceM
-
-                distanceTo m p =
-                    let
-                        a =
-                            Vec3.toRecord m.state.position
-
-                        b =
-                            Vec3.toRecord p
-                    in
-                    sqrt ((a.x - b.x) ^ 2 + (a.z - b.z) ^ 2)
+                    Sail.initSail En Boats.default course True Nothing { available = False, enabled = False } 800 600
              in
-             [ test "the harbour badge points to the current harbour" <|
-                \_ ->
-                    case harbourAt 0 of
-                        Just h ->
-                            Expect.within (Expect.Absolute 1.0e-6) (distanceTo fresh h) (Maybe.withDefault -1 (harbourGoal fresh))
-
-                        Nothing ->
-                            Expect.fail "the default course has harbours"
-             , test "once a harbour is reached the badge moves on to the next one" <|
-                \_ ->
-                    let
-                        progress =
-                            fresh.progress
-
-                        moved =
-                            { fresh | progress = { progress | currentWaypointIndex = 1 } }
-                    in
-                    case harbourAt 1 of
-                        Just h ->
-                            Expect.within (Expect.Absolute 1.0e-6) (distanceTo moved h) (Maybe.withDefault -1 (harbourGoal moved))
-
-                        Nothing ->
-                            Expect.fail "the default course has two harbours"
-             , test "no harbour badge on the harbour itself, nor once the course is done" <|
-                \_ ->
-                    let
-                        state =
-                            fresh.state
-
-                        progress =
-                            fresh.progress
-
-                        onIt =
-                            case harbourAt 0 of
-                                Just h ->
-                                    { fresh | state = { state | position = h } }
-
-                                Nothing ->
-                                    fresh
-
-                        done =
-                            { fresh | progress = { progress | finished = True } }
-                    in
-                    Expect.equal ( Nothing, Nothing ) ( harbourGoal onIt, harbourGoal done )
-             , test "the ghost ship, while it can be fought, gets a pirate badge" <|
+             [ test "the ghost ship, while it can be fought, gets a pirate badge" <|
                 \_ ->
                     let
                         ship =

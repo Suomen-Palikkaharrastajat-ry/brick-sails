@@ -77,8 +77,7 @@ type Side
 {-| The kind of game objective an arrow badge points towards.
 -}
 type GoalKind
-    = HarbourGoal
-    | StandardGoal
+    = StandardGoal
     | PirateGoal
     | TreasureGoal
 
@@ -125,7 +124,6 @@ type alias HudConfig msg =
     , audioMuted : Bool
     , musicMuted : Bool
     , tilt : { available : Bool, enabled : Bool }
-    , countdown : Maybe Int
     , toast : Maybe String
     , sailLevel : Int
     , wind : Wind
@@ -133,7 +131,6 @@ type alias HudConfig msg =
     , flash : Float
     , hull : Hull
     , hazards : { rocks : Bool, pounding : Bool }
-    , nextHarbourDistance : Maybe Float
     , language : Language
     , canAnchor : Bool
     , isAnchored : Bool
@@ -180,7 +177,6 @@ viewHud cfg =
                 , viewTopRightButtons cfg
                 ]
             , viewToast cfg.toast
-            , viewCountdown cfg.language cfg.countdown
             , div
                 [ Attr.class "absolute bottom-0 left-0 flex flex-col items-start gap-2 pointer-events-auto pointer-coarse:bottom-24"
                 , Attr.attribute "data-testid" "hud-steer-controls"
@@ -309,9 +305,6 @@ viewHudGoalsSummary language allGoals =
             let
                 kindKey =
                     case goal.kind of
-                        HarbourGoal ->
-                            "harbour"
-
                         StandardGoal ->
                             "standard"
 
@@ -442,9 +435,6 @@ viewHudGoal index goal =
 
         kindName =
             case goal.kind of
-                HarbourGoal ->
-                    "harbour"
-
                 StandardGoal ->
                     "standard"
 
@@ -456,11 +446,6 @@ viewHudGoal index goal =
 
         ( colorClasses, icon ) =
             case goal.kind of
-                HarbourGoal ->
-                    ( "bg-emerald-950/85 border-emerald-400/80 text-emerald-300 shadow-emerald-950/60"
-                    , FeatherIcons.anchor
-                    )
-
                 StandardGoal ->
                     ( "bg-amber-950/85 border-amber-400/80 text-amber-300 shadow-amber-950/60"
                     , FeatherIcons.flag
@@ -1403,31 +1388,6 @@ viewToast toast =
             Just msg ->
                 span [ Attr.class "px-4 py-1.5 rounded-full bg-brand/80 text-brand-yellow font-black text-lg tracking-wide shadow-lg" ]
                     [ text msg ]
-
-            Nothing ->
-                text ""
-        ]
-
-
-viewCountdown : Language -> Maybe Int -> Html msg
-viewCountdown language countdown =
-    div
-        [ Attr.class "absolute inset-x-0 top-[14%] landscape:top-[4%] flex justify-center pointer-events-none"
-        , Attr.attribute "role" "status"
-        , Attr.attribute "aria-live" "assertive"
-        , Attr.attribute "aria-atomic" "true"
-        ]
-        [ case countdown of
-            Just n ->
-                span [ Attr.class "text-7xl font-black text-amber-300 drop-shadow-[0_4px_8px_rgba(0,0,0,0.6)] font-mono" ]
-                    [ text
-                        (if n > 0 then
-                            String.fromInt n
-
-                         else
-                            T.goBanner language
-                        )
-                    ]
 
             Nothing ->
                 text ""

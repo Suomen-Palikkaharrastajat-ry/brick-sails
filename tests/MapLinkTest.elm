@@ -1,7 +1,6 @@
 module MapLinkTest exposing (suite)
 
-{-| Tests of map links (`#map=<code>`, alone or in front of a build) and of
-the per-map leaderboard (`Sails.Records`).
+{-| Tests of map links (`#map=<code>`, alone or in front of a build).
 -}
 
 import Expect
@@ -10,8 +9,6 @@ import LDraw.Document as Document
 import Sails.Archipelago as Archipelago
 import Sails.Boats as Boats
 import Sails.Ingest as Ingest
-import Sails.Records as Records
-import Sails.Types exposing (LeaderboardEntry)
 import Test exposing (Test, describe, test)
 
 
@@ -20,14 +17,9 @@ boreal =
     { biome = MapParams.Boreal, season = MapParams.Winter, weather = MapParams.Snow, seed = 48213 }
 
 
-entry : String -> Float -> LeaderboardEntry
-entry courseId time =
-    { courseId = courseId, player = "You", coins = 0, timeSeconds = time, isoDate = "", vehicleName = "Sloop" }
-
-
 suite : Test
 suite =
-    describe "Map links and records"
+    describe "Map links"
         [ describe "links"
             [ test "a map link names its map" <|
                 \_ ->
@@ -68,39 +60,5 @@ suite =
                             Archipelago.courseFor (Archipelago.generate boreal) 0
                     in
                     Expect.equal ( boreal, "g1:boreal-winter-snow-48213" ) ( course.map, course.id )
-            ]
-        , describe "records"
-            [ test "runs of the old fixed course and of other generators are dropped" <|
-                \_ ->
-                    { entries = [ entry "harbour-loop" 100, entry "g0:boreal-winter-snow-48213" 90, entry "g1:boreal-winter-snow-48213" 95 ] }
-                        |> Records.tidy
-                        |> .entries
-                        |> List.map .courseId
-                        |> Expect.equal [ "g1:boreal-winter-snow-48213" ]
-            , test "only the maps sailed most recently keep their boards" <|
-                \_ ->
-                    let
-                        many =
-                            List.map (\i -> entry ("g1:desert-summer-clear-" ++ String.fromInt i) 100) (List.range 1 (Records.maxMaps + 5))
-
-                        kept =
-                            Records.tidy { entries = many } |> .entries |> List.map .courseId
-                    in
-                    Expect.all
-                        [ \_ -> Expect.equal Records.maxMaps (List.length kept)
-                        , \_ -> Expect.equal False (List.member "g1:desert-summer-clear-1" kept)
-                        , \_ -> Expect.equal True (List.member ("g1:desert-summer-clear-" ++ String.fromInt (Records.maxMaps + 5)) kept)
-                        ]
-                        ()
-            , test "the previous map is the one sailed last" <|
-                \_ ->
-                    Records.empty
-                        |> Records.recordRun (entry "g1:fell-summer-clear-3" 100)
-                        |> Records.recordRun (entry "g1:boreal-winter-snow-48213" 120)
-                        |> Records.lastMap
-                        |> Expect.equal (Just boreal)
-            , test "no previous map before the first generated run" <|
-                \_ ->
-                    Expect.equal Nothing (Records.lastMap { entries = [ entry "harbour-loop" 100 ] })
             ]
         ]

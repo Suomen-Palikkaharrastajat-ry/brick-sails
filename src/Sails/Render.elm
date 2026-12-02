@@ -89,7 +89,6 @@ import Sails.Types
         , Course
         , DecorKind(..)
         , Faction(..)
-        , HarbourKind(..)
         , Island
         , IslandRole(..)
         , SailingState
@@ -245,7 +244,7 @@ renderWorld :
     -> { eye : Vec3, target : Vec3 }
     ->
         { course : Course
-        , nextIndex : Int
+        , harboursVisited : List Int
         , boats : List RenderBoat
         , balls : List Cannonball
         , impacts : List CombatImpact
@@ -348,7 +347,7 @@ renderWorld canvasAttributes cam scene width height =
                 ++ List.concatMap (\shore -> landPartyEntities inView draw scene.course (LandParty.Ashore shore)) scene.remoteCrews
                 ++ bandEntities inView draw scene.band
                 ++ List.concatMap (landXEntities inView ctx draw) scene.landTreasures
-                ++ List.concatMap (harbourEntities inView ctx width height scene.scenery draw scene.islandMeshes scene.time scene.nextIndex scene.harbourDamage scene.course) scene.course.waypoints
+                ++ List.concatMap (harbourEntities inView ctx width height scene.scenery draw scene.islandMeshes scene.harboursVisited scene.harbourDamage scene.course) scene.course.waypoints
                 ++ List.concatMap (boatEntities ctx width height draw) visibleBoats
                 ++ List.concatMap (standardAtSeaEntities ctx draw scene.time) (List.filter standardInView scene.standards)
                 ++ List.concatMap (debrisEntities inView ctx width height draw scene.shipMeshOf) scene.debris
@@ -1077,14 +1076,13 @@ tint3 c =
 
 
 {-| A harbour: a pier from the shore of the island it docks on out towards
-the harbour, with a pirate flag where it leaves the beach, a pulsing ring and a
-spinning beacon over the next harbour to dock at and a grey ring round the
-ones already visited. The final harbour also has the pirate arch across the
-approach. A harbour's pier is solid and can be smashed (`Sails.Harbours`):
-a smashed pier is not drawn, its bricks fly off as debris instead.
+the harbour, with a pirate flag where it leaves the beach, and a grey ring
+round the ones already visited. A harbour's pier is solid and can be smashed
+(`Sails.Harbours`): a smashed pier is not drawn, its bricks fly off as debris
+instead.
 -}
-harbourEntities : (Vec3 -> Float -> Bool) -> Ctx -> Int -> Int -> (String -> Maybe ShipMesh) -> Draw -> IslandMesh.CourseMesh -> Float -> Int -> Harbours.Damage -> Course -> Waypoint -> List WebGL.Entity
-harbourEntities inView ctx width height scenery draw islandMeshes time nextIndex damage course wp =
+harbourEntities : (Vec3 -> Float -> Bool) -> Ctx -> Int -> Int -> (String -> Maybe ShipMesh) -> Draw -> IslandMesh.CourseMesh -> List Int -> Harbours.Damage -> Course -> Waypoint -> List WebGL.Entity
+harbourEntities inView ctx width height scenery draw islandMeshes harboursVisited damage course wp =
     let
         p =
             Vec3.toRecord wp.position
@@ -1094,45 +1092,15 @@ harbourEntities inView ctx width height scenery draw islandMeshes time nextIndex
 
     else
         let
-            isNext =
-                wp.index == nextIndex
-
-            passed =
-                wp.index < nextIndex
-
-            bob =
-                0.2 * sin (time * 2 + toFloat wp.index) + Physics.seaElevation ctx.sea p.x p.z time
-
-            pulse =
-                1 + 0.06 * sin (time * 5)
+            visited =
+                List.member wp.index harboursVisited
 
             ring =
-                if (isNext || passed) && inView (vec3 p.x 2.0 p.z) (wp.radius * 1.1 + 4.0) then
-                    if isNext then
-                        ocean ctx (Mat4.makeTranslate3 p.x 0.35 p.z |> Mat4.scale3 (wp.radius * pulse) 1 (wp.radius * pulse)) (vec3 1 0.92 0.3) ringMesh
-                            :: draw.fitted "beacon" (BrickProps.fitHeight 5.9) (Mat4.makeTranslate3 p.x (bob + 2.6) p.z |> rotY (time * 1.5)) plain
-
-                    else
-                        [ ocean ctx (Mat4.makeTranslate3 p.x 0.35 p.z |> Mat4.scale3 wp.radius 1 wp.radius) (vec3 0.55 0.58 0.62) ringMesh ]
+                if visited && inView (vec3 p.x 2.0 p.z) (wp.radius * 1.1 + 4.0) then
+                    [ ocean ctx (Mat4.makeTranslate3 p.x 0.35 p.z |> Mat4.scale3 wp.radius 1 wp.radius) (vec3 0.55 0.58 0.62) ringMesh ]
 
                 else
                     []
-
-            -- Direction the boat sails in from: the harbour before, or the start.
-            approach =
-                let
-                    from =
-                        course.waypoints
-                            |> List.filter (\w -> w.index == wp.index - 1)
-                            |> List.head
-                            |> Maybe.map .position
-                            |> Maybe.withDefault course.startPosition
-                            |> Vec3.toRecord
-                in
-                atan2 (p.x - from.x) (p.z - from.z)
-
-            ( dx, dz ) =
-                ( sin approach, cos approach )
 
             -- The pier runs from the beach of the island the harbour docks on
             -- (the one with the nearest shore) out towards the harbour, like a

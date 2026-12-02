@@ -73,7 +73,6 @@ type alias IslandShape =
 type alias Chart =
     { archipelago : Archipelago
     , islands : List IslandShape
-    , routePoints : List ( Float, Float )
     , bounds : Bounds
     }
 
@@ -92,11 +91,6 @@ fromArchipelago arch =
     let
         firstRoute =
             List.head arch.routes
-
-        routePoints =
-            firstRoute
-                |> Maybe.map (Archipelago.routePoints arch)
-                |> Maybe.withDefault []
 
         harbourBearings =
             firstRoute
@@ -171,11 +165,9 @@ fromArchipelago arch =
 
         xs =
             List.concatMap (\isl -> [ isl.x - isl.radius, isl.x + isl.radius ]) arch.islands
-                ++ List.map Tuple.first routePoints
 
         zs =
             List.concatMap (\isl -> [ isl.z - isl.radius, isl.z + isl.radius ]) arch.islands
-                ++ List.map Tuple.second routePoints
 
         margin =
             10
@@ -194,7 +186,6 @@ fromArchipelago arch =
     in
     { archipelago = arch
     , islands = islands
-    , routePoints = routePoints
     , bounds =
         { minX = minX
         , maxX = maxX
@@ -278,30 +269,10 @@ view label chart =
         islandNodes =
             List.concatMap (viewIsland palette projectX projectZ scale) chart.islands
 
-        legNodes =
-            List.map2 Tuple.pair chart.routePoints (List.drop 1 chart.routePoints)
-                |> List.map
-                    (\( ( x1, z1 ), ( x2, z2 ) ) ->
-                        Svg.line
-                            [ SvgA.x1 (String.fromFloat (projectX x1))
-                            , SvgA.y1 (String.fromFloat (projectZ z1))
-                            , SvgA.x2 (String.fromFloat (projectX x2))
-                            , SvgA.y2 (String.fromFloat (projectZ z2))
-                            , SvgA.stroke "rgba(255,255,255,0.65)"
-                            , SvgA.strokeWidth "1.5"
-                            , SvgA.strokeDasharray "4 3"
-                            , SvgA.strokeLinecap "round"
-                            ]
-                            []
-                    )
-
         treasureNodes =
             chart.archipelago.islands
                 |> List.filter (\isl -> isl.role == TreasureIsle)
                 |> List.concatMap (viewTreasure (projectX << .x) (projectZ << .z))
-
-        markerNodes =
-            viewRouteMarkers projectX projectZ chart.routePoints
 
         compassNode =
             viewCompass (viewWidth - 20) 20 chart.archipelago.wind.direction
@@ -329,9 +300,7 @@ view label chart =
                 []
             :: graticule
             ++ islandNodes
-            ++ legNodes
             ++ treasureNodes
-            ++ markerNodes
             ++ [ compassNode ]
         )
 
@@ -428,77 +397,6 @@ viewTreasure px pz isl =
         ]
         []
     ]
-
-
-viewRouteMarkers : (Float -> Float) -> (Float -> Float) -> List ( Float, Float ) -> List (Svg msg)
-viewRouteMarkers projectX projectZ points =
-    let
-        lastIdx =
-            List.length points - 1
-
-        marker idx ( x, z ) =
-            let
-                cx =
-                    projectX x
-
-                cy =
-                    projectZ z
-            in
-            if idx == 0 then
-                [ Svg.circle
-                    [ SvgA.cx (String.fromFloat cx)
-                    , SvgA.cy (String.fromFloat cy)
-                    , SvgA.r "4"
-                    , SvgA.fill Brand.legoWhite
-                    , SvgA.stroke "#07192c"
-                    , SvgA.strokeWidth "1.5"
-                    ]
-                    []
-                ]
-
-            else if idx == lastIdx then
-                [ Svg.circle
-                    [ SvgA.cx (String.fromFloat cx)
-                    , SvgA.cy (String.fromFloat cy)
-                    , SvgA.r "5.5"
-                    , SvgA.fill Brand.legoYellow
-                    , SvgA.stroke "#07192c"
-                    , SvgA.strokeWidth "1.5"
-                    ]
-                    []
-                , Svg.circle
-                    [ SvgA.cx (String.fromFloat cx)
-                    , SvgA.cy (String.fromFloat cy)
-                    , SvgA.r "2"
-                    , SvgA.fill "#07192c"
-                    ]
-                    []
-                ]
-
-            else
-                [ Svg.circle
-                    [ SvgA.cx (String.fromFloat cx)
-                    , SvgA.cy (String.fromFloat cy)
-                    , SvgA.r "6.5"
-                    , SvgA.fill "#0d2235"
-                    , SvgA.stroke Brand.legoYellow
-                    , SvgA.strokeWidth "1.5"
-                    ]
-                    []
-                , Svg.text_
-                    [ SvgA.x (String.fromFloat cx)
-                    , SvgA.y (String.fromFloat (cy + 2.8))
-                    , SvgA.textAnchor "middle"
-                    , SvgA.fontSize "8"
-                    , SvgA.fontWeight "bold"
-                    , SvgA.fill Brand.legoWhite
-                    ]
-                    [ Svg.text (String.fromInt idx) ]
-                ]
-    in
-    points
-        |> List.indexedMap marker
-        |> List.concat
 
 
 viewCompass : Float -> Float -> Float -> Svg msg

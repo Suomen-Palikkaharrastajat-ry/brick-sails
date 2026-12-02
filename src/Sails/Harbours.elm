@@ -14,7 +14,6 @@ module Sails.Harbours exposing
     , ram
     , ramSpeed
     , recordHits
-    , skipWrecked
     , smash
     , wreck
     )
@@ -40,12 +39,8 @@ to the pier's head.
     `hitsToDestroy` hits it is smashed the same way.
 
 A smashed harbour (`isWrecked`) is no longer solid and can no longer be
-docked at, and it is not rebuilt until the course is sailed again (a
-restart or a new course start with every pier whole). The voyage does not
-get stuck on it: when the harbour the boat is to dock at next is smashed,
-`skipWrecked` marks that leg done (its split is taken, without the
-harbour's coins) and the boat sails on to the next harbour; smashing the
-final harbour ends the voyage.
+docked at, and it is not rebuilt until the archipelago is sailed again (a
+restart or a new map starts with every pier whole).
 
 -}
 
@@ -56,7 +51,7 @@ import Sails.IslandTemplates as IslandTemplates
 import Sails.Physics as Physics
 import Sails.Scenery as Scenery
 import Sails.Structures as Structures
-import Sails.Types exposing (Cannonball, CombatImpact, Course, CourseProgress, Island, SailingState, Waypoint)
+import Sails.Types exposing (Cannonball, CombatImpact, Course, Island, SailingState, Waypoint)
 import Sails.Wreck as Wreck
 
 
@@ -319,13 +314,10 @@ pushOut radius fp px pz =
 {-| Run a ship (of `Sails.Physics.boatRadius`) against the standing piers.
 Slower than `ramSpeed` it stops dead against a pier it touches, pushed back
 out; at `ramSpeed` or faster it smashes the pier and sails on at half
-speed. The harbour the ship is to dock at next (`docking`) is never rammed
-down: the ship only stops against it, at any speed, so a boat that comes in
-under full sail can still moor there. Returns the ship and the harbours it
-smashed.
+speed. Returns the ship and the harbours it smashed.
 -}
-collide : Maybe Int -> List ( Int, Footprint ) -> SailingState -> ( SailingState, List Int )
-collide docking piers ship =
+collide : List ( Int, Footprint ) -> SailingState -> ( SailingState, List Int )
+collide piers ship =
     List.foldl
         (\( i, fp ) ( s, rammed ) ->
             let
@@ -334,7 +326,7 @@ collide docking piers ship =
             in
             case pushOut Physics.boatRadius fp p.x p.z of
                 Just ( nx, nz ) ->
-                    if s.speed >= ramSpeed && docking /= Just i then
+                    if s.speed >= ramSpeed then
                         ( { s | speed = s.speed * 0.5, bumped = True }, rammed ++ [ i ] )
 
                     else
@@ -391,30 +383,3 @@ cannot patch its hull from the pier it has just rammed.
 ram : Footprint -> Float -> Float -> List Wreck.Piece
 ram fp heading speed =
     Wreck.unsalvageable (smash fp heading speed)
-
-
-{-| Mark smashed harbours done on the way: while the harbour the boat is to
-dock at next is smashed, its leg is done (its split taken, no coins for it)
-and the next harbour is the one to dock at; past the last one the voyage is
-finished. Returns the progress and the harbours skipped.
--}
-skipWrecked : Damage -> CourseProgress -> ( CourseProgress, List Int )
-skipWrecked damage progress =
-    if progress.finished || not (isWrecked damage progress.currentWaypointIndex) then
-        ( progress, [] )
-
-    else
-        let
-            next =
-                progress.currentWaypointIndex + 1
-
-            ( after, skipped ) =
-                skipWrecked damage
-                    { progress
-                        | currentWaypointIndex = next
-                        , splits = progress.splits ++ [ progress.elapsedSeconds ]
-                        , finished = next >= progress.totalWaypoints
-                        , berthSeconds = 0
-                    }
-        in
-        ( after, progress.currentWaypointIndex :: skipped )
