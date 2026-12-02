@@ -1241,12 +1241,39 @@ islandEntities inView ctx draw props _ islandMeshes =
                             []
                 in
                 if near then
-                    Ocean.islandEntity ctx isl (Maybe.withDefault entry.bareShell entry.shell) :: List.concatMap drawItem entry.placed
+                    let
+                        shellEntities =
+                            case entry.bareShell of
+                                Just shell ->
+                                    [ Ocean.islandEntity ctx isl shell ]
+
+                                Nothing ->
+                                    []
+
+                        studEntities =
+                            case ( shoreDistanceOf isl < studRange, entry.studs ) of
+                                ( True, Just studMesh ) ->
+                                    [ Ocean.islandEntity ctx isl studMesh ]
+
+                                _ ->
+                                    []
+                    in
+                    shellEntities
+                        ++ studEntities
+                        ++ List.concatMap drawItem entry.placed
 
                 else
                     List.map (Ocean.islandEntity ctx isl) (IslandMesh.farMeshes entry) ++ List.concatMap drawItem entry.landmarks
         )
         islandMeshes
+
+
+{-| Islands whose shore is this near the camera (metres) show real 3D studs;
+beyond this distance `entry.studs` is culled.
+-}
+studRange : Float
+studRange =
+    55
 
 
 {-| Islands whose shore is this near the camera (metres) are dressed in real

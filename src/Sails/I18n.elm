@@ -80,6 +80,7 @@ module Sails.I18n exposing
     , mapWeatherName
     , musicLabel
     , muteLabel
+    , nauticalChartLabel
     , newPersonalBest
     , nextGoal
     , openPasted
@@ -1831,3 +1832,10 @@ goalKindLabel lang kind =
 
         _ ->
             pick lang "Kohde" "Target"
+
+
+{-| Accessible label for the generated archipelago nautical chart preview.
+-}
+nauticalChartLabel : Language -> String
+nauticalChartLabel lang =
+    pick lang "Saariston merikartta" "Archipelago nautical chart"

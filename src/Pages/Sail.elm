@@ -3,6 +3,7 @@ module Pages.Sail exposing
     , SailMsg(..)
     , buildHudGoals
     , captureSnapshot
+    , ensureRenderMeshes
     , graphicsGaveUp
     , initSail
     , multiplayerTelemetry
@@ -223,6 +224,9 @@ type alias SailModel =
     , -- The X marks of the land treasure (`LandParty.landTreasures`), one
       -- per island that is not a skerry, the same on every seat and run.
       landTreasures : List LandParty.LandTreasure
+    , -- Precomputed pier footprints for every harbour (`Harbours.footprints`),
+      -- cached once per voyage so `Tick` does not recompute island brick grids.
+      harbourFootprints : List ( Int, Harbours.Footprint )
     , -- The pirate band after the land party (`LandParty.Band`): a fresh
       -- one (its clock at 0, nobody ashore) on every landing, `Nothing`
       -- while the party is aboard, so it goes on every new start, wreck
@@ -565,6 +569,7 @@ initSailWith cachedIslands language boat baseCourse audioMuted pb maybeMulti til
     , graphics = GraphicsLoss.init
     , landParty = LandParty.aboard
     , landTreasures = LandParty.landTreasures islandMeshes
+    , harbourFootprints = Harbours.footprints course
     , band = Nothing
     }
 
@@ -951,7 +956,7 @@ cannonTargets : SailModel -> List Vec3
 cannonTargets model =
     Structures.cannonTargets model.state.position
         (aimPoints model)
-        (Structures.pierAims (dockingAt model) (Harbours.intactFootprints model.harbourDamage model.course)
+        (Structures.pierAims (dockingAt model) (Harbours.intactFrom model.harbourDamage model.harbourFootprints)
             ++ List.map Structures.aimPoint (Structures.standing model.structures)
         )
 
@@ -1413,6 +1418,22 @@ pausedWhileLost msg =
             False
 
 
+{-| Populate lazy WebGL island shells (`bareShell`, `far`, and near `studs`)
+before rendering in the browser. Headless tests that never render skip this
+work.
+-}
+ensureRenderMeshes : SailModel -> SailModel
+ensureRenderMeshes model =
+    { model
+        | islandMeshes =
+            IslandMesh.ensureNearShells
+                (World.islandPalette model.course.map)
+                80
+                (CameraRig.followView model.follow).eye
+                model.islandMeshes
+    }
+
+
 updateVoyage : SailMsg -> SailModel -> ( SailModel, Cmd SailMsg )
 updateVoyage msg model =
     case msg of
@@ -1423,20 +1444,7 @@ updateVoyage msg model =
                 ( { model | graphics = GraphicsLoss.tick dtMs model.graphics }, Cmd.none )
 
             else
-                let
-                    ( nextModel, cmd ) =
-                        tick (clamp 0.001 0.05 (dtMs / 1000)) { model | frameGuard = FrameGuard.record dtMs model.frameGuard }
-                in
-                ( { nextModel
-                    | islandMeshes =
-                        IslandMesh.ensureNearShells
-                            (World.islandPalette nextModel.course.map)
-                            150
-                            (CameraRig.followView nextModel.follow).eye
-                            nextModel.islandMeshes
-                  }
-                , cmd
-                )
+                tick (clamp 0.001 0.05 (dtMs / 1000)) { model | frameGuard = FrameGuard.record dtMs model.frameGuard }
 
         GraphicsLost ->
             ( { model | graphics = GraphicsLoss.lost model.graphics }
@@ -2218,7 +2226,7 @@ tick dt model =
         -- The harbours' piers are solid (`Sails.Harbours`): slow, the boat
         -- stops against one; at ramming speed it smashes it.
         standingPiers =
-            Harbours.intactFootprints model.harbourDamage model.course
+            Harbours.intactFrom model.harbourDamage model.harbourFootprints
 
         -- The harbour the boat docks at next only stops it, at any speed.
         dockingHarbour =
@@ -2229,7 +2237,11 @@ tick dt model =
                 Just model.progress.currentWaypointIndex
 
         ( bumpedDrifted, rammedHarbours ) =
-            Harbours.collide dockingHarbour standingPiers bumpedShips
+            if model.anchored then
+                ( bumpedShips, [] )
+
+            else
+                Harbours.collide dockingHarbour standingPiers bumpedShips
 
         reefImpact =
             Physics.checkReefGrounding (Physics.reefsOf model.course) model.boat model.state bumpedDrifted

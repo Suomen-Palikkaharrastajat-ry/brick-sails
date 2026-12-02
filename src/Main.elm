@@ -1128,8 +1128,16 @@ update msg model =
                                 |> Maybe.map .cannons
                                 |> Maybe.withDefault []
 
-                        ( nextSail, sCmd ) =
+                        ( steppedSail, sCmd ) =
                             Sail.update sMsg { sModel | cannons = cannons }
+
+                        nextSail =
+                            case sMsg of
+                                Sail.Tick _ ->
+                                    Sail.ensureRenderMeshes steppedSail
+
+                                _ ->
+                                    steppedSail
 
                         justFinished =
                             nextSail.progress.finished && not sModel.progress.finished

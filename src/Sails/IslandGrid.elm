@@ -41,7 +41,7 @@ resamples templates onto an even-dimensioned `0.70 m` (`studPitch`) stud grid
 centred on `(isl.x, isl.z)` (`toBrickGrid`), rotates it in 90° increments
 without copying, greedily merges coplanar same-tier top rectangles
 (`mergeRects`), emits merged cliff walls down to adjacent lower shelves or the
-seabed (`toTriangles`), builds real 3D 8-sided cylindrical studs
+seabed (`toTriangles`), builds real 3D 6-sided cylindrical studs
 (`studTriangles`), and answers O(1) ground height queries (`heightAt`) matching
 the rendered brick tops.
 -}
@@ -342,14 +342,22 @@ toBrickGrid isl grid =
             cellAt rx rz grid
 
         cells =
-            List.concatMap
-                (\iz -> List.map (\ix -> sampleCell ix iz) (List.range 0 (n - 1)))
-                (List.range 0 (n - 1))
+            Array.initialize (n * n)
+                (\idx ->
+                    let
+                        iz =
+                            idx // n
+
+                        ix =
+                            idx - iz * n
+                    in
+                    sampleCell ix iz
+                )
     in
     { width = n
     , depth = n
     , worldSpan = (toFloat n * studPitch) / safeRadius
-    , cells = Array.fromList cells
+    , cells = cells
     , rotation = 0
     }
 
@@ -889,25 +897,19 @@ snapBearing90 deg =
 {-| Greedily merge all occupied cells of equal `(plates, tier)` into maximal
 non-overlapping rectangles.
 -}
-mergeRects : Grid -> List Rect
-mergeRects grid =
+greedyMerge : Int -> Int -> (Int -> Int -> Maybe a) -> List { x0 : Int, z0 : Int, w : Int, d : Int, value : a }
+greedyMerge rw rd getValue =
     let
-        rw =
-            rotatedWidth grid
+        isVisited x z vis =
+            Array.get (z * rw + x) vis |> Maybe.withDefault True
 
-        rd =
-            rotatedDepth grid
+        matches x z target vis =
+            not (isVisited x z vis) && getValue x z == Just target
 
-        key x z =
-            z * rw + x
-
-        matches x z target visited =
-            not (Set.member (key x z) visited) && cellAt x z grid == Just target
-
-        maxWidth x0 z target visited =
+        maxWidth x0 z target vis =
             let
                 go x =
-                    if x < rw && matches x z target visited then
+                    if x < rw && matches x z target vis then
                         go (x + 1)
 
                     else
@@ -915,13 +917,24 @@ mergeRects grid =
             in
             go x0
 
-        rowMatches x0 w z target visited =
-            List.all (\dx -> matches (x0 + dx) z target visited) (List.range 0 (w - 1))
+        rowMatches x0 w z target vis =
+            let
+                go dx =
+                    if dx >= w then
+                        True
 
-        maxDepth x0 z0 w target visited =
+                    else if matches (x0 + dx) z target vis then
+                        go (dx + 1)
+
+                    else
+                        False
+            in
+            go 0
+
+        maxDepth x0 z0 w target vis =
             let
                 go z =
-                    if z < rd && rowMatches x0 w z target visited then
+                    if z < rd && rowMatches x0 w z target vis then
                         go (z + 1)
 
                     else
@@ -929,42 +942,72 @@ mergeRects grid =
             in
             go z0
 
-        markRect x0 z0 w d visited =
-            List.foldl
-                (\dz acc ->
-                    List.foldl (\dx s -> Set.insert (key (x0 + dx) (z0 + dz)) s) acc (List.range 0 (w - 1))
-                )
-                visited
-                (List.range 0 (d - 1))
+        markRow x0 w z vis =
+            let
+                base =
+                    z * rw + x0
 
-        stepCell x z ( visited, rects ) =
-            if Set.member (key x z) visited then
-                ( visited, rects )
+                go dx v =
+                    if dx >= w then
+                        v
+
+                    else
+                        go (dx + 1) (Array.set (base + dx) True v)
+            in
+            go 0 vis
+
+        markRect x0 z0 w d vis =
+            let
+                go dz v =
+                    if dz >= d then
+                        v
+
+                    else
+                        go (dz + 1) (markRow x0 w (z0 + dz) v)
+            in
+            go 0 vis
+
+        step x z vis rects =
+            if z >= rd then
+                List.reverse rects
+
+            else if x >= rw then
+                step 0 (z + 1) vis rects
+
+            else if isVisited x z vis then
+                step (x + 1) z vis rects
 
             else
-                case cellAt x z grid of
+                case getValue x z of
                     Nothing ->
-                        ( visited, rects )
+                        step (x + 1) z vis rects
 
                     Just target ->
                         let
                             w =
-                                maxWidth x z target visited
+                                maxWidth x z target vis
 
                             d =
-                                maxDepth x z w target visited
-
-                            rect =
-                                { x0 = x, z0 = z, w = w, d = d, plates = target.plates, tier = target.tier }
+                                maxDepth x z w target vis
                         in
-                        ( markRect x z w d visited, rect :: rects )
-
-        stepRow z state =
-            List.foldl (\x acc -> stepCell x z acc) state (List.range 0 (rw - 1))
+                        step (x + w) z (markRect x z w d vis) ({ x0 = x, z0 = z, w = w, d = d, value = target } :: rects)
     in
-    List.foldl stepRow ( Set.empty, [] ) (List.range 0 (rd - 1))
-        |> Tuple.second
-        |> List.reverse
+    step 0 0 (Array.repeat (rw * rd) False) []
+
+
+mergeRects : Grid -> List Rect
+mergeRects grid =
+    greedyMerge (rotatedWidth grid) (rotatedDepth grid) (\x z -> cellAt x z grid)
+        |> List.map
+            (\r ->
+                { x0 = r.x0
+                , z0 = r.z0
+                , w = r.w
+                , d = r.d
+                , plates = r.value.plates
+                , tier = r.value.tier
+                }
+            )
 
 
 tierColor : IslandPalette -> Tier -> Vec3
@@ -1032,10 +1075,17 @@ toTrianglesWithPiers pierBearings palette isl grid =
             pierAnchorSet isl grid pierBearings
 
         surfaceArray =
-            List.concatMap
-                (\z -> List.map (\x -> surfaceAtCell pierAnchors isl grid x z) (List.range 0 (rw - 1)))
-                (List.range 0 (rd - 1))
-                |> Array.fromList
+            Array.initialize (rw * rd)
+                (\idx ->
+                    let
+                        z =
+                            idx // rw
+
+                        x =
+                            idx - z * rw
+                    in
+                    surfaceAtCell pierAnchors isl grid x z
+                )
 
         surfaceOf x z =
             if x < 0 || x >= rw || z < 0 || z >= rd then
@@ -1057,73 +1107,15 @@ toTrianglesWithPiers pierBearings palette isl grid =
                     Nothing
 
         mergeFlatRects =
-            let
-                key x z =
-                    z * rw + x
-
-                matches x z target visited =
-                    not (Set.member (key x z) visited) && flatTarget x z == Just target
-
-                maxWidth x0 z target visited =
-                    let
-                        go x =
-                            if x < rw && matches x z target visited then
-                                go (x + 1)
-
-                            else
-                                x - x0
-                    in
-                    go x0
-
-                rowMatches x0 w z target visited =
-                    List.all (\dx -> matches (x0 + dx) z target visited) (List.range 0 (w - 1))
-
-                maxDepth x0 z0 w target visited =
-                    let
-                        go z =
-                            if z < rd && rowMatches x0 w z target visited then
-                                go (z + 1)
-
-                            else
-                                z - z0
-                    in
-                    go z0
-
-                markRect x0 z0 w d visited =
-                    List.foldl
-                        (\dz acc ->
-                            List.foldl (\dx s -> Set.insert (key (x0 + dx) (z0 + dz)) s) acc (List.range 0 (w - 1))
-                        )
-                        visited
-                        (List.range 0 (d - 1))
-
-                stepCell x z ( visited, rects ) =
-                    if Set.member (key x z) visited then
-                        ( visited, rects )
-
-                    else
-                        case flatTarget x z of
-                            Nothing ->
-                                ( visited, rects )
-
-                            Just (( plates, tier, isTiled ) as target) ->
-                                let
-                                    w =
-                                        maxWidth x z target visited
-
-                                    d =
-                                        maxDepth x z w target visited
-
-                                    rect =
-                                        { x0 = x, z0 = z, w = w, d = d, plates = plates, tier = tier }
-                                in
-                                ( markRect x z w d visited, ( rect, isTiled ) :: rects )
-
-                stepRow z state =
-                    List.foldl (\x acc -> stepCell x z acc) state (List.range 0 (rw - 1))
-            in
-            List.foldl stepRow ( Set.empty, [] ) (List.range 0 (rd - 1))
-                |> Tuple.second
+            greedyMerge rw rd flatTarget
+                |> List.map
+                    (\r ->
+                        let
+                            ( plates, tier, isTiled ) =
+                                r.value
+                        in
+                        ( { x0 = r.x0, z0 = r.z0, w = r.w, d = r.d, plates = plates, tier = tier }, isTiled )
+                    )
 
         topTris ( rect, isTiled ) =
             let
@@ -1195,127 +1187,147 @@ toTrianglesWithPiers pierBearings palette isl grid =
                 Nothing ->
                     max seaY (heightOfPlates isl 0)
 
-        slopeCellTris rx rz =
+        emitSlopeRun xStart xEnd zStart zEnd { dir, tier, yTop, yBot } =
+            let
+                x0 =
+                    worldX xStart
+
+                x1 =
+                    worldX xEnd
+
+                z0 =
+                    worldZ zStart
+
+                z1 =
+                    worldZ zEnd
+
+                dy =
+                    yTop - yBot
+
+                col =
+                    tierColor palette tier
+
+                slopeSpec =
+                    case dir of
+                        South ->
+                            { y00 = yTop
+                            , y01 = yBot
+                            , y11 = yBot
+                            , y10 = yTop
+                            , normal = Vec3.normalize (vec3 0 stepZ dy)
+                            }
+
+                        North ->
+                            { y00 = yBot
+                            , y01 = yTop
+                            , y11 = yTop
+                            , y10 = yBot
+                            , normal = Vec3.normalize (vec3 0 stepZ -dy)
+                            }
+
+                        East ->
+                            { y00 = yTop
+                            , y01 = yTop
+                            , y11 = yBot
+                            , y10 = yBot
+                            , normal = Vec3.normalize (vec3 dy stepX 0)
+                            }
+
+                        West ->
+                            { y00 = yBot
+                            , y01 = yBot
+                            , y11 = yTop
+                            , y10 = yTop
+                            , normal = Vec3.normalize (vec3 -dy stepX 0)
+                            }
+
+                sv x y z =
+                    { position = vec3 x y z, normal = slopeSpec.normal, color = col, studs = 0 }
+
+                p00 =
+                    sv x0 slopeSpec.y00 z0
+
+                p01 =
+                    sv x0 slopeSpec.y01 z1
+
+                p11 =
+                    sv x1 slopeSpec.y11 z1
+
+                p10 =
+                    sv x1 slopeSpec.y10 z0
+
+                sameSlope nx nz =
+                    surfaceOf nx nz
+                        == Just (Sloped dir)
+                        && abs (slopeBottomY dir nx nz - yBot)
+                        < 1.0e-5
+                        && (cellAt nx nz grid
+                                |> Maybe.map (\nc -> abs (heightOfPlates isl nc.plates - yTop) < 1.0e-5)
+                                |> Maybe.withDefault False
+                           )
+
+                nbColor nx nz =
+                    cellAt nx nz grid
+                        |> Maybe.map (.tier >> tierColor palette)
+                        |> Maybe.withDefault col
+
+                cheekTri nx nz nVec pa pb pc =
+                    if sameSlope nx nz then
+                        []
+
+                    else
+                        let
+                            cc =
+                                nbColor nx nz
+
+                            cv p =
+                                { position = p, normal = nVec, color = cc, studs = 0 }
+                        in
+                        [ ( cv pa, cv pb, cv pc ) ]
+
+                cheeks =
+                    case dir of
+                        South ->
+                            cheekTri (xStart - 1) zStart (vec3 -1 0 0) (vec3 x0 yTop z0) (vec3 x0 yBot z1) (vec3 x0 yTop z1)
+                                ++ cheekTri xEnd zStart (vec3 1 0 0) (vec3 x1 yTop z0) (vec3 x1 yTop z1) (vec3 x1 yBot z1)
+
+                        North ->
+                            cheekTri (xStart - 1) zStart (vec3 -1 0 0) (vec3 x0 yTop z1) (vec3 x0 yTop z0) (vec3 x0 yBot z0)
+                                ++ cheekTri xEnd zStart (vec3 1 0 0) (vec3 x1 yTop z1) (vec3 x1 yBot z0) (vec3 x1 yTop z0)
+
+                        East ->
+                            cheekTri xStart (zStart - 1) (vec3 0 0 -1) (vec3 x0 yTop z0) (vec3 x1 yTop z0) (vec3 x1 yBot z0)
+                                ++ cheekTri xStart zEnd (vec3 0 0 1) (vec3 x0 yTop z1) (vec3 x1 yBot z1) (vec3 x1 yTop z1)
+
+                        West ->
+                            cheekTri xStart (zStart - 1) (vec3 0 0 -1) (vec3 x1 yTop z0) (vec3 x0 yBot z0) (vec3 x0 yTop z0)
+                                ++ cheekTri xStart zEnd (vec3 0 0 1) (vec3 x1 yTop z1) (vec3 x0 yTop z1) (vec3 x0 yBot z1)
+            in
+            ( p00, p01, p11 ) :: ( p00, p11, p10 ) :: cheeks
+
+        slopeSpecNS rz rx =
             case ( cellAt rx rz grid, surfaceOf rx rz ) of
                 ( Just c, Just (Sloped dir) ) ->
-                    let
-                        x0 =
-                            worldX rx
+                    if dir == South || dir == North then
+                        Just { dir = dir, tier = c.tier, yTop = heightOfPlates isl c.plates, yBot = slopeBottomY dir rx rz }
 
-                        x1 =
-                            worldX (rx + 1)
-
-                        z0 =
-                            worldZ rz
-
-                        z1 =
-                            worldZ (rz + 1)
-
-                        yTop =
-                            heightOfPlates isl c.plates
-
-                        yBot =
-                            slopeBottomY dir rx rz
-
-                        dy =
-                            yTop - yBot
-
-                        col =
-                            tierColor palette c.tier
-
-                        slopeSpec =
-                            case dir of
-                                South ->
-                                    { y00 = yTop
-                                    , y01 = yBot
-                                    , y11 = yBot
-                                    , y10 = yTop
-                                    , normal = Vec3.normalize (vec3 0 stepZ dy)
-                                    }
-
-                                North ->
-                                    { y00 = yBot
-                                    , y01 = yTop
-                                    , y11 = yTop
-                                    , y10 = yBot
-                                    , normal = Vec3.normalize (vec3 0 stepZ -dy)
-                                    }
-
-                                East ->
-                                    { y00 = yTop
-                                    , y01 = yTop
-                                    , y11 = yBot
-                                    , y10 = yBot
-                                    , normal = Vec3.normalize (vec3 dy stepX 0)
-                                    }
-
-                                West ->
-                                    { y00 = yBot
-                                    , y01 = yBot
-                                    , y11 = yTop
-                                    , y10 = yTop
-                                    , normal = Vec3.normalize (vec3 -dy stepX 0)
-                                    }
-
-                        sv x y z =
-                            { position = vec3 x y z, normal = slopeSpec.normal, color = col, studs = 0 }
-
-                        p00 =
-                            sv x0 slopeSpec.y00 z0
-
-                        p01 =
-                            sv x0 slopeSpec.y01 z1
-
-                        p11 =
-                            sv x1 slopeSpec.y11 z1
-
-                        p10 =
-                            sv x1 slopeSpec.y10 z0
-
-                        sameSlope nx nz =
-                            surfaceOf nx nz == Just (Sloped dir) && abs (slopeBottomY dir nx nz - yBot) < 1.0e-5
-
-                        nbColor nx nz =
-                            cellAt nx nz grid
-                                |> Maybe.map (.tier >> tierColor palette)
-                                |> Maybe.withDefault col
-
-                        cheekTri nx nz nVec pa pb pc =
-                            if sameSlope nx nz then
-                                []
-
-                            else
-                                let
-                                    cc =
-                                        nbColor nx nz
-
-                                    cv p =
-                                        { position = p, normal = nVec, color = cc, studs = 0 }
-                                in
-                                [ ( cv pa, cv pb, cv pc ) ]
-
-                        cheeks =
-                            case dir of
-                                South ->
-                                    cheekTri (rx - 1) rz (vec3 1 0 0) (vec3 x0 yTop z0) (vec3 x0 yTop z1) (vec3 x0 yBot z1)
-                                        ++ cheekTri (rx + 1) rz (vec3 -1 0 0) (vec3 x1 yTop z0) (vec3 x1 yBot z1) (vec3 x1 yTop z1)
-
-                                North ->
-                                    cheekTri (rx - 1) rz (vec3 1 0 0) (vec3 x0 yTop z1) (vec3 x0 yBot z0) (vec3 x0 yTop z0)
-                                        ++ cheekTri (rx + 1) rz (vec3 -1 0 0) (vec3 x1 yTop z1) (vec3 x1 yTop z0) (vec3 x1 yBot z0)
-
-                                East ->
-                                    cheekTri rx (rz - 1) (vec3 0 0 1) (vec3 x0 yTop z0) (vec3 x1 yBot z0) (vec3 x1 yTop z0)
-                                        ++ cheekTri rx (rz + 1) (vec3 0 0 -1) (vec3 x0 yTop z1) (vec3 x1 yTop z1) (vec3 x1 yBot z1)
-
-                                West ->
-                                    cheekTri rx (rz - 1) (vec3 0 0 1) (vec3 x1 yTop z0) (vec3 x0 yTop z0) (vec3 x0 yBot z0)
-                                        ++ cheekTri rx (rz + 1) (vec3 0 0 -1) (vec3 x1 yTop z1) (vec3 x0 yBot z1) (vec3 x0 yTop z1)
-                    in
-                    ( p00, p01, p11 ) :: ( p00, p11, p10 ) :: cheeks
+                    else
+                        Nothing
 
                 _ ->
-                    []
+                    Nothing
+
+        slopeSpecEW rx rz =
+            case ( cellAt rx rz grid, surfaceOf rx rz ) of
+                ( Just c, Just (Sloped dir) ) ->
+                    if dir == East || dir == West then
+                        Just { dir = dir, tier = c.tier, yTop = heightOfPlates isl c.plates, yBot = slopeBottomY dir rx rz }
+
+                    else
+                        Nothing
+
+                _ ->
+                    Nothing
 
         wallFor rx rz nx nz =
             case cellAt rx rz grid of
@@ -1535,7 +1547,8 @@ toTrianglesWithPiers pierBearings palette isl grid =
             List.concatMap topTris mergeFlatRects
 
         slopeTriangles =
-            List.concatMap (\z -> List.concatMap (\x -> slopeCellTris x z) (List.range 0 (rw - 1))) (List.range 0 (rd - 1))
+            List.concatMap (\z -> scanRuns rw (slopeSpecNS z) (\xStart xEnd spec -> emitSlopeRun xStart xEnd z (z + 1) spec)) (List.range 0 (rd - 1))
+                ++ List.concatMap (\x -> scanRuns rd (slopeSpecEW x) (\zStart zEnd spec -> emitSlopeRun x (x + 1) zStart zEnd spec)) (List.range 0 (rw - 1))
 
         nsWallTris =
             List.concatMap (\z -> emitNorthZ z ++ emitSouthZ z) (List.range 0 (rd - 1))
@@ -1546,8 +1559,8 @@ toTrianglesWithPiers pierBearings palette isl grid =
     topTriangles ++ slopeTriangles ++ nsWallTris ++ ewWallTris
 
 
-{-| Generate real 3D 8-sided cylindrical LEGO studs (`6 LDU` radius = `0.21 m`,
-`4 LDU` height = `0.14 m`, 22 triangles per stud) on every `Studded` cell top
+{-| Generate real 3D 6-sided cylindrical LEGO studs (`6 LDU` radius = `0.21 m`,
+`4 LDU` height = `0.14 m`, 16 triangles per stud) on every `Studded` cell top
 in island-local space (omitting `Tiled` and `Sloped` cells).
 -}
 studTriangles : IslandPalette -> Island -> Grid -> List ( IslandVertex, IslandVertex, IslandVertex )
@@ -1614,35 +1627,32 @@ studTrianglesWithPiers pierBearings palette isl grid =
                 Hill ->
                     colHill
 
-        s45 =
-            sqrt 0.5
+        s60 =
+            sqrt 3 * 0.5
 
-        rDiag =
-            studRadius * s45
+        rHalf =
+            studRadius * 0.5
+
+        rSin =
+            studRadius * s60
 
         n0 =
             vec3 1 0 0
 
         n1 =
-            vec3 s45 0 -s45
+            vec3 0.5 0 -s60
 
         n2 =
-            vec3 0 0 -1
+            vec3 -0.5 0 -s60
 
         n3 =
-            vec3 -s45 0 -s45
-
-        n4 =
             vec3 -1 0 0
 
+        n4 =
+            vec3 -0.5 0 s60
+
         n5 =
-            vec3 -s45 0 s45
-
-        n6 =
-            vec3 0 0 1
-
-        n7 =
-            vec3 s45 0 s45
+            vec3 0.5 0 s60
 
         upNormal =
             vec3 0 1 0
@@ -1652,108 +1662,82 @@ studTrianglesWithPiers pierBearings palette isl grid =
                 yTop =
                     y + studHeight
 
-                p0 =
+                xPos =
                     cx + studRadius
 
-                p1 =
-                    cx + rDiag
+                xRight =
+                    cx + rHalf
 
-                p3 =
-                    cx - rDiag
+                xLeft =
+                    cx - rHalf
 
-                p4 =
+                xNeg =
                     cx - studRadius
 
-                q1 =
-                    cz - rDiag
+                zTop =
+                    cz - rSin
 
-                q2 =
-                    cz - studRadius
-
-                q5 =
-                    cz + rDiag
-
-                q6 =
-                    cz + studRadius
+                zBot =
+                    cz + rSin
 
                 t0 =
-                    { position = vec3 p0 yTop cz, normal = upNormal, color = col, studs = 1 }
+                    { position = vec3 xPos yTop cz, normal = upNormal, color = col, studs = 1 }
 
                 t1 =
-                    { position = vec3 p1 yTop q1, normal = upNormal, color = col, studs = 1 }
+                    { position = vec3 xRight yTop zTop, normal = upNormal, color = col, studs = 1 }
 
                 t2 =
-                    { position = vec3 cx yTop q2, normal = upNormal, color = col, studs = 1 }
+                    { position = vec3 xLeft yTop zTop, normal = upNormal, color = col, studs = 1 }
 
                 t3 =
-                    { position = vec3 p3 yTop q1, normal = upNormal, color = col, studs = 1 }
+                    { position = vec3 xNeg yTop cz, normal = upNormal, color = col, studs = 1 }
 
                 t4 =
-                    { position = vec3 p4 yTop cz, normal = upNormal, color = col, studs = 1 }
+                    { position = vec3 xLeft yTop zBot, normal = upNormal, color = col, studs = 1 }
 
                 t5 =
-                    { position = vec3 p3 yTop q5, normal = upNormal, color = col, studs = 1 }
-
-                t6 =
-                    { position = vec3 cx yTop q6, normal = upNormal, color = col, studs = 1 }
-
-                t7 =
-                    { position = vec3 p1 yTop q5, normal = upNormal, color = col, studs = 1 }
+                    { position = vec3 xRight yTop zBot, normal = upNormal, color = col, studs = 1 }
 
                 b0 =
-                    { position = vec3 p0 y cz, normal = n0, color = col, studs = 0 }
+                    { position = vec3 xPos y cz, normal = n0, color = col, studs = 0 }
 
                 b1 =
-                    { position = vec3 p1 y q1, normal = n1, color = col, studs = 0 }
+                    { position = vec3 xRight y zTop, normal = n1, color = col, studs = 0 }
 
                 b2 =
-                    { position = vec3 cx y q2, normal = n2, color = col, studs = 0 }
+                    { position = vec3 xLeft y zTop, normal = n2, color = col, studs = 0 }
 
                 b3 =
-                    { position = vec3 p3 y q1, normal = n3, color = col, studs = 0 }
+                    { position = vec3 xNeg y cz, normal = n3, color = col, studs = 0 }
 
                 b4 =
-                    { position = vec3 p4 y cz, normal = n4, color = col, studs = 0 }
+                    { position = vec3 xLeft y zBot, normal = n4, color = col, studs = 0 }
 
                 b5 =
-                    { position = vec3 p3 y q5, normal = n5, color = col, studs = 0 }
-
-                b6 =
-                    { position = vec3 cx y q6, normal = n6, color = col, studs = 0 }
-
-                b7 =
-                    { position = vec3 p1 y q5, normal = n7, color = col, studs = 0 }
+                    { position = vec3 xRight y zBot, normal = n5, color = col, studs = 0 }
 
                 s0 =
-                    { position = vec3 p0 yTop cz, normal = n0, color = col, studs = 0 }
+                    { position = vec3 xPos yTop cz, normal = n0, color = col, studs = 0 }
 
                 s1 =
-                    { position = vec3 p1 yTop q1, normal = n1, color = col, studs = 0 }
+                    { position = vec3 xRight yTop zTop, normal = n1, color = col, studs = 0 }
 
                 s2 =
-                    { position = vec3 cx yTop q2, normal = n2, color = col, studs = 0 }
+                    { position = vec3 xLeft yTop zTop, normal = n2, color = col, studs = 0 }
 
                 s3 =
-                    { position = vec3 p3 yTop q1, normal = n3, color = col, studs = 0 }
+                    { position = vec3 xNeg yTop cz, normal = n3, color = col, studs = 0 }
 
                 s4 =
-                    { position = vec3 p4 yTop cz, normal = n4, color = col, studs = 0 }
+                    { position = vec3 xLeft yTop zBot, normal = n4, color = col, studs = 0 }
 
                 s5 =
-                    { position = vec3 p3 yTop q5, normal = n5, color = col, studs = 0 }
-
-                s6 =
-                    { position = vec3 cx yTop q6, normal = n6, color = col, studs = 0 }
-
-                s7 =
-                    { position = vec3 p1 yTop q5, normal = n7, color = col, studs = 0 }
+                    { position = vec3 xRight yTop zBot, normal = n5, color = col, studs = 0 }
             in
             ( t0, t1, t2 )
                 :: ( t0, t2, t3 )
                 :: ( t0, t3, t4 )
                 :: ( t0, t4, t5 )
-                :: ( t0, t5, t6 )
-                :: ( t0, t6, t7 )
                 :: ( b0, b1, s1 )
                 :: ( b0, s1, s0 )
                 :: ( b1, b2, s2 )
@@ -1764,12 +1748,8 @@ studTrianglesWithPiers pierBearings palette isl grid =
                 :: ( b3, s4, s3 )
                 :: ( b4, b5, s5 )
                 :: ( b4, s5, s4 )
-                :: ( b5, b6, s6 )
-                :: ( b5, s6, s5 )
-                :: ( b6, b7, s7 )
-                :: ( b6, s7, s6 )
-                :: ( b7, b0, s0 )
-                :: ( b7, s0, s7 )
+                :: ( b5, b0, s0 )
+                :: ( b5, s0, s5 )
                 :: acc
 
         stepCell ix iz acc =

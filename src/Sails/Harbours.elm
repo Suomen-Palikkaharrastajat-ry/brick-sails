@@ -9,6 +9,7 @@ module Sails.Harbours exposing
     , hitsLeft
     , hitsToDestroy
     , intactFootprints
+    , intactFrom
     , isWrecked
     , ram
     , ramSpeed
@@ -180,11 +181,18 @@ footprints course =
     List.filterMap (\wp -> footprint course.islands wp |> Maybe.map (Tuple.pair wp.index)) course.waypoints
 
 
+{-| The piers still standing from a precomputed `footprints` list.
+-}
+intactFrom : Damage -> List ( Int, Footprint ) -> List ( Int, Footprint )
+intactFrom damage all =
+    List.filter (\( i, _ ) -> not (isWrecked damage i)) all
+
+
 {-| The piers still standing.
 -}
 intactFootprints : Damage -> Course -> List ( Int, Footprint )
 intactFootprints damage course =
-    List.filter (\( i, _ ) -> not (isWrecked damage i)) (footprints course)
+    intactFrom damage (footprints course)
 
 
 {-| Whether harbour `index` has been smashed.

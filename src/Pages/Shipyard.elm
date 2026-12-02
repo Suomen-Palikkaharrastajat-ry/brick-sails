@@ -25,6 +25,7 @@ import Html.Attributes as Attr
 import Html.Events exposing (onBlur, onClick, onInput)
 import I18n exposing (Language)
 import Json.Decode as Decode
+import Sails.Chart as Chart
 import Sails.Difficulty as Difficulty exposing (Difficulty)
 import Sails.I18n as T
 import Sails.MenuIcons as MenuIcons
@@ -462,6 +463,7 @@ viewTrackSection cfg =
                 , span [ Attr.class "w-px h-8 bg-white/15 mx-1", Attr.attribute "aria-hidden" "true" ] []
                 , difficultyButton cfg.language cfg.difficulty cfg.actions.onPickDifficulty
                 ]
+            , Chart.view (T.nauticalChartLabel cfg.language) (Chart.fromMap world)
             , div [ Attr.class "flex items-center justify-end gap-1.5 pt-1", Attr.attribute "data-testid" "track-seed-row" ]
                 [ if cfg.seedEditing then
                     input

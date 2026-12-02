@@ -378,7 +378,9 @@ waterVertexShader =
             float k2 = 6.28318 / 22.0;
             float k0 = 6.28318 / 64.0;
             float kg = 6.28318 / 150.0;
-            float grp = 1.0 + 0.5 * pow(max(0.0, sin(kg * (p.y * 0.9 + p.x * 0.4) - kg * 1.5 * t)), 4.0);
+            float g = max(0.0, sin(kg * (p.y * 0.9 + p.x * 0.4) - kg * 1.5 * t));
+            float g2 = g * g;
+            float grp = 1.0 + 0.5 * g2 * g2;
             return u_sea * grp * (0.22 * sin(k1 * (p.y * 0.9 + p.x * 0.4) - k1 * 3.0 * t)
                                 + 0.10 * sin(k2 * (p.x * 0.8 - p.y * 0.5) - k2 * 2.4 * t))
                  + 0.45 * max(0.0, u_sea - 1.0) * sin(k0 * (p.x * 0.3 + p.y * 0.95) - k0 * 4.2 * t);
@@ -417,7 +419,9 @@ waterVertexShader =
             float a1 = k1 * (q.y * 0.9 + q.x * 0.4) - k1 * 3.0 * u_time;
             float a2 = k2 * (q.x * 0.8 - q.y * 0.5) - k2 * 2.4 * u_time;
             float a0 = k0 * (q.x * 0.3 + q.y * 0.95) - k0 * 4.2 * u_time;
-            float s = u_sea * (1.0 + 0.5 * pow(max(0.0, sin(kg * (q.y * 0.9 + q.x * 0.4) - kg * 1.5 * u_time)), 4.0));
+            float sg = max(0.0, sin(kg * (q.y * 0.9 + q.x * 0.4) - kg * 1.5 * u_time));
+            float sg2 = sg * sg;
+            float s = u_sea * (1.0 + 0.5 * sg2 * sg2);
             float storm = 0.45 * max(0.0, u_sea - 1.0);
             float dx = s * (0.22 * k1 * 0.4 * cos(a1) + 0.10 * k2 * 0.8 * cos(a2)) + storm * k0 * 0.3 * cos(a0);
             float dz = s * (0.22 * k1 * 0.9 * cos(a1) - 0.10 * k2 * 0.5 * cos(a2)) + storm * k0 * 0.95 * cos(a0);
@@ -491,47 +495,66 @@ waterFragmentShader =
             // 1. Underlying blue studded plates (seen softly through the tiles).
             vec3 plateCol = v_color;
             float underLight = 1.0;
-
-            vec2 c = fract(uv) - 0.5;
-            float d = length(c);
-            float studTop = 1.0 - smoothstep(0.26, 0.31, d);
-            float studShadow = (1.0 - smoothstep(0.26, 0.34, length(c + sunXZ * 0.14))) * (1.0 - studTop);
-            float studRim = smoothstep(0.18, 0.29, d) * studTop * max(0.0, dot(c / max(d, 0.001), sunXZ));
-            underLight *= 1.0 - 0.22 * studShadow * studFade;
-            underLight *= 1.0 - 0.14 * smoothstep(0.25, 0.3, d) * (1.0 - smoothstep(0.3, 0.35, d)) * studFade;
-            float underHighlight = studTop * (0.04 + 0.14 * studRim) * studFade;
+            float underHighlight = 0.0;
+            if (studFade > 0.001) {
+                vec2 c = fract(uv) - 0.5;
+                float d = length(c);
+                float studTop = 1.0 - smoothstep(0.26, 0.31, d);
+                float studShadow = (1.0 - smoothstep(0.26, 0.34, length(c + sunXZ * 0.14))) * (1.0 - studTop);
+                float studRim = smoothstep(0.18, 0.29, d) * studTop * max(0.0, dot(c / max(d, 0.001), sunXZ));
+                underLight *= 1.0 - 0.22 * studShadow * studFade;
+                underLight *= 1.0 - 0.14 * smoothstep(0.25, 0.3, d) * (1.0 - smoothstep(0.3, 0.35, d)) * studFade;
+                underHighlight = studTop * (0.04 + 0.14 * studRim) * studFade;
+            }
 
             // 2. Bright translucent 1 x 2 tiles in running bond on top.
-            float row = floor(uv.y);
-            float tx = uv.x + mod(row, 2.0) * 1.0;
-            vec2 tileId = vec2(floor(tx / 2.0), row);
-            float tileHash = hash(tileId + 13.0);
-            float tileHash2 = hash(tileId + 41.0);
-            vec2 inTile = vec2(tx - tileId.x * 2.0, uv.y - row);
-            float tileEdge = min(min(inTile.x, 2.0 - inTile.x), min(inTile.y, 1.0 - inTile.y));
+            float light = underLight;
+            vec3 col = mix(plateCol, mix(plateCol, vec3(0.72, 0.96, 1.0), 0.45), 0.52);
+            float bevel = 0.0;
+            vec3 tileN = n;
+            if (tileFade > 0.001) {
+                float row = floor(uv.y);
+                float tx = uv.x + mod(row, 2.0) * 1.0;
+                vec2 tileId = vec2(floor(tx / 2.0), row);
+                float tileHash = hash(tileId + 13.0);
+                float tileHash2 = hash(tileId + 41.0);
+                vec2 inTile = vec2(tx - tileId.x * 2.0, uv.y - row);
+                float tileEdge = min(min(inTile.x, 2.0 - inTile.x), min(inTile.y, 1.0 - inTile.y));
 
-            float tileSeam = mix(0.84, 1.0, smoothstep(0.02, 0.07, tileEdge));
-            float bevel = smoothstep(0.03, 0.07, tileEdge) * (1.0 - smoothstep(0.07, 0.16, tileEdge));
-            float light = underLight * mix(1.0, tileSeam, tileFade);
+                float tileSeam = mix(0.84, 1.0, smoothstep(0.02, 0.07, tileEdge));
+                bevel = smoothstep(0.03, 0.07, tileEdge) * (1.0 - smoothstep(0.07, 0.16, tileEdge));
+                light *= mix(1.0, tileSeam, tileFade);
 
-            // Translucent tint + brighter edge refraction over the blue plate underneath.
-            vec3 transTint = mix(plateCol, vec3(0.72, 0.96, 1.0), 0.38 + 0.14 * tileHash);
-            vec3 col = mix(plateCol, transTint, 0.52 + 0.18 * tileFade);
-            col += vec3(0.09, 0.12, 0.14) * bevel * tileFade;
+                // Translucent tint + brighter edge refraction over the blue plate underneath.
+                vec3 transTint = mix(plateCol, vec3(0.72, 0.96, 1.0), 0.38 + 0.14 * tileHash);
+                col = mix(plateCol, transTint, 0.52 + 0.18 * tileFade);
+                col += vec3(0.09, 0.12, 0.14) * bevel * tileFade;
 
-            // Micro-tilted normal per tile so translucent tiles catch distinct glints.
-            vec3 tileN = normalize(n + vec3((tileHash - 0.5) * 0.11, 0.0, (tileHash2 - 0.5) * 0.11) * tileFade);
+                // Micro-tilted normal per tile so translucent tiles catch distinct glints.
+                tileN = normalize(n + vec3((tileHash - 0.5) * 0.11, 0.0, (tileHash2 - 0.5) * 0.11) * tileFade);
+            }
             vec3 viewDir = normalize(u_eyePos - v_worldPos);
             float hemi = clamp(tileN.y * 0.5 + 0.5, 0.0, 1.0);
             vec3 amb = mix(u_groundAmbient, u_skyAmbient, hemi) * 0.46;
             float diff = max(dot(tileN, sun), 0.0) * 0.72;
             vec3 halfDir = normalize(sun + viewDir);
             float ndoth = max(dot(tileN, halfDir), 0.0);
-            float spec = pow(ndoth, 110.0) * 0.52 + pow(ndoth, 18.0) * 0.16;
-            float bevelGlint = bevel * (0.1 + 0.18 * pow(ndoth, 12.0)) * tileFade;
+            float n2 = ndoth * ndoth;
+            float n4 = n2 * n2;
+            float n8 = n4 * n4;
+            float n12 = n8 * n4;
+            float n16 = n8 * n8;
+            float n18 = n16 * n2;
+            float n32 = n16 * n16;
+            float n64 = n32 * n32;
+            float n110 = n64 * n32 * n12 * n2;
+            float spec = n110 * 0.52 + n18 * 0.16;
+            float bevelGlint = bevel * (0.1 + 0.18 * n12) * tileFade;
             vec3 lit = col * (amb + vec3(0.34 + diff)) * light + vec3(underHighlight * 0.65 + spec + bevelGlint);
 
-            float fresnel = u_gloss * pow(1.0 - max(dot(tileN, viewDir), 0.0), 3.5);
+            float f1 = 1.0 - max(dot(tileN, viewDir), 0.0);
+            float f2 = f1 * f1;
+            float fresnel = u_gloss * f2 * f1 * sqrt(f1);
             lit = mix(lit, u_skyAmbient, clamp(fresnel, 0.0, 0.62));
 
             float fog = smoothstep(u_fogNear, u_fogFar, dist) * u_fogMax;
@@ -626,14 +649,14 @@ islandFragmentShader =
             float light = 1.0;
 
             float wallFactor = 1.0 - upward;
-            if (wallFactor > 0.05) {
+            if (wallFactor > 0.05 && dist < 180.0) {
                 float brickH = 0.28;
                 float brickY = mod(v_worldPos.y, brickH) / brickH;
                 float mortar = smoothstep(0.04, 0.08, brickY) * (1.0 - smoothstep(0.92, 0.96, brickY));
                 light *= mix(1.0, 0.78 + 0.22 * mortar, wallFactor);
             }
 
-            if (upward > 0.5 && v_studs < 0.5) {
+            if (upward > 0.5 && v_studs < 0.5 && dist < 180.0) {
                 float pitch = 0.70;
                 vec2 studCoord = v_worldPos.xz / pitch;
                 float row = floor(studCoord.y);
@@ -655,10 +678,19 @@ islandFragmentShader =
             float diff = max(dot(n, sun), 0.0) * 0.72;
             vec3 halfDir = normalize(sun + viewDir);
             float ndoth = max(dot(n, halfDir), 0.0);
-            float spec = pow(ndoth, 96.0) * 0.35 + pow(ndoth, 16.0) * 0.15;
+            float n2 = ndoth * ndoth;
+            float n4 = n2 * n2;
+            float n8 = n4 * n4;
+            float n16 = n8 * n8;
+            float n32 = n16 * n16;
+            float n64 = n32 * n32;
+            float n96 = n64 * n32;
+            float spec = n96 * 0.35 + n16 * 0.15;
             vec3 lit = col * (amb + vec3(0.32 + diff)) * light + vec3(spec);
 
-            float fresnel = u_gloss * pow(1.0 - max(dot(n, viewDir), 0.0), 4.0);
+            float f1 = 1.0 - max(dot(n, viewDir), 0.0);
+            float f2 = f1 * f1;
+            float fresnel = u_gloss * f2 * f2;
             lit = mix(lit, u_skyAmbient, clamp(fresnel, 0.0, 0.6));
 
             float fog = smoothstep(u_fogNear, u_fogFar, dist) * u_fogMax;
@@ -830,7 +862,13 @@ propFragmentShader =
             vec3 L = normalize(u_sunDir);
             float diff = max(0.0, dot(N, L)) * (1.0 - 0.7 * u_gloom);
             vec3 H = normalize(L + V);
-            float spec = pow(max(0.0, dot(N, H)), 32.0) * 0.25 * (1.0 - u_gloom);
+            float h1 = max(0.0, dot(N, H));
+            float h2 = h1 * h1;
+            float h4 = h2 * h2;
+            float h8 = h4 * h4;
+            float h16 = h8 * h8;
+            float h32 = h16 * h16;
+            float spec = h32 * 0.25 * (1.0 - u_gloom);
             vec3 col = v_color * (0.55 - 0.15 * u_gloom + 0.55 * diff + 0.6 * u_flash) + vec3(spec);
             float dist = length(v_worldPos - u_eyePos);
             // The same fog as the sea and the brick-built props.

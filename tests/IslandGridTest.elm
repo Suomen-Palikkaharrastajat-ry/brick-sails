@@ -177,7 +177,7 @@ suite =
                     , \_ -> Expect.within (Expect.Absolute 1.0e-9) (toFloat brickGrid.width * IslandGrid.studPitch) span
                     ]
                     ()
-        , test "studTriangles emits 22 CCW outward triangles per occupied cell at 0.21 m radius and 0.14 m height" <|
+        , test "studTriangles emits 16 CCW outward triangles per occupied cell at 0.21 m radius and 0.14 m height" <|
             \_ ->
                 let
                     palette =
@@ -204,10 +204,10 @@ suite =
                             geomN =
                                 Vec3.normalize (Vec3.cross (Vec3.sub b.position a.position) (Vec3.sub c.position a.position))
                         in
-                        Vec3.dot geomN a.normal > 0.9
+                        Vec3.dot geomN a.normal > 0.85
 
                     expectedTops =
-                        studdedCount * 6
+                        studdedCount * 4
 
                     actualTops =
                         studTris
@@ -225,7 +225,7 @@ suite =
                             |> Maybe.withDefault 0
                 in
                 Expect.all
-                    [ \_ -> Expect.equal (studdedCount * 22) (List.length studTris)
+                    [ \_ -> Expect.equal (studdedCount * 16) (List.length studTris)
                     , \_ -> Expect.greaterThan 0 studdedCount
                     , \_ -> Expect.equal expectedTops actualTops
                     , \_ -> Expect.equal True (List.all validStudTri studTris)
@@ -376,6 +376,50 @@ suite =
                     [ \_ -> Expect.within (Expect.Absolute 1.0e-9) 0 pier.bearing
                     , \_ -> Expect.within (Expect.Absolute 1.0e-9) pier.shoreY (pier.y + 48 * Scenery.metersPerLdu)
                     , \_ -> Expect.equal False (List.isEmpty pier.anchorCells)
+                    ]
+                    ()
+        , test "slope top triangles, side cheeks, and walls all satisfy outward CCW winding invariant" <|
+            \_ ->
+                let
+                    palette =
+                        World.islandPalette Archipelago.defaultMap
+
+                    slopeRingGrid =
+                        IslandGrid.fromRows 1.0
+                            [ "......"
+                            , ".ssss."
+                            , ".shhs."
+                            , ".shhs."
+                            , ".ssss."
+                            , "......"
+                            ]
+
+                    tris =
+                        IslandGrid.toTriangles palette sampleIsland slopeRingGrid
+
+                    outwardWound ( pa, pb, pc ) =
+                        let
+                            crossVec =
+                                Vec3.cross (Vec3.sub pb.position pa.position) (Vec3.sub pc.position pa.position)
+                        in
+                        Vec3.dot crossVec pa.normal > 0
+
+                    slopeTopTris =
+                        List.filter (\( a, _, _ ) -> Vec3.getY a.normal > 0.01 && Vec3.getY a.normal < 0.99) tris
+
+                    -- A slope cheek is a horizontal-normal triangle whose 3 vertices span two different Y levels
+                    -- and have two vertices at the same Y (forming a right-triangle cheek, not a quad wall).
+                    cheekTris =
+                        List.filter
+                            (\( a, b, c ) ->
+                                abs (Vec3.getY a.normal) < 1.0e-5 && (Vec3.getY a.position == Vec3.getY b.position || Vec3.getY b.position == Vec3.getY c.position || Vec3.getY a.position == Vec3.getY c.position)
+                            )
+                            tris
+                in
+                Expect.all
+                    [ \_ -> Expect.greaterThan 0 (List.length slopeTopTris)
+                    , \_ -> Expect.greaterThan 0 (List.length cheekTris)
+                    , \_ -> Expect.equal True (List.all outwardWound tris)
                     ]
                     ()
         ]

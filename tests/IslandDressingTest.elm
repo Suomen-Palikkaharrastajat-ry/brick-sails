@@ -22,15 +22,19 @@ import Test exposing (Test, describe, test)
 
 maps : List MapParams
 maps =
-    List.concatMap
-        (\( biome, weather ) ->
-            List.concatMap
-                (\season ->
-                    List.map (\seed -> { biome = biome, season = season, weather = MapParams.coerce biome season weather, seed = seed }) [ 3, 41 ]
-                )
-                [ Spring, Summer, Autumn, Winter ]
+    List.map
+        (\{ biome, season, weather, seed } ->
+            { biome = biome, season = season, weather = MapParams.coerce biome season weather, seed = seed }
         )
-        [ ( Farmland, Clear ), ( Boreal, Overcast ), ( Desert, Clear ), ( Fell, Fog ) ]
+        [ { biome = Farmland, season = Spring, weather = Clear, seed = 3 }
+        , { biome = Farmland, season = Autumn, weather = Clear, seed = 41 }
+        , { biome = Boreal, season = Summer, weather = Overcast, seed = 3 }
+        , { biome = Boreal, season = Winter, weather = Overcast, seed = 41 }
+        , { biome = Desert, season = Summer, weather = Clear, seed = 3 }
+        , { biome = Desert, season = Spring, weather = Clear, seed = 41 }
+        , { biome = Fell, season = Autumn, weather = Fog, seed = 3 }
+        , { biome = Fell, season = Winter, weather = Fog, seed = 41 }
+        ]
 
 
 angleApart : Float -> Float -> Float

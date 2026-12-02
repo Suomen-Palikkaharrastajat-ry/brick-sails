@@ -31,7 +31,7 @@ height lookup through `Sails.IslandGrid`:
 4.  Central `hill` tier (`plates = 8`) and summit cap (`plates = 10`,
     `-0.6 + 0.94 * height`) matching `Sails.Render.landmarkPos`.
 
-Near islands (`entry.shell`) include real 3D 8-sided cylindrical studs on every
+Near islands (`entry.studs`) include real 3D 6-sided cylindrical studs on every
 occupied cell top (`Sails.IslandGrid.studTriangles`), while greedy rectangle
 merging keeps the baseplate terraces and cliff walls compact. Distant islands
 (`entry.far` and `farPieces`) omit 3D studs to keep far rendering lightweight.
@@ -81,7 +81,7 @@ type alias CourseMesh =
 
 
 {-| One island's meshes: the `bareShell` (baseplate terraces and cliffs without
-3D studs), the lazily-built `shell` (with real 3D 8-sided cylindrical studs for
+3D studs), the lazily-built `studs` (real 3D 6-sided cylindrical studs for
 near islands), the `far` mesh (the bare shell with the far proxies of its
 dressing baked in) and the dressing's items, with what `Sails.Render` needs to
 draw them worked out once per voyage instead of on every frame: each item's
@@ -94,9 +94,9 @@ far look is drawn from it (`farMeshes`) instead of `far`.
 -}
 type alias IslandMeshes =
     { island : Island
-    , bareShell : WebGL.Mesh IslandVertex
-    , shell : Maybe (WebGL.Mesh IslandVertex)
-    , far : WebGL.Mesh IslandVertex
+    , bareShell : Maybe (WebGL.Mesh IslandVertex)
+    , studs : Maybe (WebGL.Mesh IslandVertex)
+    , far : Maybe (WebGL.Mesh IslandVertex)
     , farPieces : Maybe FarPieces
     , items : List Item
     , placed : List Placed
@@ -217,14 +217,8 @@ forCourse course =
     List.map
         (\isl ->
             let
-                brickGrid =
-                    gridFor isl
-
                 pierBearings =
                     pierBearingsOf isl
-
-                shellTris =
-                    IslandGrid.toTrianglesWithPiers pierBearings palette isl brickGrid
 
                 items =
                     itemsOf isl
@@ -233,9 +227,9 @@ forCourse course =
                     List.map placeItem items
             in
             { island = isl
-            , bareShell = WebGL.triangles shellTris
-            , shell = Nothing
-            , far = WebGL.triangles (shellTris ++ proxyTriangles isl items)
+            , bareShell = Nothing
+            , studs = Nothing
+            , far = Nothing
             , farPieces = Nothing
             , items = items
             , placed = placed
@@ -247,24 +241,29 @@ forCourse course =
         course.islands
 
 
-{-| Populate `entry.shell` (the raised-baseplate shell with real 3D studs) for
-any island whose shore is within `nearRange` (metres) of `eyePos`. Returns the
-list unchanged without allocating when all nearby shells are already built.
+{-| Populate `entry.bareShell`, `entry.far`, and (for any island whose shore is
+within `nearRange` metres of `eyePos`) `entry.studs`. Returns the list
+unchanged without allocating when all required meshes are already built.
 -}
 ensureNearShells : IslandPalette -> Float -> Vec3 -> CourseMesh -> CourseMesh
 ensureNearShells palette nearRange eyePos meshes =
     let
-        needsShell entry =
-            entry.shell
-                == Nothing
-                && Vec3.distance eyePos (vec3 entry.island.x 0 entry.island.z)
+        isNear entry =
+            Vec3.distance eyePos (vec3 entry.island.x 0 entry.island.z)
                 - entry.island.radius
                 < nearRange
+
+        needsWork entry =
+            entry.bareShell
+                == Nothing
+                || entry.far
+                == Nothing
+                || (isNear entry && entry.studs == Nothing)
     in
-    if List.any needsShell meshes then
+    if List.any needsWork meshes then
         List.map
             (\entry ->
-                if needsShell entry then
+                if needsWork entry then
                     let
                         isl =
                             entry.island
@@ -272,11 +271,37 @@ ensureNearShells palette nearRange eyePos meshes =
                         brickGrid =
                             gridFor isl
 
-                        tris =
-                            IslandGrid.toTrianglesWithPiers entry.pierBearings palette isl brickGrid
-                                ++ IslandGrid.studTrianglesWithPiers entry.pierBearings palette isl brickGrid
+                        shellTris =
+                            if entry.bareShell == Nothing || entry.far == Nothing then
+                                IslandGrid.toTrianglesWithPiers entry.pierBearings palette isl brickGrid
+
+                            else
+                                []
+
+                        bareShell =
+                            case entry.bareShell of
+                                Just m ->
+                                    m
+
+                                Nothing ->
+                                    WebGL.triangles shellTris
+
+                        far =
+                            case entry.far of
+                                Just m ->
+                                    m
+
+                                Nothing ->
+                                    WebGL.triangles (shellTris ++ proxyTriangles isl entry.items)
+
+                        studs =
+                            if isNear entry && entry.studs == Nothing then
+                                Just (WebGL.triangles (IslandGrid.studTrianglesWithPiers entry.pierBearings palette isl brickGrid))
+
+                            else
+                                entry.studs
                     in
-                    { entry | shell = Just (WebGL.triangles tris) }
+                    { entry | bareShell = Just bareShell, studs = studs, far = Just far }
 
                 else
                     entry
@@ -300,24 +325,21 @@ type alias FarPieces =
 
 
 {-| Split an island's far look (`FarPieces`) by `canFall` over its current
-items: the same triangles as `far`, the shell and the proxies of the items
-that cannot fall in the `base` and one piece per item that can (small items
+items: the proxies of the items that cannot fall in `base` (drawn alongside
+`entry.bareShell` by `farMeshes`) and one piece per item that can (small items
 have no proxy, so no piece). Baked once per island per voyage, at its first
 fall.
 -}
 splitFar : IslandPalette -> (Item -> Bool) -> IslandMeshes -> FarPieces
-splitFar palette canFall entry =
+splitFar _ canFall entry =
     let
         isl =
             entry.island
 
         ( falling, fixed ) =
             List.partition canFall entry.items
-
-        shellTris =
-            IslandGrid.toTrianglesWithPiers entry.pierBearings palette isl (gridFor isl)
     in
-    { base = WebGL.triangles (shellTris ++ proxyTriangles isl fixed)
+    { base = WebGL.triangles (proxyTriangles isl fixed)
     , pieces =
         falling
             |> List.filter (\it -> not it.small)
@@ -326,16 +348,27 @@ splitFar palette canFall entry =
 
 
 {-| The meshes of an island's far look: its baked `far` mesh, or once a
-building has fallen the `base` and the standing buildings' `pieces`.
+building has fallen `entry.bareShell`, the fixed `base` proxies and the
+standing buildings' `pieces`.
 -}
 farMeshes : IslandMeshes -> List (WebGL.Mesh IslandVertex)
 farMeshes entry =
     case entry.farPieces of
         Nothing ->
-            [ entry.far ]
+            case entry.far of
+                Just mesh ->
+                    [ mesh ]
 
-        Just split ->
-            split.base :: List.map Tuple.second split.pieces
+                Nothing ->
+                    []
+
+        Just fp ->
+            case entry.bareShell of
+                Just shell ->
+                    shell :: fp.base :: List.map Tuple.second fp.pieces
+
+                Nothing ->
+                    fp.base :: List.map Tuple.second fp.pieces
 
 
 {-| The far proxies of an island's items (small props have none), in the
