@@ -1,6 +1,7 @@
 module Sails.IslandDressing exposing
     ( IslandPlan, Item, Spot, Obstacle(..)
     , plans, planIsland, treeCap, grassBand, treeSpacing, isClear, smallPropRange
+    , propParity, landmarkSpot
     )
 
 {-| What stands on each island: its trees, towns, farm, rocks, undergrowth
@@ -33,6 +34,7 @@ bricks of the islands near the camera.
 
 @docs IslandPlan, Item, Spot, Obstacle
 @docs plans, planIsland, treeCap, grassBand, treeSpacing, isClear, smallPropRange
+@docs propParity, landmarkSpot
 
 -}
 
@@ -42,6 +44,7 @@ import Sails.Archipelago exposing (Archipelago)
 import Sails.IslandDecor as Decor exposing (HouseStyle(..), Look, TreeKind(..))
 import Sails.IslandGrid as IslandGrid exposing (Grid)
 import Sails.IslandTemplates as IslandTemplates
+import Sails.Scenery as Scenery
 import Sails.Types exposing (Island, IslandRole(..), Town)
 import Sails.World as World exposing (HubLandmark(..))
 
@@ -169,7 +172,7 @@ grassBand isl =
                     ( 0.4, 0.78 )
 
                 TreasureIsle ->
-                    ( 0.5, 0.74 )
+                    ( 0.42, 0.78 )
 
                 Skerry ->
                     ( 0.42, 0.58 )
@@ -274,6 +277,7 @@ planIsland arch index isl =
 
         grid =
             IslandTemplates.gridFor isl
+                |> IslandGrid.toBrickGrid isl
 
         -- Docks of every route on this island, and the hub's final harbour.
         docks =
@@ -302,6 +306,7 @@ planIsland arch index isl =
                 (\b ->
                     [ Sector { bearing = b, half = 15 }
                     , Corridor { bearing = b, half = 3.5, from = 0.45 * isl.radius }
+                    , Corridor { bearing = IslandGrid.snapBearing90 b, half = 3.5, from = 0.45 * isl.radius }
                     ]
                 )
                 docks
@@ -403,8 +408,19 @@ planIsland arch index isl =
         rockItems =
             List.filterMap
                 (\( x, z ) ->
-                    IslandGrid.snapToStud isl grid ( x, z )
-                        |> Maybe.map (\s -> item "rock" 16 2 1.7 { x = s.x, z = s.z, y = s.y, bearing = IslandGrid.snapBearing90 (37 * x) })
+                    let
+                        bearing =
+                            IslandGrid.snapBearing90 (37 * x)
+                    in
+                    IslandGrid.snapToWorldStud (propParity "rock" bearing) isl grid ( x, z )
+                        |> Maybe.andThen
+                            (\s ->
+                                if IslandGrid.isStuddedAtWorld isl grid ( s.x, s.z ) then
+                                    Just (item "rock" 16 2 1.7 { x = s.x, z = s.z, y = s.y, bearing = bearing })
+
+                                else
+                                    Nothing
+                            )
                 )
                 rocks
 
@@ -412,7 +428,7 @@ planIsland arch index isl =
             if isl.role == Hub then
                 let
                     spot =
-                        snapSpot isl grid { x = landmarkX, z = landmarkZ, y = -0.6 + 0.94 * isl.height, bearing = 0 }
+                        landmarkSpot isl dress.landmark
                 in
                 case dress.landmark of
                     Fort ->
@@ -481,22 +497,113 @@ farFrom gap others ( x, z ) =
 -- TREES
 
 
-snapSpot : Island -> Grid -> Spot -> Spot
-snapSpot isl grid s =
-    case IslandGrid.snapToStud isl grid ( s.x, s.z ) of
+{-| Whether a prop's base anti-studs are centred on even-stud seams (`True`,
+for 2×2 / 4×4 / 6×4 / 8×6 models whose studs are at `±10, ±30, ...` LDU) or
+odd-stud centres (`False`, for 1×1 / 3×3 models), in world X and Z after its
+90°-snapped `bearing`.
+-}
+propParity : String -> Float -> { evenX : Bool, evenZ : Bool }
+propParity prop bearing =
+    if prop == "dec:tree-leafy" || prop == "dec:tree-birch" || prop == "dec:bush" || prop == "dec:lamp" then
+        { evenX = False, evenZ = False }
+
+    else if prop == "dec:fence" then
+        if modBy 2 (round (bearing / 90)) == 1 then
+            { evenX = False, evenZ = True }
+
+        else
+            { evenX = True, evenZ = False }
+
+    else
+        { evenX = True, evenZ = True }
+
+
+snapSpotFor : String -> Island -> Grid -> Spot -> Spot
+snapSpotFor prop isl grid s =
+    let
+        bearing =
+            IslandGrid.snapBearing90 s.bearing
+    in
+    case IslandGrid.snapToWorldStud (propParity prop bearing) isl grid ( s.x, s.z ) of
         Just stud ->
             { x = stud.x
             , y = stud.y
             , z = stud.z
-            , bearing = IslandGrid.snapBearing90 s.bearing
+            , bearing = bearing
             }
 
         Nothing ->
             { x = s.x
             , y = IslandGrid.heightAt isl grid s.x s.z
             , z = s.z
-            , bearing = IslandGrid.snapBearing90 s.bearing
+            , bearing = bearing
             }
+
+
+findFlatSpot : String -> ( Float, Float ) -> Island -> Grid -> Spot -> Spot
+findFlatSpot prop halfSize isl grid s =
+    let
+        bearing =
+            IslandGrid.snapBearing90 s.bearing
+
+        parity =
+            propParity prop bearing
+
+        fallback =
+            snapSpotFor prop isl grid s
+
+        offsets =
+            List.range -4 4
+                |> List.concatMap (\dx -> List.map (\dz -> ( dx, dz )) (List.range -4 4))
+                |> List.sortBy (\( dx, dz ) -> dx * dx + dz * dz)
+
+        tryOffset ( dx, dz ) =
+            let
+                px =
+                    s.x + toFloat dx * IslandGrid.studPitch
+
+                pz =
+                    s.z + toFloat dz * IslandGrid.studPitch
+            in
+            case IslandGrid.snapToWorldStud parity isl grid ( px, pz ) of
+                Just stud ->
+                    if IslandGrid.isFlatFootprint isl grid halfSize bearing ( stud.x, stud.z ) then
+                        Just { x = stud.x, y = stud.y, z = stud.z, bearing = bearing }
+
+                    else
+                        Nothing
+
+                Nothing ->
+                    Nothing
+    in
+    offsets
+        |> List.filterMap tryOffset
+        |> List.head
+        |> Maybe.withDefault fallback
+
+
+{-| Where a hub island's landmark stands, snapped to an even-stud flat terrace
+on its hill.
+-}
+landmarkSpot : Island -> HubLandmark -> Spot
+landmarkSpot isl kind =
+    let
+        grid =
+            IslandTemplates.gridFor isl
+                |> IslandGrid.toBrickGrid isl
+
+        ( prop, halfSize ) =
+            case kind of
+                Fort ->
+                    ( "fort", ( 40 * Scenery.metersPerLdu, 40 * Scenery.metersPerLdu ) )
+
+                Lighthouse ->
+                    ( "dec:lighthouse", ( 20 * Scenery.metersPerLdu, 20 * Scenery.metersPerLdu ) )
+
+                Cairn ->
+                    ( "dec:cairn", ( 40 * Scenery.metersPerLdu, 20 * Scenery.metersPerLdu ) )
+    in
+    findFlatSpot prop halfSize isl grid { x = isl.x + 0.2 * isl.radius, z = isl.z + 0.1 * isl.radius, y = -0.6 + 0.94 * isl.height, bearing = 0 }
 
 
 {-| Trees in two or three groves, then a few loose ones, kept `treeSpacing`
@@ -518,6 +625,17 @@ placeTrees map isl grid obstacles seed0 =
 
                     else
                         Random.step (Random.int 0 cap) seed0
+
+                TreasureIsle ->
+                    let
+                        roleCap =
+                            if isl.radius < 10 then
+                                min 5 cap
+
+                            else
+                                cap
+                    in
+                    ( min roleCap (round (toFloat roleCap * density map.biome)), seed0 )
 
                 _ ->
                     ( min cap (round (toFloat cap * density map.biome)), seed0 )
@@ -566,13 +684,13 @@ placeTrees map isl grid obstacles seed0 =
             round (0.8 * toFloat target)
 
         snapCandidate placed p =
-            case IslandGrid.snapToStud isl grid p of
+            case IslandGrid.snapToWorldStud { evenX = True, evenZ = True } isl grid p of
                 Just stud ->
                     let
                         q =
                             ( stud.x, stud.z )
                     in
-                    if ok placed q then
+                    if ok placed q && IslandGrid.isStuddedAtWorld isl grid q then
                         Just ( q, stud.y )
 
                     else
@@ -638,7 +756,22 @@ placeTrees map isl grid obstacles seed0 =
     in
     ( List.map2
         (\( ( x, z ), y ) ( pick, yaw ) ->
-            ( { x = x, y = y, z = z, bearing = IslandGrid.snapBearing90 yaw }, weighted pick Pine kinds )
+            let
+                kind =
+                    weighted pick Pine kinds
+
+                bearing =
+                    IslandGrid.snapBearing90 yaw
+
+                prop =
+                    Decor.treeProp False kind
+            in
+            case IslandGrid.snapToWorldStud (propParity prop bearing) isl grid ( x, z ) of
+                Just stud ->
+                    ( { x = stud.x, y = stud.y, z = stud.z, bearing = bearing }, kind )
+
+                Nothing ->
+                    ( { x = x, y = y, z = z, bearing = bearing }, kind )
         )
         spots
         picks
@@ -711,30 +844,33 @@ placeUndergrowth look isl grid obstacles trees seed0 =
             let
                 ( rx, rz ) =
                     ( spot.x + r.d * sin (degrees r.a), spot.z + r.d * cos (degrees r.a) )
-            in
-            case IslandGrid.snapToStud isl grid ( rx, rz ) of
-                Nothing ->
-                    Nothing
 
-                Just stud ->
-                    let
-                        placed =
-                            { x = stud.x, y = stud.y, z = stud.z, bearing = IslandGrid.snapBearing90 r.a }
+                bearing =
+                    IslandGrid.snapBearing90 r.a
 
-                        fits =
-                            inBand isl 0.8 ( stud.x, stud.z ) && isClear isl obstacles ( stud.x, stud.z ) && farFrom 1.2 treePoints ( stud.x, stud.z )
-                    in
-                    if not fits then
-                        Nothing
-
-                    else if r.p < 0.35 then
-                        Just (smallItem "dec:bush" look.bushes placed)
+                maybeChoice =
+                    if r.p < 0.35 then
+                        Just ( "dec:bush", look.bushes )
 
                     else if r.p < 0.5 && look.flowers then
-                        Just (smallItem "dec:flowers" 16 placed)
+                        Just ( "dec:flowers", 16 )
 
                     else
                         Nothing
+            in
+            maybeChoice
+                |> Maybe.andThen
+                    (\( prop, tint ) ->
+                        IslandGrid.snapToWorldStud (propParity prop bearing) isl grid ( rx, rz )
+                            |> Maybe.andThen
+                                (\stud ->
+                                    if inBand isl 0.8 ( stud.x, stud.z ) && isClear isl obstacles ( stud.x, stud.z ) && farFrom 1.2 treePoints ( stud.x, stud.z ) then
+                                        Just (smallItem prop tint { x = stud.x, y = stud.y, z = stud.z, bearing = bearing })
+
+                                    else
+                                        Nothing
+                                )
+                    )
     in
     ( List.filterMap identity (List.map2 one trees draws), seed1 )
 
@@ -838,6 +974,26 @@ townCluster look isl grid blocked town seed0 =
             in
             r - halfD >= rIn - 0.5 && r + halfD <= rOut + 0.3 && List.all (isClear isl (spur :: blocked)) corners
 
+        rawSpotOf ( r, u ) facingOut jitter =
+            let
+                b =
+                    b0 + u / r * 180 / pi
+
+                ( x, z ) =
+                    polar isl b r
+
+                bearing =
+                    if facingOut then
+                        b + jitter
+
+                    else
+                        b + 180 + jitter
+            in
+            { x = x, y = 0, z = z, bearing = bearing }
+
+        spotOf prop ( r, u ) facingOut jitter =
+            snapSpotFor prop isl grid (rawSpotOf ( r, u ) facingOut jitter)
+
         pack styleLeft open placed =
             case ( styleLeft, List.sortBy .extent open ) of
                 ( style :: rest, lane :: others ) ->
@@ -851,8 +1007,17 @@ townCluster look isl grid blocked town seed0 =
 
                             u =
                                 lane.dir * (lane.extent + 0.6 + hw)
+
+                            facingOut =
+                                not twoRows || lane.r < pathR
+
+                            prop =
+                                Decor.houseProp look.snow style
+
+                            houseSpot =
+                                spotOf prop ( lane.r, u ) facingOut 0
                         in
-                        if footprintClear ( lane.r, u ) hw hd then
+                        if footprintClear ( lane.r, u ) hw hd && IslandGrid.isFlatFootprint isl grid ( hw, hd ) houseSpot.bearing ( houseSpot.x, houseSpot.z ) then
                             pack rest ({ lane | extent = lane.extent + 0.6 + 2 * hw } :: others) (placed ++ [ ( style, ( lane.r, u ) ) ])
 
                         else if style /= Cottage && style /= Tavern then
@@ -868,25 +1033,11 @@ townCluster look isl grid blocked town seed0 =
         placeHouses =
             pack houseStyles lanes []
 
-        spotOf ( r, u ) facingOut jitter =
-            let
-                b =
-                    b0 + u / r * 180 / pi
-
-                ( x, z ) =
-                    polar isl b r
-
-                bearing =
-                    if facingOut then
-                        b + jitter
-
-                    else
-                        b + 180 + jitter
-            in
-            snapSpot isl grid { x = x, y = 0, z = z, bearing = bearing }
+        hallPropName =
+            Decor.hallProp look.snow
 
         hall =
-            item (Decor.hallProp look.snow) 15 5 9 (spotOf ( innerR, 0 ) True 0)
+            item hallPropName 15 5 9 (findFlatSpot hallPropName Decor.hallHalfSize isl grid (rawSpotOf ( innerR, 0 ) True 0))
 
         houses =
             List.indexedMap
@@ -897,10 +1048,13 @@ townCluster look isl grid blocked town seed0 =
 
                         facingOut =
                             not twoRows || r < pathR
+
+                        prop =
+                            Decor.houseProp look.snow style
                     in
                     { style = style
                     , slot = ( r, u )
-                    , item = item (Decor.houseProp look.snow style) (pickColour wallPick look.walls 15) 4.5 6 (spotOf ( r, u ) facingOut jitter)
+                    , item = item prop (pickColour wallPick look.walls 15) 4.5 6 (spotOf prop ( r, u ) facingOut jitter)
                     }
                 )
                 placeHouses
@@ -913,12 +1067,12 @@ townCluster look isl grid blocked town seed0 =
                             ( x, z ) =
                                 polar isl b0 (pathR + 0.7 + 2.8 * (toFloat k - 0.5))
                         in
-                        item "dec:tile" look.path 1.6 0.3 (snapSpot isl grid { x = x, y = 0, z = z, bearing = b0 + 90 })
+                        item "dec:tile" look.path 1.6 0.3 (snapSpotFor "dec:tile" isl grid { x = x, y = 0, z = z, bearing = b0 + 90 })
                     )
 
         lamps =
-            [ smallItem "dec:lamp" 16 (spotOf ( pathR + 1.2, -1.4 ) True 0)
-            , smallItem "dec:lamp" 16 (spotOf ( pathR + 1.2, 1.4 ) True 0)
+            [ smallItem "dec:lamp" 16 (spotOf "dec:lamp" ( pathR + 1.2, -1.4 ) True 0)
+            , smallItem "dec:lamp" 16 (spotOf "dec:lamp" ( pathR + 1.2, 1.4 ) True 0)
             ]
 
         flowerBeds =
@@ -938,7 +1092,7 @@ townCluster look isl grid blocked town seed0 =
                                         -2.0
                             in
                             if modBy 2 k == 1 then
-                                Just (smallItem "dec:flowers" 16 (spotOf ( r + side, u + 1.0 ) True 0))
+                                Just (smallItem "dec:flowers" 16 (spotOf "dec:flowers" ( r + side, u + 1.0 ) True 0))
 
                             else
                                 Nothing
@@ -1000,8 +1154,20 @@ farmOf isl grid obstacles seed0 =
         ( draws, seed1 ) =
             Random.step (Random.list 40 (bandPoint isl)) seed0
 
+        barnHalfSize =
+            ( 80 * Scenery.metersPerLdu, 60 * Scenery.metersPerLdu )
+
         fits p =
-            inBand isl 4 p && isClear isl obstacles p
+            let
+                b =
+                    bearingOf isl p
+
+                barnSpot =
+                    snapSpotFor "barn" isl grid { x = Tuple.first p, y = 0, z = Tuple.second p, bearing = b }
+            in
+            inBand isl 4 p
+                && isClear isl obstacles p
+                && IslandGrid.isFlatFootprint isl grid barnHalfSize barnSpot.bearing ( barnSpot.x, barnSpot.z )
     in
     case List.head (List.filter fits draws) of
         Just p ->
@@ -1012,7 +1178,7 @@ farmOf isl grid obstacles seed0 =
                 r =
                     radiusOf isl p
 
-                spotAt dr du facing =
+                spotAt prop dr du facing =
                     let
                         bb =
                             b + du / r * 180 / pi
@@ -1020,13 +1186,13 @@ farmOf isl grid obstacles seed0 =
                         ( x, z ) =
                             polar isl bb (r + dr)
                     in
-                    snapSpot isl grid { x = x, y = 0, z = z, bearing = bb + facing }
+                    snapSpotFor prop isl grid { x = x, y = 0, z = z, bearing = bb + facing }
             in
             ( { items =
-                    [ item "barn" 16 3.6 3.4 (spotAt 0 0 0)
-                    , item "hayBale" 16 1.6 2 (spotAt 1.5 4.2 30)
-                    , item "dec:fence" 16 2 1 (spotAt 3.4 -2.5 0)
-                    , item "dec:fence" 16 2 1 (spotAt 3.4 1.0 0)
+                    [ item "barn" 16 3.6 3.4 (spotAt "barn" 0 0 0)
+                    , item "hayBale" 16 1.6 2 (spotAt "hayBale" 1.5 4.2 30)
+                    , item "dec:fence" 16 2 1 (spotAt "dec:fence" 3.4 -2.5 0)
+                    , item "dec:fence" 16 2 1 (spotAt "dec:fence" 3.4 1.0 0)
                     ]
               , obstacles = [ Disc { x = Tuple.first p, z = Tuple.second p, r = 6.5 } ]
               }

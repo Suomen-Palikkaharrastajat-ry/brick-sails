@@ -67,8 +67,11 @@ nearest building in reach on a rival faction's island (`npcTarget`).
 import Dict exposing (Dict)
 import Math.Vector3 as Vec3 exposing (Vec3, vec3)
 import Sails.IslandDressing exposing (Item)
+import Sails.IslandGrid as IslandGrid
 import Sails.IslandMesh as IslandMesh exposing (CourseMesh, IslandMeshes)
+import Sails.IslandTemplates as IslandTemplates
 import Sails.Physics as Physics
+import Sails.Scenery as Scenery
 import Sails.Types exposing (Cannonball, CombatImpact, Course, Faction)
 import Sails.World exposing (IslandPalette)
 
@@ -302,20 +305,9 @@ ballMargin =
     0.4
 
 
-{-| A town pier's box, as a harbour's (`Sails.Harbours`): it runs from 1 m
-inside the shore to 6.2 m out, four studs and its pilings wide, and stands
-up to 3.5 m over the water.
+{-| A town pier's box, as a harbour's (`Sails.Harbours`): four studs and its
+pilings wide, standing up to 3.5 m over the water.
 -}
-pierInner : Float
-pierInner =
-    -1
-
-
-pierOuter : Float
-pierOuter =
-    6.2
-
-
 pierHalfWidth : Float
 pierHalfWidth =
     1.4
@@ -376,22 +368,34 @@ fromCourse course meshes =
             List.indexedMap
                 (\ti town ->
                     let
+                        pier =
+                            IslandGrid.pierPlacement town.island (IslandTemplates.gridFor town.island |> IslandGrid.toBrickGrid town.island) town.bearing
+
+                        rad =
+                            degrees pier.bearing
+
                         dirX =
-                            sin (degrees town.bearing)
+                            sin rad
 
                         dirZ =
-                            cos (degrees town.bearing)
+                            cos rad
+
+                        startDist =
+                            IslandGrid.studPitch
+
+                        endDist =
+                            320 * Scenery.metersPerLdu
 
                         mid =
-                            town.island.radius + 0.5 * (pierInner + pierOuter)
+                            0.5 * (startDist + endDist)
                     in
                     { id = 0
                     , kind = TownPier
-                    , x = town.island.x + dirX * mid
-                    , z = town.island.z + dirZ * mid
+                    , x = pier.x + dirX * mid
+                    , z = pier.z + dirZ * mid
                     , base = -2
                     , height = pierTop + 2
-                    , shape = Pier { dirX = dirX, dirZ = dirZ, halfLength = 0.5 * (pierOuter - pierInner), halfWidth = pierHalfWidth }
+                    , shape = Pier { dirX = dirX, dirZ = dirZ, halfLength = 0.5 * (endDist - startDist), halfWidth = pierHalfWidth }
                     , island = indexOf town.island
                     , item = Nothing
                     , town = Just ti

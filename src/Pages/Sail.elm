@@ -473,6 +473,9 @@ initSailWith cachedIslands language boat baseCourse audioMuted pb maybeMulti til
         state =
             Physics.initSailingState course
 
+        follow =
+            CameraRig.initFollow state.position state.heading
+
         heldByRoom =
             case maybeMulti of
                 Just room ->
@@ -496,7 +499,7 @@ initSailWith cachedIslands language boat baseCourse audioMuted pb maybeMulti til
 
         else
             Racing
-    , follow = CameraRig.initFollow state.position state.heading
+    , follow = follow
     , simTime = 0
     , audioMuted = audioMuted
     , musicMuted = False
@@ -1420,7 +1423,20 @@ updateVoyage msg model =
                 ( { model | graphics = GraphicsLoss.tick dtMs model.graphics }, Cmd.none )
 
             else
-                tick (clamp 0.001 0.05 (dtMs / 1000)) { model | frameGuard = FrameGuard.record dtMs model.frameGuard }
+                let
+                    ( nextModel, cmd ) =
+                        tick (clamp 0.001 0.05 (dtMs / 1000)) { model | frameGuard = FrameGuard.record dtMs model.frameGuard }
+                in
+                ( { nextModel
+                    | islandMeshes =
+                        IslandMesh.ensureNearShells
+                            (World.islandPalette nextModel.course.map)
+                            150
+                            (CameraRig.followView nextModel.follow).eye
+                            nextModel.islandMeshes
+                  }
+                , cmd
+                )
 
         GraphicsLost ->
             ( { model | graphics = GraphicsLoss.lost model.graphics }

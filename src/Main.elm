@@ -1437,14 +1437,8 @@ requestParts model =
                 model.meshes
                 progress
 
-        islandPrefix =
-            (World.islandPalette model.course.map).key ++ "-"
-
-        cachedProps =
-            Dict.filter (\k _ -> not (String.startsWith "island-" k) || String.startsWith islandPrefix k) model.props
-
         scenery =
-            BrickProps.refreshWith Render.propDetailOptions (Render.propSources model.course.map) (Resolve.markLoading needed model.partCache) cachedProps
+            BrickProps.refreshWith Render.propDetailOptions (Render.propSources model.course.map) (Resolve.markLoading needed model.partCache) model.props
     in
     ( { model
         | partCache = scenery.cache

@@ -14,6 +14,7 @@ import Sails.IslandDressing as Dressing exposing (IslandPlan)
 import Sails.IslandGrid as IslandGrid
 import Sails.IslandMesh as IslandMesh
 import Sails.IslandTemplates as IslandTemplates
+import Sails.Scenery as Scenery
 import Sails.Types exposing (Island, IslandRole(..))
 import Set
 import Test exposing (Test, describe, test)
@@ -309,9 +310,28 @@ suite =
                             |> Set.toList
                 in
                 Expect.equal [] (List.filter (\p -> not (List.member p [ "fort", "dec:lighthouse", "dec:cairn", "dec:fence" ])) missing)
-        , test "every building, tree, and prop connects legally to an island stud at exact groundHeight and 90° bearing" <|
+        , test "every building, tree, and prop connects legally to a 0.70 m world stud on a flat terrace at exact groundHeight and 90° bearing" <|
             \_ ->
                 let
+                    buildingHalfSize prop =
+                        if String.startsWith "dec:hall" prop || prop == "barn" then
+                            Just ( 80 * Scenery.metersPerLdu, 60 * Scenery.metersPerLdu )
+
+                        else if prop == "fort" then
+                            Just ( 40 * Scenery.metersPerLdu, 40 * Scenery.metersPerLdu )
+
+                        else if prop == "dec:lighthouse" then
+                            Just ( 20 * Scenery.metersPerLdu, 20 * Scenery.metersPerLdu )
+
+                        else if prop == "dec:cairn" then
+                            Just ( 40 * Scenery.metersPerLdu, 20 * Scenery.metersPerLdu )
+
+                        else
+                            Decor.houseStyles
+                                |> List.filter (\st -> Decor.houseProp False st == prop || Decor.houseProp True st == prop)
+                                |> List.head
+                                |> Maybe.map Decor.houseHalfSize
+
                     bad =
                         maps
                             |> List.take 8
@@ -324,14 +344,18 @@ suite =
 
                                         grid =
                                             IslandTemplates.gridFor isl
+                                                |> IslandGrid.toBrickGrid isl
                                     in
                                     List.filterMap
                                         (\it ->
                                             let
                                                 s =
                                                     it.spot
+
+                                                parity =
+                                                    Dressing.propParity it.prop s.bearing
                                             in
-                                            case IslandGrid.snapToStud isl grid ( s.x, s.z ) of
+                                            case IslandGrid.snapToWorldStud parity isl grid ( s.x, s.z ) of
                                                 Nothing ->
                                                     Just (it.prop ++ " off-island")
 
@@ -339,6 +363,14 @@ suite =
                                                     let
                                                         rem90 =
                                                             abs (s.bearing - IslandGrid.snapBearing90 s.bearing)
+
+                                                        unflat =
+                                                            case buildingHalfSize it.prop of
+                                                                Just halfSize ->
+                                                                    not (IslandGrid.isFlatFootprint isl grid halfSize s.bearing ( s.x, s.z ))
+
+                                                                Nothing ->
+                                                                    False
                                                     in
                                                     if abs (s.x - stud.x) > 1.0e-6 || abs (s.z - stud.z) > 1.0e-6 then
                                                         Just (it.prop ++ " off-stud")
@@ -348,6 +380,9 @@ suite =
 
                                                     else if rem90 > 1.0e-6 then
                                                         Just (it.prop ++ " non-90 bearing")
+
+                                                    else if unflat then
+                                                        Just (it.prop ++ " unflat terrace")
 
                                                     else
                                                         Nothing

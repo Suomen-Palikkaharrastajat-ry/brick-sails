@@ -2,41 +2,56 @@ module Sails.IslandGrid exposing
     ( Cell
     , Grid
     , IslandVertex
+    , PierPlacement
     , Rect
+    , SlopeDir(..)
+    , SurfaceKind(..)
     , Tier(..)
+    , brickHeightAt
     , cellAt
     , fromCells
     , fromRows
     , heightAt
     , heightOfPlates
+    , isFlatFootprint
+    , isStuddedAtWorld
     , mergeRects
+    , pierPlacement
+    , plateHeight
     , rotate90
     , rotatedDepth
     , rotatedWidth
     , seabedY
     , snapBearing90
     , snapToStud
+    , snapToWorldStud
+    , studPitch
+    , studTriangles
+    , studTrianglesWithPiers
+    , surfaceAt
+    , surfaceAtWorld
+    , toBrickGrid
     , toTriangles
+    , toTrianglesWithPiers
     )
 
 {-| Compact brick height-grid geometry (`Sails.IslandGrid`) for Brick Sails
 islands: stores an island's LDraw stud heightfield as an `Array (Maybe Cell)`,
-rotates it in 90° increments without copying, greedily merges coplanar
-same-tier top rectangles (`mergeRects`), emits merged cliff walls down to
-adjacent lower shelves or the seabed (`toTriangles`), and answers O(1) ground
-height queries (`heightAt`) matching the rendered brick tops.
-
-Upward brick top faces carry `studs = 1.0` and `(0, 1, 0)` normals so
-`Game.BrickLook.surfaceFragmentShader` draws LEGO studs across every terrace;
-vertical cliff walls carry `studs = 0.0` so the shader draws brick courses.
-
+resamples templates onto an even-dimensioned `0.70 m` (`studPitch`) stud grid
+centred on `(isl.x, isl.z)` (`toBrickGrid`), rotates it in 90° increments
+without copying, greedily merges coplanar same-tier top rectangles
+(`mergeRects`), emits merged cliff walls down to adjacent lower shelves or the
+seabed (`toTriangles`), builds real 3D 8-sided cylindrical studs
+(`studTriangles`), and answers O(1) ground height queries (`heightAt`) matching
+the rendered brick tops.
 -}
 
 import Array exposing (Array)
 import Game.BrickLook as BrickLook
 import Math.Vector3 as Vec3 exposing (Vec3, vec3)
 import Sails.Physics as Physics
-import Sails.Types exposing (Island)
+import Sails.Scenery as Scenery
+import Sails.Types exposing (Island, IslandRole(..))
 import Sails.World exposing (IslandPalette)
 import Set exposing (Set)
 
@@ -48,6 +63,46 @@ type Tier
     | Shore
     | Grass
     | Hill
+
+
+{-| Cardinal direction in which a sloped edge cell descends.
+-}
+type SlopeDir
+    = North
+    | South
+    | West
+    | East
+
+
+{-| Surface detail classification for an occupied island cell:
+
+  - `Studded`: flat plate top with real 3D cylindrical studs (`studs = 1.0`)
+  - `Tiled`: smooth LEGO tile top (`studs = 0.0`, no 3D studs)
+  - `Sloped SlopeDir`: 3D sloped wedge descending toward `SlopeDir` (`studs = 0.0`)
+
+-}
+type SurfaceKind
+    = Studded
+    | Tiled
+    | Sloped SlopeDir
+
+
+{-| Stud-aligned pier placement on an island's shoreline: `x, y, z` is the
+LDraw pier origin (underside of `deckPlates` at `y + 48 * metersPerLdu` sits
+flush on `shoreY`), `bearing` is snapped to 90°, `(shoreX, shoreZ, shoreY)` is
+the outermost shore stud centre, and `anchorCells` are the grid cells under
+the pier's shore connection (kept studded).
+-}
+type alias PierPlacement =
+    { x : Float
+    , y : Float
+    , z : Float
+    , bearing : Float
+    , shoreX : Float
+    , shoreZ : Float
+    , shoreY : Float
+    , anchorCells : List ( Int, Int )
+    }
 
 
 {-| A single occupied stud column: top height in LDraw plates above base (0),
@@ -233,11 +288,74 @@ seabedY isl =
     min -1.8 (Physics.beachHeight isl - 1.5)
 
 
-{-| Ground elevation (world Y, metres) at world `(worldX, worldZ)` on `isl`
-for rotated `grid`. Returns `seabedY isl` outside occupied cells.
+{-| World-space distance between LEGO studs on the raised-baseplate island
+grid (`20 LDU * 0.035 m/LDU = 0.70 m`).
 -}
-heightAt : Island -> Grid -> Float -> Float -> Float
-heightAt isl grid worldX worldZ =
+studPitch : Float
+studPitch =
+    20 * Scenery.metersPerLdu
+
+
+{-| World-space height of one LEGO plate (`8 LDU * 0.035 m/LDU = 0.28 m`).
+-}
+plateHeight : Float
+plateHeight =
+    8 * Scenery.metersPerLdu
+
+
+{-| Resample a template `Grid` onto an even-dimensioned `0.70 m` (`studPitch`)
+brick grid centred on `(isl.x, isl.z)` whose `worldSpan` matches `isl.radius`
+(`(toFloat n * studPitch) / isl.radius`), baking in any `rotation`.
+-}
+toBrickGrid : Island -> Grid -> Grid
+toBrickGrid isl grid =
+    let
+        safeRadius =
+            max 1.0e-3 isl.radius
+
+        targetSpan =
+            grid.worldSpan * safeRadius
+
+        n =
+            max 2 (2 * round (targetSpan / (2 * studPitch)))
+
+        rw =
+            rotatedWidth grid
+
+        rd =
+            rotatedDepth grid
+
+        sampleCell ix iz =
+            let
+                lx =
+                    (toFloat ix + 0.5 - 0.5 * toFloat n) * studPitch
+
+                lz =
+                    (toFloat iz + 0.5 - 0.5 * toFloat n) * studPitch
+
+                rx =
+                    floor (((lx + 0.5 * targetSpan) / targetSpan) * toFloat rw)
+
+                rz =
+                    floor (((lz + 0.5 * targetSpan) / targetSpan) * toFloat rd)
+            in
+            cellAt rx rz grid
+
+        cells =
+            List.concatMap
+                (\iz -> List.map (\ix -> sampleCell ix iz) (List.range 0 (n - 1)))
+                (List.range 0 (n - 1))
+    in
+    { width = n
+    , depth = n
+    , worldSpan = (toFloat n * studPitch) / safeRadius
+    , cells = Array.fromList cells
+    , rotation = 0
+    }
+
+
+cellAtWorld : Island -> Grid -> Float -> Float -> Maybe Cell
+cellAtWorld isl grid worldX worldZ =
     let
         span =
             grid.worldSpan * isl.radius
@@ -257,12 +375,402 @@ heightAt isl grid worldX worldZ =
         rz =
             floor (((worldZ - isl.z + half) / span) * toFloat rd)
     in
-    case cellAt rx rz grid of
+    cellAt rx rz grid
+
+
+{-| Ground elevation (world Y, metres) at world `(worldX, worldZ)` on `isl`
+for rotated `grid`. Returns `seabedY isl` outside occupied cells.
+-}
+heightAt : Island -> Grid -> Float -> Float -> Float
+heightAt isl grid worldX worldZ =
+    case cellAtWorld isl grid worldX worldZ of
         Just cell ->
             heightOfPlates isl cell.plates
 
         Nothing ->
             seabedY isl
+
+
+{-| O(1) ground elevation (world Y, metres) at world `(worldX, worldZ)` on `isl`
+matching `heightAt isl (toBrickGrid isl grid) worldX worldZ` without allocating
+the resampled `Grid`.
+-}
+brickHeightAt : Island -> Grid -> Float -> Float -> Float
+brickHeightAt isl grid worldX worldZ =
+    let
+        safeRadius =
+            max 1.0e-3 isl.radius
+
+        targetSpan =
+            grid.worldSpan * safeRadius
+
+        n =
+            max 2 (2 * round (targetSpan / (2 * studPitch)))
+
+        halfN =
+            n // 2
+
+        ix =
+            floor ((worldX - isl.x) / studPitch) + halfN
+
+        iz =
+            floor ((worldZ - isl.z) / studPitch) + halfN
+    in
+    if ix < 0 || ix >= n || iz < 0 || iz >= n then
+        seabedY isl
+
+    else
+        let
+            lx =
+                (toFloat (ix - halfN) + 0.5) * studPitch
+
+            lz =
+                (toFloat (iz - halfN) + 0.5) * studPitch
+
+            rx =
+                floor (((lx + 0.5 * targetSpan) / targetSpan) * toFloat (rotatedWidth grid))
+
+            rz =
+                floor (((lz + 0.5 * targetSpan) / targetSpan) * toFloat (rotatedDepth grid))
+        in
+        case cellAt rx rz grid of
+            Just cell ->
+                heightOfPlates isl cell.plates
+
+            Nothing ->
+                seabedY isl
+
+
+{-| Snap world `(x, z)` to the `0.70 m` (`studPitch`) raised-baseplate LEGO stud
+grid centred on `(isl.x, isl.z)`: even-stud-width axes (`evenX` / `evenZ`)
+snap to stud seams (`isl.x + k * studPitch`), while odd-stud-width axes snap to
+stud centres (`isl.x + (k + 0.5) * studPitch`). Returns `Nothing` if the
+snapped point falls outside occupied land.
+-}
+snapToWorldStud : { evenX : Bool, evenZ : Bool } -> Island -> Grid -> ( Float, Float ) -> Maybe { x : Float, y : Float, z : Float }
+snapToWorldStud { evenX, evenZ } isl grid ( worldX, worldZ ) =
+    let
+        snapAxis origin isEven v =
+            let
+                local =
+                    v - origin
+            in
+            origin
+                + (if isEven then
+                    toFloat (round (local / studPitch)) * studPitch
+
+                   else
+                    (toFloat (round (local / studPitch - 0.5)) + 0.5) * studPitch
+                  )
+
+        x =
+            snapAxis isl.x evenX worldX
+
+        z =
+            snapAxis isl.z evenZ worldZ
+    in
+    cellAtWorld isl grid x z
+        |> Maybe.map
+            (\cell ->
+                { x = x
+                , y = heightOfPlates isl cell.plates
+                , z = z
+                }
+            )
+
+
+surfaceAtCell : Set ( Int, Int ) -> Island -> Grid -> Int -> Int -> Maybe SurfaceKind
+surfaceAtCell pierAnchors isl grid rx rz =
+    case cellAt rx rz grid of
+        Nothing ->
+            Nothing
+
+        Just cell ->
+            if Set.member ( rx, rz ) pierAnchors then
+                Just Studded
+
+            else
+                let
+                    nbs =
+                        [ ( North, cellAt rx (rz - 1) grid )
+                        , ( South, cellAt rx (rz + 1) grid )
+                        , ( West, cellAt (rx - 1) rz grid )
+                        , ( East, cellAt (rx + 1) rz grid )
+                        ]
+
+                    isLowerOrEmpty maybeNb =
+                        case maybeNb of
+                            Nothing ->
+                                True
+
+                            Just nb ->
+                                nb.plates < cell.plates
+
+                    lowerDirs =
+                        List.filter (\( _, maybeNb ) -> isLowerOrEmpty maybeNb) nbs
+
+                    hasEmptyNeighbor =
+                        List.any (\( _, maybeNb ) -> maybeNb == Nothing) nbs
+
+                    flatSurface =
+                        if (cell.tier == Beach && hasEmptyNeighbor) || (cell.tier == Hill && cell.plates >= 10 && isl.role /= Hub) then
+                            Just Tiled
+
+                        else
+                            Just Studded
+                in
+                case lowerDirs of
+                    [ ( dir, maybeNb ) ] ->
+                        if cell.tier == Grass then
+                            flatSurface
+
+                        else
+                            case maybeNb of
+                                Nothing ->
+                                    if cell.tier == Beach then
+                                        Just (Sloped dir)
+
+                                    else
+                                        flatSurface
+
+                                Just nb ->
+                                    if cell.plates - nb.plates <= 3 then
+                                        Just (Sloped dir)
+
+                                    else
+                                        flatSurface
+
+                    _ ->
+                        flatSurface
+
+
+{-| Surface detail classification (`Studded`, `Tiled`, or `Sloped SlopeDir`)
+at rotated grid cell `(rx, rz)`.
+-}
+surfaceAt : Island -> Grid -> Int -> Int -> Maybe SurfaceKind
+surfaceAt =
+    surfaceAtCell Set.empty
+
+
+{-| Surface detail classification at world `(worldX, worldZ)` on `isl`.
+-}
+surfaceAtWorld : Island -> Grid -> Float -> Float -> Maybe SurfaceKind
+surfaceAtWorld isl grid worldX worldZ =
+    let
+        span =
+            grid.worldSpan * isl.radius
+
+        half =
+            0.5 * span
+
+        rw =
+            rotatedWidth grid
+
+        rd =
+            rotatedDepth grid
+
+        rx =
+            floor (((worldX - isl.x + half) / span) * toFloat rw)
+
+        rz =
+            floor (((worldZ - isl.z + half) / span) * toFloat rd)
+    in
+    surfaceAt isl grid rx rz
+
+
+{-| Whether world `(x, z)` sits on a flat studded (`Studded`) cell.
+-}
+isStuddedAtWorld : Island -> Grid -> ( Float, Float ) -> Bool
+isStuddedAtWorld isl grid ( x, z ) =
+    surfaceAtWorld isl grid x z == Just Studded
+
+
+{-| Snap a pier at `rawBearing` on `isl` (using its `toBrickGrid` `grid`) to
+the nearest 90° cardinal direction and the outermost occupied shoreline cell's
+`0.70 m` stud grid, aligning the underside of `Scenery.pier`'s `deckPlates`
+(`48 * metersPerLdu`) flush with the shore cell's top.
+-}
+pierPlacement : Island -> Grid -> Float -> PierPlacement
+pierPlacement isl grid rawBearing =
+    let
+        bearing =
+            snapBearing90 rawBearing
+
+        quarterTurns =
+            modBy 4 (round (bearing / 90))
+
+        rw =
+            rotatedWidth grid
+
+        rd =
+            rotatedDepth grid
+
+        span =
+            grid.worldSpan * isl.radius
+
+        stepX =
+            span / toFloat rw
+
+        stepZ =
+            span / toFloat rd
+
+        halfX =
+            rw // 2
+
+        halfZ =
+            rd // 2
+
+        maxK =
+            max halfX halfZ - 1
+
+        cellsAtK k =
+            case quarterTurns of
+                0 ->
+                    -- South (+Z)
+                    let
+                        iz =
+                            halfZ + k
+                    in
+                    ( [ ( halfX - 1, iz ), ( halfX, iz ) ]
+                    , List.map (\dx -> ( halfX + dx, iz )) [ -2, -1, 0, 1 ]
+                    )
+
+                1 ->
+                    -- East (+X)
+                    let
+                        ix =
+                            halfX + k
+                    in
+                    ( [ ( ix, halfZ - 1 ), ( ix, halfZ ) ]
+                    , List.map (\dz -> ( ix, halfZ + dz )) [ -2, -1, 0, 1 ]
+                    )
+
+                2 ->
+                    -- North (-Z)
+                    let
+                        iz =
+                            halfZ - 1 - k
+                    in
+                    ( [ ( halfX - 1, iz ), ( halfX, iz ) ]
+                    , List.map (\dx -> ( halfX + dx, iz )) [ -2, -1, 0, 1 ]
+                    )
+
+                _ ->
+                    -- West (-X)
+                    let
+                        ix =
+                            halfX - 1 - k
+                    in
+                    ( [ ( ix, halfZ - 1 ), ( ix, halfZ ) ]
+                    , List.map (\dz -> ( ix, halfZ + dz )) [ -2, -1, 0, 1 ]
+                    )
+
+        isOccupied ( ix, iz ) =
+            cellAt ix iz grid /= Nothing
+
+        kOut =
+            List.range 0 (max 0 maxK)
+                |> List.filter (\k -> List.any isOccupied (Tuple.first (cellsAtK k)))
+                |> List.maximum
+                |> Maybe.withDefault 0
+
+        ( midCells, anchorCells ) =
+            cellsAtK kOut
+
+        shorePlates =
+            midCells
+                |> List.filterMap (\( ix, iz ) -> cellAt ix iz grid |> Maybe.map .plates)
+                |> List.maximum
+                |> Maybe.withDefault 2
+
+        shoreY =
+            heightOfPlates isl shorePlates
+
+        ( dirX, dirZ, stepAlong ) =
+            case quarterTurns of
+                0 ->
+                    ( 0, 1, stepZ )
+
+                1 ->
+                    ( 1, 0, stepX )
+
+                2 ->
+                    ( 0, -1, stepZ )
+
+                _ ->
+                    ( -1, 0, stepX )
+
+        innerDist =
+            toFloat kOut * stepAlong
+
+        shoreDist =
+            (toFloat kOut + 0.5) * stepAlong
+
+        deckOffset =
+            48 * Scenery.metersPerLdu
+    in
+    { x = isl.x + dirX * innerDist
+    , y = shoreY - deckOffset
+    , z = isl.z + dirZ * innerDist
+    , bearing = bearing
+    , shoreX = isl.x + dirX * shoreDist
+    , shoreZ = isl.z + dirZ * shoreDist
+    , shoreY = shoreY
+    , anchorCells = anchorCells
+    }
+
+
+pierAnchorSet : Island -> Grid -> List Float -> Set ( Int, Int )
+pierAnchorSet isl grid bearings =
+    bearings
+        |> List.concatMap (\b -> (pierPlacement isl grid b).anchorCells)
+        |> Set.fromList
+
+
+{-| Whether a building footprint `(halfW, halfD)` (unrotated, in metres) at
+world `(x, z)` with 90°-snapped `bearing` rests on a single flat studded
+terrace: the centre and all four corner-stud centres are `Studded` and share
+the exact same plate height.
+-}
+isFlatFootprint : Island -> Grid -> ( Float, Float ) -> Float -> ( Float, Float ) -> Bool
+isFlatFootprint isl grid ( halfW, halfD ) bearing ( x, z ) =
+    let
+        quarterTurns =
+            modBy 4 (round (bearing / 90))
+
+        ( halfX, halfZ ) =
+            if modBy 2 quarterTurns == 1 then
+                ( halfD, halfW )
+
+            else
+                ( halfW, halfD )
+
+        insetX =
+            max 0 (halfX - 0.5 * studPitch)
+
+        insetZ =
+            max 0 (halfZ - 0.5 * studPitch)
+    in
+    case ( cellAtWorld isl grid x z, surfaceAtWorld isl grid x z ) of
+        ( Just centreCell, Just Studded ) ->
+            let
+                sameFlatStudded ( px, pz ) =
+                    case ( cellAtWorld isl grid px pz, surfaceAtWorld isl grid px pz ) of
+                        ( Just c, Just Studded ) ->
+                            c.plates == centreCell.plates
+
+                        _ ->
+                            False
+            in
+            List.all sameFlatStudded
+                [ ( x + insetX, z + insetZ )
+                , ( x + insetX, z - insetZ )
+                , ( x - insetX, z + insetZ )
+                , ( x - insetX, z - insetZ )
+                ]
+
+        _ ->
+            False
 
 
 {-| Snap world `(x, z)` to the nearest occupied stud centre on `isl`, returning
@@ -417,11 +925,20 @@ tierColor palette tier =
 
 
 {-| Convert rotated `grid` into CCW outward-wound WebGL triangles in
-island-local space: greedy-merged studded top rectangles and 1D-merged vertical
-cliff walls descending to lower neighboring cells or `seabedY`.
+island-local space: greedy-merged studded/tiled top rectangles, 3D sloped
+wedges with triangular side cheeks, and 1D-merged vertical cliff walls
+descending to lower neighboring cells or `seabedY`.
 -}
 toTriangles : IslandPalette -> Island -> Grid -> List ( IslandVertex, IslandVertex, IslandVertex )
-toTriangles palette isl grid =
+toTriangles =
+    toTrianglesWithPiers []
+
+
+{-| Like `toTriangles`, keeping shore cells under piers at `pierBearings`
+studded (`Studded`) so dock connections sit flush on real studs.
+-}
+toTrianglesWithPiers : List Float -> IslandPalette -> Island -> Grid -> List ( IslandVertex, IslandVertex, IslandVertex )
+toTrianglesWithPiers pierBearings palette isl grid =
     let
         rw =
             rotatedWidth grid
@@ -450,7 +967,104 @@ toTriangles palette isl grid =
         seaY =
             seabedY isl
 
-        topTris rect =
+        pierAnchors =
+            pierAnchorSet isl grid pierBearings
+
+        surfaceArray =
+            List.concatMap
+                (\z -> List.map (\x -> surfaceAtCell pierAnchors isl grid x z) (List.range 0 (rw - 1)))
+                (List.range 0 (rd - 1))
+                |> Array.fromList
+
+        surfaceOf x z =
+            if x < 0 || x >= rw || z < 0 || z >= rd then
+                Nothing
+
+            else
+                Array.get (z * rw + x) surfaceArray
+                    |> Maybe.withDefault Nothing
+
+        flatTarget x z =
+            case ( cellAt x z grid, surfaceOf x z ) of
+                ( Just c, Just Studded ) ->
+                    Just ( c.plates, c.tier, False )
+
+                ( Just c, Just Tiled ) ->
+                    Just ( c.plates, c.tier, True )
+
+                _ ->
+                    Nothing
+
+        mergeFlatRects =
+            let
+                key x z =
+                    z * rw + x
+
+                matches x z target visited =
+                    not (Set.member (key x z) visited) && flatTarget x z == Just target
+
+                maxWidth x0 z target visited =
+                    let
+                        go x =
+                            if x < rw && matches x z target visited then
+                                go (x + 1)
+
+                            else
+                                x - x0
+                    in
+                    go x0
+
+                rowMatches x0 w z target visited =
+                    List.all (\dx -> matches (x0 + dx) z target visited) (List.range 0 (w - 1))
+
+                maxDepth x0 z0 w target visited =
+                    let
+                        go z =
+                            if z < rd && rowMatches x0 w z target visited then
+                                go (z + 1)
+
+                            else
+                                z - z0
+                    in
+                    go z0
+
+                markRect x0 z0 w d visited =
+                    List.foldl
+                        (\dz acc ->
+                            List.foldl (\dx s -> Set.insert (key (x0 + dx) (z0 + dz)) s) acc (List.range 0 (w - 1))
+                        )
+                        visited
+                        (List.range 0 (d - 1))
+
+                stepCell x z ( visited, rects ) =
+                    if Set.member (key x z) visited then
+                        ( visited, rects )
+
+                    else
+                        case flatTarget x z of
+                            Nothing ->
+                                ( visited, rects )
+
+                            Just (( plates, tier, isTiled ) as target) ->
+                                let
+                                    w =
+                                        maxWidth x z target visited
+
+                                    d =
+                                        maxDepth x z w target visited
+
+                                    rect =
+                                        { x0 = x, z0 = z, w = w, d = d, plates = plates, tier = tier }
+                                in
+                                ( markRect x z w d visited, ( rect, isTiled ) :: rects )
+
+                stepRow z state =
+                    List.foldl (\x acc -> stepCell x z acc) state (List.range 0 (rw - 1))
+            in
+            List.foldl stepRow ( Set.empty, [] ) (List.range 0 (rd - 1))
+                |> Tuple.second
+
+        topTris ( rect, isTiled ) =
             let
                 x0 =
                     worldX rect.x0
@@ -473,8 +1087,15 @@ toTriangles palette isl grid =
                 n =
                     vec3 0 1 0
 
+                studFlag =
+                    if isTiled then
+                        0
+
+                    else
+                        1
+
                 v x z =
-                    { position = vec3 x y z, normal = n, color = col, studs = 1 }
+                    { position = vec3 x y z, normal = n, color = col, studs = studFlag }
 
                 p00 =
                     v x0 z0
@@ -490,6 +1111,151 @@ toTriangles palette isl grid =
             in
             [ ( p00, p01, p11 ), ( p00, p11, p10 ) ]
 
+        slopeBottomY dir rx rz =
+            let
+                ( nx, nz ) =
+                    case dir of
+                        North ->
+                            ( rx, rz - 1 )
+
+                        South ->
+                            ( rx, rz + 1 )
+
+                        West ->
+                            ( rx - 1, rz )
+
+                        East ->
+                            ( rx + 1, rz )
+            in
+            case cellAt nx nz grid of
+                Just nb ->
+                    heightOfPlates isl nb.plates
+
+                Nothing ->
+                    max seaY (heightOfPlates isl 0)
+
+        slopeCellTris rx rz =
+            case ( cellAt rx rz grid, surfaceOf rx rz ) of
+                ( Just c, Just (Sloped dir) ) ->
+                    let
+                        x0 =
+                            worldX rx
+
+                        x1 =
+                            worldX (rx + 1)
+
+                        z0 =
+                            worldZ rz
+
+                        z1 =
+                            worldZ (rz + 1)
+
+                        yTop =
+                            heightOfPlates isl c.plates
+
+                        yBot =
+                            slopeBottomY dir rx rz
+
+                        dy =
+                            yTop - yBot
+
+                        col =
+                            tierColor palette c.tier
+
+                        slopeSpec =
+                            case dir of
+                                South ->
+                                    { y00 = yTop
+                                    , y01 = yBot
+                                    , y11 = yBot
+                                    , y10 = yTop
+                                    , normal = Vec3.normalize (vec3 0 stepZ dy)
+                                    }
+
+                                North ->
+                                    { y00 = yBot
+                                    , y01 = yTop
+                                    , y11 = yTop
+                                    , y10 = yBot
+                                    , normal = Vec3.normalize (vec3 0 stepZ -dy)
+                                    }
+
+                                East ->
+                                    { y00 = yTop
+                                    , y01 = yTop
+                                    , y11 = yBot
+                                    , y10 = yBot
+                                    , normal = Vec3.normalize (vec3 dy stepX 0)
+                                    }
+
+                                West ->
+                                    { y00 = yBot
+                                    , y01 = yBot
+                                    , y11 = yTop
+                                    , y10 = yTop
+                                    , normal = Vec3.normalize (vec3 -dy stepX 0)
+                                    }
+
+                        sv x y z =
+                            { position = vec3 x y z, normal = slopeSpec.normal, color = col, studs = 0 }
+
+                        p00 =
+                            sv x0 slopeSpec.y00 z0
+
+                        p01 =
+                            sv x0 slopeSpec.y01 z1
+
+                        p11 =
+                            sv x1 slopeSpec.y11 z1
+
+                        p10 =
+                            sv x1 slopeSpec.y10 z0
+
+                        sameSlope nx nz =
+                            surfaceOf nx nz == Just (Sloped dir) && abs (slopeBottomY dir nx nz - yBot) < 1.0e-5
+
+                        nbColor nx nz =
+                            cellAt nx nz grid
+                                |> Maybe.map (.tier >> tierColor palette)
+                                |> Maybe.withDefault col
+
+                        cheekTri nx nz nVec pa pb pc =
+                            if sameSlope nx nz then
+                                []
+
+                            else
+                                let
+                                    cc =
+                                        nbColor nx nz
+
+                                    cv p =
+                                        { position = p, normal = nVec, color = cc, studs = 0 }
+                                in
+                                [ ( cv pa, cv pb, cv pc ) ]
+
+                        cheeks =
+                            case dir of
+                                South ->
+                                    cheekTri (rx - 1) rz (vec3 1 0 0) (vec3 x0 yTop z0) (vec3 x0 yTop z1) (vec3 x0 yBot z1)
+                                        ++ cheekTri (rx + 1) rz (vec3 -1 0 0) (vec3 x1 yTop z0) (vec3 x1 yBot z1) (vec3 x1 yTop z1)
+
+                                North ->
+                                    cheekTri (rx - 1) rz (vec3 1 0 0) (vec3 x0 yTop z1) (vec3 x0 yBot z0) (vec3 x0 yTop z0)
+                                        ++ cheekTri (rx + 1) rz (vec3 -1 0 0) (vec3 x1 yTop z1) (vec3 x1 yTop z0) (vec3 x1 yBot z0)
+
+                                East ->
+                                    cheekTri rx (rz - 1) (vec3 0 0 1) (vec3 x0 yTop z0) (vec3 x1 yBot z0) (vec3 x1 yTop z0)
+                                        ++ cheekTri rx (rz + 1) (vec3 0 0 -1) (vec3 x0 yTop z1) (vec3 x1 yTop z1) (vec3 x1 yBot z1)
+
+                                West ->
+                                    cheekTri rx (rz - 1) (vec3 0 0 1) (vec3 x1 yTop z0) (vec3 x0 yTop z0) (vec3 x0 yBot z0)
+                                        ++ cheekTri rx (rz + 1) (vec3 0 0 -1) (vec3 x1 yTop z1) (vec3 x0 yBot z1) (vec3 x0 yTop z1)
+                    in
+                    ( p00, p01, p11 ) :: ( p00, p11, p10 ) :: cheeks
+
+                _ ->
+                    []
+
         wallFor rx rz nx nz =
             case cellAt rx rz grid of
                 Nothing ->
@@ -498,7 +1264,31 @@ toTriangles palette isl grid =
                 Just c ->
                     let
                         yTop =
-                            heightOfPlates isl c.plates
+                            case surfaceOf rx rz of
+                                Just (Sloped dir) ->
+                                    let
+                                        isDownDir =
+                                            case dir of
+                                                North ->
+                                                    nz < rz
+
+                                                South ->
+                                                    nz > rz
+
+                                                West ->
+                                                    nx < rx
+
+                                                East ->
+                                                    nx > rx
+                                    in
+                                    if isDownDir then
+                                        slopeBottomY dir rx rz
+
+                                    else
+                                        seaY
+
+                                _ ->
+                                    heightOfPlates isl c.plates
 
                         emit yBot =
                             if yTop > yBot + 1.0e-5 then
@@ -681,7 +1471,10 @@ toTriangles palette isl grid =
                     [ ( bl, tl, tr ), ( bl, tr, br ) ]
 
         topTriangles =
-            List.concatMap topTris (mergeRects grid)
+            List.concatMap topTris mergeFlatRects
+
+        slopeTriangles =
+            List.concatMap (\z -> List.concatMap (\x -> slopeCellTris x z) (List.range 0 (rw - 1))) (List.range 0 (rd - 1))
 
         nsWallTris =
             List.concatMap (\z -> emitNorthZ z ++ emitSouthZ z) (List.range 0 (rd - 1))
@@ -689,4 +1482,254 @@ toTriangles palette isl grid =
         ewWallTris =
             List.concatMap (\x -> emitWestX x ++ emitEastX x) (List.range 0 (rw - 1))
     in
-    topTriangles ++ nsWallTris ++ ewWallTris
+    topTriangles ++ slopeTriangles ++ nsWallTris ++ ewWallTris
+
+
+{-| Generate real 3D 8-sided cylindrical LEGO studs (`6 LDU` radius = `0.21 m`,
+`4 LDU` height = `0.14 m`, 22 triangles per stud) on every `Studded` cell top
+in island-local space (omitting `Tiled` and `Sloped` cells).
+-}
+studTriangles : IslandPalette -> Island -> Grid -> List ( IslandVertex, IslandVertex, IslandVertex )
+studTriangles =
+    studTrianglesWithPiers []
+
+
+{-| Like `studTriangles`, keeping shore cells under piers at `pierBearings`
+studded.
+-}
+studTrianglesWithPiers : List Float -> IslandPalette -> Island -> Grid -> List ( IslandVertex, IslandVertex, IslandVertex )
+studTrianglesWithPiers pierBearings palette isl grid =
+    let
+        pierAnchors =
+            pierAnchorSet isl grid pierBearings
+
+        rw =
+            rotatedWidth grid
+
+        rd =
+            rotatedDepth grid
+
+        span =
+            grid.worldSpan * isl.radius
+
+        half =
+            0.5 * span
+
+        stepX =
+            span / toFloat rw
+
+        stepZ =
+            span / toFloat rd
+
+        studRadius =
+            6 * Scenery.metersPerLdu
+
+        studHeight =
+            4 * Scenery.metersPerLdu
+
+        colBeach =
+            tierColor palette Beach
+
+        colShore =
+            tierColor palette Shore
+
+        colGrass =
+            tierColor palette Grass
+
+        colHill =
+            tierColor palette Hill
+
+        colorFor tier =
+            case tier of
+                Beach ->
+                    colBeach
+
+                Shore ->
+                    colShore
+
+                Grass ->
+                    colGrass
+
+                Hill ->
+                    colHill
+
+        s45 =
+            sqrt 0.5
+
+        rDiag =
+            studRadius * s45
+
+        n0 =
+            vec3 1 0 0
+
+        n1 =
+            vec3 s45 0 -s45
+
+        n2 =
+            vec3 0 0 -1
+
+        n3 =
+            vec3 -s45 0 -s45
+
+        n4 =
+            vec3 -1 0 0
+
+        n5 =
+            vec3 -s45 0 s45
+
+        n6 =
+            vec3 0 0 1
+
+        n7 =
+            vec3 s45 0 s45
+
+        upNormal =
+            vec3 0 1 0
+
+        emitStud cx y cz col acc =
+            let
+                yTop =
+                    y + studHeight
+
+                p0 =
+                    cx + studRadius
+
+                p1 =
+                    cx + rDiag
+
+                p3 =
+                    cx - rDiag
+
+                p4 =
+                    cx - studRadius
+
+                q1 =
+                    cz - rDiag
+
+                q2 =
+                    cz - studRadius
+
+                q5 =
+                    cz + rDiag
+
+                q6 =
+                    cz + studRadius
+
+                t0 =
+                    { position = vec3 p0 yTop cz, normal = upNormal, color = col, studs = 1 }
+
+                t1 =
+                    { position = vec3 p1 yTop q1, normal = upNormal, color = col, studs = 1 }
+
+                t2 =
+                    { position = vec3 cx yTop q2, normal = upNormal, color = col, studs = 1 }
+
+                t3 =
+                    { position = vec3 p3 yTop q1, normal = upNormal, color = col, studs = 1 }
+
+                t4 =
+                    { position = vec3 p4 yTop cz, normal = upNormal, color = col, studs = 1 }
+
+                t5 =
+                    { position = vec3 p3 yTop q5, normal = upNormal, color = col, studs = 1 }
+
+                t6 =
+                    { position = vec3 cx yTop q6, normal = upNormal, color = col, studs = 1 }
+
+                t7 =
+                    { position = vec3 p1 yTop q5, normal = upNormal, color = col, studs = 1 }
+
+                b0 =
+                    { position = vec3 p0 y cz, normal = n0, color = col, studs = 0 }
+
+                b1 =
+                    { position = vec3 p1 y q1, normal = n1, color = col, studs = 0 }
+
+                b2 =
+                    { position = vec3 cx y q2, normal = n2, color = col, studs = 0 }
+
+                b3 =
+                    { position = vec3 p3 y q1, normal = n3, color = col, studs = 0 }
+
+                b4 =
+                    { position = vec3 p4 y cz, normal = n4, color = col, studs = 0 }
+
+                b5 =
+                    { position = vec3 p3 y q5, normal = n5, color = col, studs = 0 }
+
+                b6 =
+                    { position = vec3 cx y q6, normal = n6, color = col, studs = 0 }
+
+                b7 =
+                    { position = vec3 p1 y q5, normal = n7, color = col, studs = 0 }
+
+                s0 =
+                    { position = vec3 p0 yTop cz, normal = n0, color = col, studs = 0 }
+
+                s1 =
+                    { position = vec3 p1 yTop q1, normal = n1, color = col, studs = 0 }
+
+                s2 =
+                    { position = vec3 cx yTop q2, normal = n2, color = col, studs = 0 }
+
+                s3 =
+                    { position = vec3 p3 yTop q1, normal = n3, color = col, studs = 0 }
+
+                s4 =
+                    { position = vec3 p4 yTop cz, normal = n4, color = col, studs = 0 }
+
+                s5 =
+                    { position = vec3 p3 yTop q5, normal = n5, color = col, studs = 0 }
+
+                s6 =
+                    { position = vec3 cx yTop q6, normal = n6, color = col, studs = 0 }
+
+                s7 =
+                    { position = vec3 p1 yTop q5, normal = n7, color = col, studs = 0 }
+            in
+            ( t0, t1, t2 )
+                :: ( t0, t2, t3 )
+                :: ( t0, t3, t4 )
+                :: ( t0, t4, t5 )
+                :: ( t0, t5, t6 )
+                :: ( t0, t6, t7 )
+                :: ( b0, b1, s1 )
+                :: ( b0, s1, s0 )
+                :: ( b1, b2, s2 )
+                :: ( b1, s2, s1 )
+                :: ( b2, b3, s3 )
+                :: ( b2, s3, s2 )
+                :: ( b3, b4, s4 )
+                :: ( b3, s4, s3 )
+                :: ( b4, b5, s5 )
+                :: ( b4, s5, s4 )
+                :: ( b5, b6, s6 )
+                :: ( b5, s6, s5 )
+                :: ( b6, b7, s7 )
+                :: ( b6, s7, s6 )
+                :: ( b7, b0, s0 )
+                :: ( b7, s0, s7 )
+                :: acc
+
+        stepCell ix iz acc =
+            case ( cellAt ix iz grid, surfaceAtCell pierAnchors isl grid ix iz ) of
+                ( Just cell, Just Studded ) ->
+                    let
+                        cx =
+                            -half + (toFloat ix + 0.5) * stepX
+
+                        cz =
+                            -half + (toFloat iz + 0.5) * stepZ
+
+                        y =
+                            heightOfPlates isl cell.plates
+                    in
+                    emitStud cx y cz (colorFor cell.tier) acc
+
+                _ ->
+                    acc
+    in
+    List.foldl
+        (\iz acc -> List.foldl (\ix a -> stepCell ix iz a) acc (List.range 0 (rw - 1)))
+        []
+        (List.range 0 (rd - 1))

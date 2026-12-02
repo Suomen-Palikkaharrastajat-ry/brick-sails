@@ -901,7 +901,7 @@ suite =
                         ()
             ]
         , describe "Phase 1 rendering optimizations"
-            [ test "propSources registers the 8 recoloured outermost-layer island props for the active palette" <|
+            [ test "propSources does not bake heavy island-* BrickProps templates (islands render directly as raised baseplates)" <|
                 \_ ->
                     let
                         maps =
@@ -915,23 +915,12 @@ suite =
                             Render.propSources map
                                 |> List.map Tuple.first
                                 |> List.filter (String.startsWith "island-")
-
-                        expectedPrefix map =
-                            (World.islandPalette map).key ++ "-"
                     in
                     Expect.all
                         (List.map
                             (\m ->
                                 \_ ->
-                                    let
-                                        keys =
-                                            islandKeys m
-                                    in
-                                    Expect.all
-                                        [ \_ -> Expect.equal 8 (List.length keys)
-                                        , \_ -> Expect.equal True (List.all (String.startsWith (expectedPrefix m)) keys)
-                                        ]
-                                        ()
+                                    Expect.equal [] (islandKeys m)
                             )
                             maps
                         )

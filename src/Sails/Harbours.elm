@@ -50,7 +50,10 @@ final harbour ends the voyage.
 
 import Dict exposing (Dict)
 import Math.Vector3 as Vec3 exposing (Vec3, vec3)
+import Sails.IslandGrid as IslandGrid
+import Sails.IslandTemplates as IslandTemplates
 import Sails.Physics as Physics
+import Sails.Scenery as Scenery
 import Sails.Structures as Structures
 import Sails.Types exposing (Cannonball, CombatImpact, Course, CourseProgress, Island, SailingState, Waypoint)
 import Sails.Wreck as Wreck
@@ -102,21 +105,6 @@ pierWidth =
     2.8
 
 
-{-| Where the pier starts and ends, in metres along its bearing from the
-island's shore: `Sails.Render.pierInView` sets it 5 m inside the shore, and
-it is 320 LDU (11.2 m) long, so its head stands 6.2 m out on the water. The
-box starts 1 m inside the shore, which the island's own rock already covers.
--}
-pierInner : Float
-pierInner =
-    -1
-
-
-pierOuter : Float
-pierOuter =
-    6.2
-
-
 {-| How far (m) round a pier's box a cannon ball still hits it, and how high
 over the water (the deck, its bollards and lanterns).
 -}
@@ -151,23 +139,35 @@ footprint islands wp =
         |> Maybe.map
             (\isl ->
                 let
-                    bearing =
-                        atan2 (p.x - isl.x) (p.z - isl.z)
+                    rawBearing =
+                        180 / pi * atan2 (p.x - isl.x) (p.z - isl.z)
+
+                    pier =
+                        IslandGrid.pierPlacement isl (IslandTemplates.gridFor isl |> IslandGrid.toBrickGrid isl) rawBearing
+
+                    rad =
+                        degrees pier.bearing
 
                     dirX =
-                        sin bearing
+                        sin rad
 
                     dirZ =
-                        cos bearing
+                        cos rad
+
+                    startDist =
+                        IslandGrid.studPitch
+
+                    endDist =
+                        320 * Scenery.metersPerLdu
 
                     mid =
-                        isl.radius + 0.5 * (pierInner + pierOuter)
+                        0.5 * (startDist + endDist)
                 in
-                { x = isl.x + dirX * mid
-                , z = isl.z + dirZ * mid
+                { x = pier.x + dirX * mid
+                , z = pier.z + dirZ * mid
                 , dirX = dirX
                 , dirZ = dirZ
-                , halfLength = 0.5 * (pierOuter - pierInner)
+                , halfLength = 0.5 * (endDist - startDist)
                 , halfWidth = 0.5 * pierWidth
                 }
             )

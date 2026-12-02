@@ -257,8 +257,8 @@ chest =
 
 {-| A palm tree: a 2 x 2 round plate base with a 1 x 2 hinged trunk leaning
 12 degrees, alternating 1 x 1 cones and round bricks up to a four-stud crown
-holding three dark-tan round-plate coconuts, two staggered tiers of four
-bar-and-clip `2423.dat` palm fronds (in LDraw colour 16 for seasonal tinting),
+holding three dark-tan round-plate coconuts, two staggered `2417.dat` 6 x 5
+leaf canopies on round 1 x 1 plates (in LDraw colour 16 for seasonal tinting),
 and a three-leaf shoot on top.
 -}
 palmTree : String
@@ -315,64 +315,32 @@ palmTree =
         tilted : Mat4 -> Mat4
         tilted m =
             Mat4.mul leanM m
-
-        frond : ( Float, Float, Float ) -> Float -> Float -> List String
-        frond ( x, y, z ) yawDeg droopDeg =
-            let
-                barM =
-                    tilted (Mat4.makeTranslate3 x y z |> Mat4.rotate (degrees yawDeg) yAxis)
-
-                clipM =
-                    barM
-                        |> Mat4.translate3 22 2 0
-                        |> Mat4.rotate (degrees 90) yAxis
-                        |> Mat4.rotate (degrees droopDeg) xAxis
-                        |> Mat4.translate3 0 -2 20
-
-                leafM =
-                    clipM |> Mat4.rotate (degrees 180) yAxis
-            in
-            [ ldrawLine 16 barM "32828.dat"
-            , ldrawLine 16 clipM "61252.dat"
-            , ldrawLine 16 leafM "2423.dat"
-            ]
     in
     String.join "\n"
-        ([ "0 Palm tree"
-         , "0 Name: Brick Sails palm tree"
-         , "0 // Base and hinge"
-         , ldrawLine 70 (at ( 0, -8, 0 )) "4032b.dat"
-         , ldrawLine 70 (at ( 0, -16, 10 )) "3023.dat"
-         , ldrawLine 70 (at ( 0, -32, -10 )) "3937.dat"
-         , "0 // Leaning trunk"
-         , ldrawLine 70 (tilted (at ( 0, -32, -10 ))) "3938.dat"
-         , ldrawLine 70 (tilted (at ( 0, -40, -10 ))) "15573.dat"
-         , ldrawLine 70 (tilted (at ( 0, -64, -10 ))) "59900.dat"
-         , ldrawLine 70 (tilted (at ( 0, -88, -10 ))) "3062b.dat"
-         , ldrawLine 70 (tilted (at ( 0, -112, -10 ))) "59900.dat"
-         , ldrawLine 70 (tilted (at ( 0, -136, -10 ))) "4733.dat"
-         , "0 // Coconuts"
-         , ldrawLine 28 (tilted (at ( 18, -126, -10 ) |> Mat4.rotate (degrees 90) zAxis)) "6141.dat"
-         , ldrawLine 28 (tilted (at ( -18, -126, -10 ) |> Mat4.rotate (degrees -90) zAxis)) "6141.dat"
-         , ldrawLine 28 (tilted (at ( 0, -126, 8 ) |> Mat4.rotate (degrees -90) xAxis)) "6141.dat"
-         , "0 // Lower fronds"
-         , ldrawLine 16 (tilted (at ( 0, -144, -10 ))) "3022.dat"
-         ]
-            ++ frond ( 10, -152, -20 ) 45 28
-            ++ frond ( -10, -152, -20 ) 135 28
-            ++ frond ( -10, -152, 0 ) 225 28
-            ++ frond ( 10, -152, 0 ) 315 28
-            ++ [ "0 // Upper fronds and crown"
-               , ldrawLine 16 (tilted (at ( 0, -160, -10 ))) "3022.dat"
-               ]
-            ++ frond ( 10, -168, -20 ) 90 10
-            ++ frond ( 10, -168, 0 ) 0 10
-            ++ frond ( -10, -168, 0 ) 270 10
-            ++ frond ( -10, -168, -20 ) 180 10
-            ++ [ ldrawLine 16 (tilted (at ( 0, -176, -10 ))) "18674.dat"
-               , ldrawLine 16 (tilted (at ( 0, -184, -10 ))) "32607.dat"
-               ]
-        )
+        [ "0 Palm tree"
+        , "0 Name: Brick Sails palm tree"
+        , "0 // Base and hinge"
+        , ldrawLine 70 (at ( 0, -8, 0 )) "4032b.dat"
+        , ldrawLine 70 (at ( 0, -16, 10 )) "3023.dat"
+        , ldrawLine 70 (at ( 0, -32, -10 )) "3937.dat"
+        , "0 // Leaning trunk"
+        , ldrawLine 70 (tilted (at ( 0, -32, -10 ))) "3938.dat"
+        , ldrawLine 70 (tilted (at ( 0, -40, -10 ))) "15573.dat"
+        , ldrawLine 70 (tilted (at ( 0, -64, -10 ))) "59900.dat"
+        , ldrawLine 70 (tilted (at ( 0, -88, -10 ))) "3062b.dat"
+        , ldrawLine 70 (tilted (at ( 0, -112, -10 ))) "59900.dat"
+        , ldrawLine 70 (tilted (at ( 0, -136, -10 ))) "4733.dat"
+        , "0 // Coconuts"
+        , ldrawLine 28 (tilted (at ( 18, -126, -10 ) |> Mat4.rotate (degrees 90) zAxis)) "6141.dat"
+        , ldrawLine 28 (tilted (at ( -18, -126, -10 ) |> Mat4.rotate (degrees -90) zAxis)) "6141.dat"
+        , ldrawLine 28 (tilted (at ( 0, -126, 8 ) |> Mat4.rotate (degrees -90) xAxis)) "6141.dat"
+        , "0 // Crown and staggered leaf canopies"
+        , ldrawLine 16 (tilted (at ( 0, -144, -10 ))) "18674.dat"
+        , ldrawLine 16 (tilted (at ( 0, -147, -10 ))) "2417.dat"
+        , ldrawLine 16 (tilted (at ( 0, -155, -10 ))) "6141.dat"
+        , ldrawLine 16 (tilted (at ( 0, -158, -10 ) |> Mat4.rotate (degrees 36) yAxis)) "2417.dat"
+        , ldrawLine 16 (tilted (at ( 0, -166, -10 ))) "32607.dat"
+        ]
 
 
 {-| The fort on the first island: a stone keep of 2 x 4 bricks with a

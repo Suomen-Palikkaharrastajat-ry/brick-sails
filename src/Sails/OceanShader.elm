@@ -35,6 +35,7 @@ import Math.Matrix4 as Mat4 exposing (Mat4)
 import Math.Vector3 as Vec3 exposing (Vec3, vec3)
 import Math.Vector4 exposing (Vec4, vec4)
 import Sails.IslandMesh exposing (IslandVertex)
+import Sails.Scenery as Scenery
 import Sails.Types exposing (Course, Island)
 import Sails.World as World exposing (SeaPalette)
 import WebGL
@@ -293,16 +294,17 @@ waterMesh =
         |> WebGL.indexedTriangles vertices
 
 
-{-| The sea: tropical studded plates (`Game.BrickLook.surfaceFragmentShader`),
-dark azure in the troughs and light turquoise on the crests, with white caps
-on the highest crests, rising and falling with the swell. Under storm clouds the
-plates are a dull grey-blue and the sea loses its sheen.
+{-| The sea: bright translucent 1 x 2 LEGO tiles layered over blue studded
+baseplates (`waterFragmentShader`), dark azure in the troughs and light
+turquoise on the crests, with white caps on the highest crests, rising and
+falling with the swell. Under storm clouds the plates are a dull grey-blue and
+the sea loses its sheen.
 -}
 oceanEntity : Ctx -> WebGL.Entity
 oceanEntity ctx =
     WebGL.entityWith [ DepthTest.default ]
         waterVertexShader
-        BrickLook.surfaceFragmentShader
+        waterFragmentShader
         waterMesh
         { u_view = ctx.view
         , u_perspective = ctx.perspective
@@ -319,7 +321,7 @@ oceanEntity ctx =
         , u_fogMax = 1
         , u_skyAmbient = horizonColour ctx
         , u_groundAmbient = mixV (vec3 0.32 0.44 0.46) (vec3 0.15 0.18 0.22) ctx.gloom
-        , u_studPitch = 0.35
+        , u_studPitch = 20 * Scenery.metersPerLdu
         , u_plateStuds = 16
         , u_gloss = 0.7 * (1 - 0.6 * ctx.gloom)
         , u_centre = vec3 (Tuple.first ctx.centre) 0 (Tuple.second ctx.centre)
@@ -449,6 +451,95 @@ waterVertexShader =
     |]
 
 
+waterFragmentShader : WebGL.Shader {} WaterUniforms BrickLook.SurfaceVaryings
+waterFragmentShader =
+    [glsl|
+        precision mediump float;
+
+        uniform vec3 u_eyePos;
+        uniform vec3 u_sunDir;
+        uniform vec3 u_fogColor;
+        uniform float u_fogNear;
+        uniform float u_fogFar;
+        uniform float u_fogMax;
+        uniform vec3 u_skyAmbient;
+        uniform vec3 u_groundAmbient;
+        uniform float u_studPitch;
+        uniform float u_plateStuds;
+        uniform float u_gloss;
+
+        varying vec3 v_worldPos;
+        varying vec3 v_normal;
+        varying vec3 v_color;
+        varying float v_studs;
+
+        float hash(vec2 p) {
+            return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
+        }
+
+        void main() {
+            float dist = length(v_worldPos - u_eyePos);
+            vec3 n = normalize(v_normal);
+            vec3 sun = normalize(u_sunDir);
+            vec2 sunXZ = normalize(sun.xz + vec2(0.0001, 0.0));
+
+            // Stud coordinates at 1:1 brick pitch (0.70 m).
+            vec2 uv = v_worldPos.xz / u_studPitch;
+            float studFade = 1.0 - smoothstep(u_studPitch * 55.0, u_studPitch * 180.0, dist);
+            float tileFade = 1.0 - smoothstep(u_studPitch * 90.0, u_studPitch * 320.0, dist);
+
+            // 1. Underlying blue studded plates (seen softly through the tiles).
+            vec3 plateCol = v_color;
+            float underLight = 1.0;
+
+            vec2 c = fract(uv) - 0.5;
+            float d = length(c);
+            float studTop = 1.0 - smoothstep(0.26, 0.31, d);
+            float studShadow = (1.0 - smoothstep(0.26, 0.34, length(c + sunXZ * 0.14))) * (1.0 - studTop);
+            float studRim = smoothstep(0.18, 0.29, d) * studTop * max(0.0, dot(c / max(d, 0.001), sunXZ));
+            underLight *= 1.0 - 0.22 * studShadow * studFade;
+            underLight *= 1.0 - 0.14 * smoothstep(0.25, 0.3, d) * (1.0 - smoothstep(0.3, 0.35, d)) * studFade;
+            float underHighlight = studTop * (0.04 + 0.14 * studRim) * studFade;
+
+            // 2. Bright translucent 1 x 2 tiles in running bond on top.
+            float row = floor(uv.y);
+            float tx = uv.x + mod(row, 2.0) * 1.0;
+            vec2 tileId = vec2(floor(tx / 2.0), row);
+            float tileHash = hash(tileId + 13.0);
+            float tileHash2 = hash(tileId + 41.0);
+            vec2 inTile = vec2(tx - tileId.x * 2.0, uv.y - row);
+            float tileEdge = min(min(inTile.x, 2.0 - inTile.x), min(inTile.y, 1.0 - inTile.y));
+
+            float tileSeam = mix(0.84, 1.0, smoothstep(0.02, 0.07, tileEdge));
+            float bevel = smoothstep(0.03, 0.07, tileEdge) * (1.0 - smoothstep(0.07, 0.16, tileEdge));
+            float light = underLight * mix(1.0, tileSeam, tileFade);
+
+            // Translucent tint + brighter edge refraction over the blue plate underneath.
+            vec3 transTint = mix(plateCol, vec3(0.72, 0.96, 1.0), 0.38 + 0.14 * tileHash);
+            vec3 col = mix(plateCol, transTint, 0.52 + 0.18 * tileFade);
+            col += vec3(0.09, 0.12, 0.14) * bevel * tileFade;
+
+            // Micro-tilted normal per tile so translucent tiles catch distinct glints.
+            vec3 tileN = normalize(n + vec3((tileHash - 0.5) * 0.11, 0.0, (tileHash2 - 0.5) * 0.11) * tileFade);
+            vec3 viewDir = normalize(u_eyePos - v_worldPos);
+            float hemi = clamp(tileN.y * 0.5 + 0.5, 0.0, 1.0);
+            vec3 amb = mix(u_groundAmbient, u_skyAmbient, hemi) * 0.46;
+            float diff = max(dot(tileN, sun), 0.0) * 0.72;
+            vec3 halfDir = normalize(sun + viewDir);
+            float ndoth = max(dot(tileN, halfDir), 0.0);
+            float spec = pow(ndoth, 110.0) * 0.52 + pow(ndoth, 18.0) * 0.16;
+            float bevelGlint = bevel * (0.1 + 0.18 * pow(ndoth, 12.0)) * tileFade;
+            vec3 lit = col * (amb + vec3(0.34 + diff)) * light + vec3(underHighlight * 0.65 + spec + bevelGlint);
+
+            float fresnel = u_gloss * pow(1.0 - max(dot(tileN, viewDir), 0.0), 3.5);
+            lit = mix(lit, u_skyAmbient, clamp(fresnel, 0.0, 0.62));
+
+            float fog = smoothstep(u_fogNear, u_fogFar, dist) * u_fogMax;
+            gl_FragColor = vec4(mix(lit, u_fogColor, fog), 1.0);
+        }
+    |]
+
+
 
 -- ISLANDS
 
@@ -473,8 +564,10 @@ type alias IslandUniforms =
 
 
 {-| Draw a procedural stepped island shell (`Sails.IslandMesh`) using the
-shared `Game.BrickLook.surfaceFragmentShader` for studs, 16 x 16 plate seams,
-horizontal cliff mortar lines, and distance-faded anti-aliasing.
+dedicated `islandFragmentShader` (matching `Game.BrickLook.surfaceFragmentShader`'s
+sun, hemisphere ambient, specular, and fog, plus subtle plate/brick mortar
+courses on vertical walls, without drawing duplicate 2D painted studs on top of
+the real 3D studs).
 -}
 islandEntity : Ctx -> Island -> WebGL.Mesh IslandVertex -> WebGL.Entity
 islandEntity ctx isl mesh =
@@ -483,7 +576,7 @@ islandEntity ctx isl mesh =
         , WebGL.Settings.cullFace WebGL.Settings.back
         ]
         islandVertexShader
-        BrickLook.surfaceFragmentShader
+        islandFragmentShader
         mesh
         { u_model = Mat4.makeTranslate3 isl.x 0 isl.z
         , u_view = ctx.view
@@ -497,10 +590,81 @@ islandEntity ctx isl mesh =
         , u_fogMax = 1
         , u_skyAmbient = horizonColour ctx
         , u_groundAmbient = mixV (vec3 0.32 0.44 0.46) (vec3 0.15 0.18 0.22) ctx.gloom
-        , u_studPitch = 0.35
+        , u_studPitch = 20 * Scenery.metersPerLdu
         , u_plateStuds = 16
         , u_gloss = 0.05
         }
+
+
+islandFragmentShader : WebGL.Shader {} IslandUniforms BrickLook.SurfaceVaryings
+islandFragmentShader =
+    [glsl|
+        precision mediump float;
+
+        uniform vec3 u_eyePos;
+        uniform vec3 u_sunDir;
+        uniform vec3 u_fogColor;
+        uniform float u_fogNear;
+        uniform float u_fogFar;
+        uniform float u_fogMax;
+        uniform vec3 u_skyAmbient;
+        uniform vec3 u_groundAmbient;
+        uniform float u_gloss;
+
+        varying vec3 v_worldPos;
+        varying vec3 v_normal;
+        varying vec3 v_color;
+        varying float v_studs;
+
+        void main() {
+            float dist = length(v_worldPos - u_eyePos);
+            vec3 n = normalize(v_normal);
+            vec3 col = v_color;
+            vec3 sun = normalize(u_sunDir);
+
+            float upward = smoothstep(0.55, 0.85, n.y);
+            float light = 1.0;
+
+            float wallFactor = 1.0 - upward;
+            if (wallFactor > 0.05) {
+                float brickH = 0.28;
+                float brickY = mod(v_worldPos.y, brickH) / brickH;
+                float mortar = smoothstep(0.04, 0.08, brickY) * (1.0 - smoothstep(0.92, 0.96, brickY));
+                light *= mix(1.0, 0.78 + 0.22 * mortar, wallFactor);
+            }
+
+            if (upward > 0.5 && v_studs < 0.5) {
+                float pitch = 0.70;
+                vec2 studCoord = v_worldPos.xz / pitch;
+                float row = floor(studCoord.y);
+                float offsetX = mod(row, 2.0);
+                vec2 tileCoord = vec2((studCoord.x + offsetX) * 0.5, studCoord.y);
+                vec2 tileId = floor(tileCoord);
+                vec2 f = fract(tileCoord);
+                float seamX = smoothstep(0.0, 0.04, f.x) * (1.0 - smoothstep(0.96, 1.0, f.x));
+                float seamY = smoothstep(0.0, 0.05, f.y) * (1.0 - smoothstep(0.95, 1.0, f.y));
+                float seam = min(seamX, seamY);
+                float shade = 0.96 + 0.08 * fract(sin(dot(tileId, vec2(12.9898, 78.233))) * 43758.5453);
+                float tileFactor = upward * (1.0 - v_studs);
+                light *= mix(1.0, shade * (0.76 + 0.24 * seam), tileFactor);
+            }
+
+            vec3 viewDir = normalize(u_eyePos - v_worldPos);
+            float hemi = clamp(n.y * 0.5 + 0.5, 0.0, 1.0);
+            vec3 amb = mix(u_groundAmbient, u_skyAmbient, hemi) * 0.44;
+            float diff = max(dot(n, sun), 0.0) * 0.72;
+            vec3 halfDir = normalize(sun + viewDir);
+            float ndoth = max(dot(n, halfDir), 0.0);
+            float spec = pow(ndoth, 96.0) * 0.35 + pow(ndoth, 16.0) * 0.15;
+            vec3 lit = col * (amb + vec3(0.32 + diff)) * light + vec3(spec);
+
+            float fresnel = u_gloss * pow(1.0 - max(dot(n, viewDir), 0.0), 4.0);
+            lit = mix(lit, u_skyAmbient, clamp(fresnel, 0.0, 0.6));
+
+            float fog = smoothstep(u_fogNear, u_fogFar, dist) * u_fogMax;
+            gl_FragColor = vec4(mix(lit, u_fogColor, fog), 1.0);
+        }
+    |]
 
 
 islandVertexShader : WebGL.Shader IslandVertex IslandUniforms BrickLook.SurfaceVaryings

@@ -141,29 +141,11 @@ type alias Props =
 
 
 {-| Every prop model the course uses for the given map, by name: load them with
-`Game.BrickProps.refreshWith`. Registers the eight outermost-layer island
-templates recoloured to `World.islandPalette map` (for the closest island),
-plus the map's seasonal dressing (`Sails.IslandDecor`) and gameplay props.
+`Game.BrickProps.refreshWith`. Registers the map's seasonal dressing
+(`Sails.IslandDecor`) and gameplay props.
 -}
 propSources : MapParams -> List ( String, String )
 propSources map =
-    let
-        palette =
-            World.islandPalette map
-
-        islandTemplates =
-            List.concatMap
-                (\role ->
-                    List.map
-                        (\variant ->
-                            ( IslandTemplates.propName palette role variant
-                            , IslandTemplates.recolorLdr palette (IslandTemplates.ldrFor role variant)
-                            )
-                        )
-                        [ 0, 1 ]
-                )
-                [ Hub, HarbourIsle, TreasureIsle, Skerry ]
-    in
     [ ( "buoy", BrickModels.buoy )
     , ( "beacon", BrickModels.beacon )
     , ( "fort", Scenery.fort )
@@ -187,7 +169,6 @@ propSources map =
     , ( "3003.dat", BrickModels.singlePart "3003.dat" )
     , ( "92338-f1.dat", BrickModels.singlePart "92338-f1.dat" )
     ]
-        ++ islandTemplates
         ++ List.indexedMap (\i _ -> ( crewProp i, crewFigure i )) crewHats
         ++ List.map (\i -> ( bandProp i, bandFigure i )) (List.range 0 (LandParty.bandSize - 1))
         ++ [ ( landXProp, landX ) ]
@@ -1145,11 +1126,11 @@ harbourEntities inView ctx width height scenery draw time nextIndex damage cours
                             bearing =
                                 180 / pi * atan2 (p.x - isl.x) (p.z - isl.z)
 
-                            edge =
-                                Vec3.toRecord (Physics.shorePoint isl bearing 1)
+                            pierSpot =
+                                IslandGrid.pierPlacement isl (IslandTemplates.gridFor isl |> IslandGrid.toBrickGrid isl) bearing
 
                             flagPos =
-                                vec3 edge.x (max 0.48 (Physics.beachHeight isl)) edge.z
+                                vec3 pierSpot.shoreX (max 0.48 pierSpot.shoreY) pierSpot.shoreZ
 
                             flagProp =
                                 course.towns
@@ -1174,7 +1155,7 @@ harbourEntities inView ctx width height scenery draw time nextIndex damage cours
                                 if inView (Vec3.add flagPos (vec3 0 1.6 0)) 2.5 then
                                     draw.fitted flagProp
                                         (BrickProps.fitHeight 3.2)
-                                        (Mat4.makeTranslate flagPos |> rotY (degrees bearing))
+                                        (Mat4.makeTranslate flagPos |> rotY (degrees pierSpot.bearing))
                                         plain
 
                                 else
@@ -1222,14 +1203,8 @@ islandEntities :
     -> Course
     -> IslandMesh.CourseMesh
     -> List WebGL.Entity
-islandEntities inView ctx draw props course islandMeshes =
+islandEntities inView ctx draw props _ islandMeshes =
     let
-        palette =
-            World.islandPalette course.map
-
-        propNameFor isl =
-            IslandTemplates.propName palette isl.role (IslandTemplates.variantFor isl).variant
-
         shoreDistanceOf isl =
             max 0 (Vec3.distance ctx.eye (vec3 isl.x 0 isl.z) - isl.radius)
 
@@ -1238,47 +1213,6 @@ islandEntities inView ctx draw props course islandMeshes =
 
         isNear entry =
             shoreDistanceOf entry.island < nearDressing && List.all (\name -> Dict.member name props) entry.propNames
-
-        closestBrickIsland =
-            islandMeshes
-                |> List.foldl
-                    (\entry best ->
-                        let
-                            isl =
-                                entry.island
-
-                            d =
-                                shoreDistanceOf isl
-                        in
-                        if isVisible isl && isNear entry && Dict.member (propNameFor isl) props then
-                            case best of
-                                Nothing ->
-                                    Just ( d, isl )
-
-                                Just ( bestD, _ ) ->
-                                    if d < bestD then
-                                        Just ( d, isl )
-
-                                    else
-                                        best
-
-                        else
-                            best
-                    )
-                    Nothing
-                |> Maybe.map Tuple.second
-
-        brickIslandMatrix isl =
-            let
-                { rotSteps } =
-                    IslandTemplates.variantFor isl
-
-                baseY =
-                    IslandGrid.heightOfPlates isl 0
-            in
-            Mat4.makeTranslate3 isl.x baseY isl.z
-                |> Mat4.rotate (degrees (-90 * toFloat rotSteps)) (vec3 0 1 0)
-                |> Mat4.scale3 Scenery.metersPerLdu Scenery.metersPerLdu -Scenery.metersPerLdu
     in
     List.concatMap
         (\entry ->
@@ -1307,15 +1241,7 @@ islandEntities inView ctx draw props course islandMeshes =
                             []
                 in
                 if near then
-                    let
-                        terrainEntities =
-                            if closestBrickIsland == Just isl then
-                                draw.prop (propNameFor isl) (brickIslandMatrix isl) plain
-
-                            else
-                                [ Ocean.islandEntity ctx isl entry.shell ]
-                    in
-                    terrainEntities ++ List.concatMap drawItem entry.placed
+                    Ocean.islandEntity ctx isl (Maybe.withDefault entry.bareShell entry.shell) :: List.concatMap drawItem entry.placed
 
                 else
                     List.map (Ocean.islandEntity ctx isl) (IslandMesh.farMeshes entry) ++ List.concatMap drawItem entry.landmarks
@@ -1343,14 +1269,13 @@ hubOf course =
 
 {-| Where the hub's landmark stands, on its hill (snapped to the summit stud).
 -}
-landmarkPos : Island -> Vec3
-landmarkPos isl =
-    case IslandGrid.snapToStud isl (IslandTemplates.gridFor isl) ( isl.x + 0.2 * isl.radius, isl.z + 0.1 * isl.radius ) of
-        Just stud ->
-            vec3 stud.x stud.y stud.z
-
-        Nothing ->
-            vec3 (isl.x + 0.2 * isl.radius) (-0.6 + 0.94 * isl.height) (isl.z + 0.1 * isl.radius)
+landmarkPos : Island -> HubLandmark -> Vec3
+landmarkPos isl kind =
+    let
+        spot =
+            IslandDressing.landmarkSpot isl kind
+    in
+    vec3 spot.x spot.y spot.z
 
 
 {-| The sweeping light from the fort's watchtower or the lighthouse on the
@@ -1365,7 +1290,7 @@ lighthouseBeamEntity ctx time course =
         ( Just isl, landmark ) ->
             let
                 model =
-                    Mat4.makeTranslate (Vec3.add (landmarkPos isl) (vec3 0 (beamHeight landmark) 0))
+                    Mat4.makeTranslate (Vec3.add (landmarkPos isl landmark) (vec3 0 (beamHeight landmark) 0))
                         |> rotY (time * 0.75)
             in
             [ ocean ctx model (vec3 1.0 0.72 0.32) lighthouseBeamMesh ]
@@ -1514,19 +1439,22 @@ sceneryEntities ctx width height scenery piece at bearing =
 visibility range. Shared by `townEntities` and `harbourEntities`.
 -}
 pierInView : (Vec3 -> Float -> Bool) -> Ctx -> Int -> Int -> (String -> Maybe ShipMesh) -> Island -> Float -> List WebGL.Entity
-pierInView inView ctx width height scenery isl bearing =
+pierInView inView ctx width height scenery isl rawBearing =
     let
+        pier =
+            IslandGrid.pierPlacement isl (IslandTemplates.gridFor isl |> IslandGrid.toBrickGrid isl) rawBearing
+
         pierPos =
-            Physics.shorePoint isl bearing (1 - 5 / isl.radius) |> Vec3.setY -1.4
+            vec3 pier.x pier.y pier.z
 
         rad =
-            degrees bearing
+            degrees pier.bearing
 
         center =
-            Vec3.add pierPos (vec3 (5 * sin rad) 0.3 (5 * cos rad))
+            Vec3.add pierPos (vec3 (5.6 * sin rad) 1.5 (5.6 * cos rad))
     in
     if inView center 8.0 then
-        sceneryEntities ctx width height scenery Scenery.pier pierPos bearing
+        sceneryEntities ctx width height scenery Scenery.pier pierPos pier.bearing
 
     else
         []
@@ -1546,8 +1474,8 @@ townEntities inView ctx width height scenery draw standards piersDown towns =
                 isl =
                     town.island
 
-                edge =
-                    Vec3.toRecord (Physics.shorePoint isl town.bearing 1)
+                pier =
+                    IslandGrid.pierPlacement isl (IslandTemplates.gridFor isl |> IslandGrid.toBrickGrid isl) town.bearing
 
                 standardProp =
                     case town.faction of
@@ -1574,12 +1502,12 @@ townEntities inView ctx width height scenery draw standards piersDown towns =
                         Just prop ->
                             let
                                 stdY =
-                                    Physics.beachHeight isl
+                                    pier.shoreY
                             in
-                            if inView (vec3 edge.x (stdY + 1.6) edge.z) 2.5 then
+                            if inView (vec3 pier.shoreX (stdY + 1.6) pier.shoreZ) 2.5 then
                                 draw.fitted prop
                                     (BrickProps.fitHeight 3.2)
-                                    (Mat4.makeTranslate3 edge.x stdY edge.z |> rotY (degrees town.bearing))
+                                    (Mat4.makeTranslate3 pier.shoreX stdY pier.shoreZ |> rotY (degrees pier.bearing))
                                     plain
 
                             else
@@ -1869,9 +1797,9 @@ landXProp =
     "dec:landX"
 
 
-{-| A land treasure's map-style X as LDraw text: nine red 1 x 1 tiles
-(3070b) on the stud lattice in a 5-wide X (`Sails.LandParty.landXTiles`:
-the centre, then two out along each diagonal), drawn at
+{-| A land treasure's map-style X as LDraw text: five red 1 x 1 tiles
+(3070b) on the stud lattice in a 3-wide X (`Sails.LandParty.landXTiles`:
+the centre, then one out along each diagonal), drawn at
 `Sails.LandParty.landXScale`, lying on LDraw y = 0, centred on the origin,
 every tile square to the lattice (no rotation, so only quarter turns).
 -}

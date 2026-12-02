@@ -103,7 +103,9 @@ import Math.Vector3 as Vec3 exposing (Vec3, vec3)
 import Random
 import Sails.Coins as Coins
 import Sails.IslandDressing as Dressing
+import Sails.IslandGrid as IslandGrid
 import Sails.IslandMesh as IslandMesh
+import Sails.IslandTemplates as IslandTemplates
 import Sails.Physics as Physics
 import Sails.Scenery as Scenery
 import Sails.Types exposing (CourseProgress, Faction(..), Island, IslandRole(..))
@@ -593,21 +595,22 @@ landTreasureReach =
 
 
 {-| The tiles of a land treasure's X on the stud lattice (stud steps from
-its centre, LDraw x and z): the centre, then two out along each diagonal.
+its centre, LDraw x and z): the centre, then one out along each diagonal
+(a 3-wide X, `2.1 m` across at `1:1` brick scale).
 `Sails.Render.landX` draws them as 1 x 1 tiles.
 -}
 landXTiles : List ( Int, Int )
 landXTiles =
-    [ ( 0, 0 ), ( 1, 1 ), ( 2, 2 ), ( -1, 1 ), ( -2, 2 ), ( 1, -1 ), ( 2, -2 ), ( -1, -1 ), ( -2, -2 ) ]
+    [ ( 0, 0 ), ( 1, 1 ), ( -1, 1 ), ( 1, -1 ), ( -1, -1 ) ]
 
 
-{-| The scale of a land treasure's X (metres per LDraw unit): half the
-islands' brick scale, so the X (100 LDU, 1.75 m across) fits the narrow
-grass band of a small treasure isle.
+{-| The scale of a land treasure's X (metres per LDraw unit): the islands'
+exact `1:1` brick scale (`Scenery.metersPerLdu`), so its 1 x 1 tiles align
+with the `0.70 m` island studs.
 -}
 landXScale : Float
 landXScale =
-    0.5 * Scenery.metersPerLdu
+    Scenery.metersPerLdu
 
 
 {-| The corners of every tile of the drawn X, flat (x, z metres from its
@@ -625,14 +628,14 @@ landXFootprint =
 
 
 {-| The true corner reach of the drawn X (m, flat, from its centre): the
-outer corner of a diagonal end tile, 50 LDU out on both axes, so
-`sqrt 2 * 50 * landXScale` (about 1.24 m). An X keeps this clear of every
+outer corner of a diagonal end tile, 30 LDU out on both axes, so
+`sqrt 2 * 30 * landXScale` (about 1.48 m). An X keeps this clear of every
 dressing item's disc (half its bounding reach, as `groundOf`) and, where the
 grass band is wide enough, of both of the band's edges.
 -}
 landTreasureClearance : Float
 landTreasureClearance =
-    sqrt 2 * 50 * landXScale
+    sqrt 2 * 30 * landXScale
 
 
 {-| Seeded spots tried, in turn, for each island's X.
@@ -683,6 +686,10 @@ landTreasureSpot m =
         isl =
             m.island
 
+        grid =
+            IslandTemplates.gridFor isl
+                |> IslandGrid.toBrickGrid isl
+
         ( rIn, rOut ) =
             Dressing.grassBand isl
 
@@ -691,7 +698,14 @@ landTreasureSpot m =
 
         ( lo, hi ) =
             if narrow then
-                ( 0.5 * (rIn + rOut), 0.5 * (rIn + rOut) )
+                let
+                    mid =
+                        0.5 * (rIn + rOut)
+
+                    pad =
+                        min 0.7 (0.25 * (rOut - rIn))
+                in
+                ( mid - pad, mid + pad )
 
             else
                 ( rIn + landTreasureClearance, rOut - landTreasureClearance )
@@ -713,7 +727,12 @@ landTreasureSpot m =
                             else
                                 a
                     in
-                    ( isl.x + r * sin (degrees bearing), isl.z + r * cos (degrees bearing) )
+                    case IslandGrid.snapToWorldStud { evenX = False, evenZ = False } isl grid ( isl.x + r * sin (degrees bearing), isl.z + r * cos (degrees bearing) ) of
+                        Just stud ->
+                            ( stud.x, stud.z )
+
+                        Nothing ->
+                            ( isl.x + r * sin (degrees bearing), isl.z + r * cos (degrees bearing) )
                 )
                 (Random.float 0 360)
                 (Random.float 0 1)
@@ -722,16 +741,22 @@ landTreasureSpot m =
         ( ( first, rest ), _ ) =
             Random.step (Random.pair spotGen (Random.list (landTreasureTries - 1) spotGen)) seed
 
+        xHalfSize =
+            ( 30 * Scenery.metersPerLdu, 30 * Scenery.metersPerLdu )
+
         fits ( x, z ) =
-            List.all
-                (\( dx, dz ) ->
-                    let
-                        r =
-                            sqrt ((x + dx - isl.x) ^ 2 + (z + dz - isl.z) ^ 2)
-                    in
-                    r >= rIn && r <= rOut
-                )
-                landXFootprint
+            IslandGrid.isFlatFootprint isl grid xHalfSize 0 ( x, z )
+                && abs (IslandGrid.heightAt isl grid x z - Physics.grassHeight isl)
+                < 1.0e-6
+                && List.all
+                    (\( dx, dz ) ->
+                        let
+                            r =
+                                sqrt ((x + dx - isl.x) ^ 2 + (z + dz - isl.z) ^ 2)
+                        in
+                        r >= rIn && r <= rOut
+                    )
+                    landXFootprint
 
         discs =
             List.map (\it -> { x = it.spot.x, z = it.spot.z, r = 0.5 * it.reach }) m.items
@@ -753,6 +778,55 @@ landTreasureSpot m =
             else
                 clearance p - 1.0e12
 
+        narrowExtras =
+            if narrow then
+                let
+                    rw =
+                        IslandGrid.rotatedWidth grid
+
+                    rd =
+                        IslandGrid.rotatedDepth grid
+
+                    span =
+                        grid.worldSpan * isl.radius
+
+                    half =
+                        0.5 * span
+
+                    stepX =
+                        span / toFloat rw
+
+                    stepZ =
+                        span / toFloat rd
+                in
+                List.concatMap
+                    (\iz ->
+                        List.filterMap
+                            (\ix ->
+                                case IslandGrid.cellAt ix iz grid of
+                                    Just cell ->
+                                        if cell.tier == IslandGrid.Grass then
+                                            Just
+                                                ( isl.x - half + (toFloat ix + 0.5) * stepX
+                                                , isl.z - half + (toFloat iz + 0.5) * stepZ
+                                                )
+
+                                        else
+                                            Nothing
+
+                                    Nothing ->
+                                        Nothing
+                            )
+                            (List.range 0 (rw - 1))
+                    )
+                    (List.range 0 (rd - 1))
+
+            else
+                []
+
+        candidates =
+            (first :: rest) ++ narrowExtras
+
         best =
             List.foldl
                 (\p acc ->
@@ -763,9 +837,9 @@ landTreasureSpot m =
                         acc
                 )
                 first
-                rest
+                (rest ++ narrowExtras)
     in
-    (first :: rest)
+    candidates
         |> List.filter good
         |> List.head
         |> Maybe.withDefault best

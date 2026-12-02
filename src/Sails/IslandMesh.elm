@@ -5,6 +5,7 @@ module Sails.IslandMesh exposing
     , IslandVertex
     , Placed
     , build
+    , ensureNearShells
     , farMeshes
     , forCourse
     , groundHeight
@@ -15,12 +16,13 @@ module Sails.IslandMesh exposing
     )
 
 {-| Stepped 4-tier LDraw brick island shells (`Sails.IslandMesh`) shaded with
-`Game.BrickLook.surfaceFragmentShader`.
+`Sails.OceanShader.islandFragmentShader`.
 
 Each island (`Hub`, `HarbourIsle`, `TreasureIsle`, `Skerry`) picks one of its
-role's baked LDraw brick templates (`Sails.IslandTemplates`) and a 90° rotation
-deterministically from its world position, then builds its WebGL mesh and O(1)
-ground height lookup through `Sails.IslandGrid`:
+role's baked LDraw brick templates (`Sails.IslandTemplates`), resamples it onto
+an even-dimensioned `0.70 m` (`studPitch`) stud grid centred on `(isl.x, isl.z)`
+(`Sails.IslandGrid.toBrickGrid`), and builds its WebGL mesh and O(1) ground
+height lookup through `Sails.IslandGrid`:
 
 1.  Studded `beach` foundation rising from the seabed (`seabedY`) to
     `Physics.beachHeight`.
@@ -29,11 +31,10 @@ ground height lookup through `Sails.IslandGrid`:
 4.  Central `hill` tier (`plates = 8`) and summit cap (`plates = 10`,
     `-0.6 + 0.94 * height`) matching `Sails.Render.landmarkPos`.
 
-Because upward brick terraces have strict `(0, 1, 0)` normals (`studs = 1`)
-and vertical cliff walls have faceted outward normals (`studs = 0`),
-`Game.BrickLook.surfaceFragmentShader` draws LEGO studs across horizontal
-shelves and brick mortar courses along cliffs while greedy rectangle merging
-keeps each island compact.
+Near islands (`entry.shell`) include real 3D 8-sided cylindrical studs on every
+occupied cell top (`Sails.IslandGrid.studTriangles`), while greedy rectangle
+merging keeps the baseplate terraces and cliff walls compact. Distant islands
+(`entry.far` and `farPieces`) omit 3D studs to keep far rendering lightweight.
 
 The island's dressing is planned here too, once per voyage
 (`Sails.IslandDressing.plans` of the course's map, the same on every seat):
@@ -79,11 +80,13 @@ type alias CourseMesh =
     List IslandMeshes
 
 
-{-| One island's meshes: the bare `shell`, the `far` mesh (the shell with the
-far proxies of its dressing baked in) and the dressing's items, with what
-`Sails.Render` needs to draw them worked out once per voyage instead of on
-every frame: each item's placement (`placed`), the hub's landmarks among them
-(`landmarks`) and the prop models the island needs (`propNames`, each once).
+{-| One island's meshes: the `bareShell` (baseplate terraces and cliffs without
+3D studs), the lazily-built `shell` (with real 3D 8-sided cylindrical studs for
+near islands), the `far` mesh (the bare shell with the far proxies of its
+dressing baked in) and the dressing's items, with what `Sails.Render` needs to
+draw them worked out once per voyage instead of on every frame: each item's
+placement (`placed`), the hub's landmarks among them (`landmarks`) and the prop
+models the island needs (`propNames`, each once).
 
 `farPieces` is Nothing until a building of the island falls; from then on the
 far look is drawn from it (`farMeshes`) instead of `far`.
@@ -91,13 +94,15 @@ far look is drawn from it (`farMeshes`) instead of `far`.
 -}
 type alias IslandMeshes =
     { island : Island
-    , shell : WebGL.Mesh IslandVertex
+    , bareShell : WebGL.Mesh IslandVertex
+    , shell : Maybe (WebGL.Mesh IslandVertex)
     , far : WebGL.Mesh IslandVertex
     , farPieces : Maybe FarPieces
     , items : List Item
     , placed : List Placed
     , landmarks : List Placed
     , propNames : List String
+    , pierBearings : List Float
     }
 
 
@@ -174,12 +179,52 @@ forCourse course =
                 |> List.head
                 |> Maybe.map .items
                 |> Maybe.withDefault []
+
+        dockIslandOf p =
+            course.islands
+                |> List.sortBy (\i -> sqrt ((p.x - i.x) ^ 2 + (p.z - i.z) ^ 2) - i.radius)
+                |> List.head
+
+        pierBearingsOf isl =
+            let
+                harbourBearings =
+                    course.waypoints
+                        |> List.filterMap
+                            (\wp ->
+                                let
+                                    p =
+                                        Vec3.toRecord wp.position
+                                in
+                                case dockIslandOf p of
+                                    Just dockIsl ->
+                                        if dockIsl == isl then
+                                            Just (180 / pi * atan2 (p.x - isl.x) (p.z - isl.z))
+
+                                        else
+                                            Nothing
+
+                                    Nothing ->
+                                        Nothing
+                            )
+
+                townBearings =
+                    course.towns
+                        |> List.filter (\t -> t.island == isl)
+                        |> List.map .bearing
+            in
+            harbourBearings ++ townBearings
     in
     List.map
         (\isl ->
             let
+                brickGrid =
+                    gridFor isl
+
+                pierBearings =
+                    pierBearingsOf isl
+
                 shellTris =
-                    triangles palette isl
+                    IslandGrid.toTrianglesWithPiers pierBearings palette isl brickGrid
 
                 items =
                     itemsOf isl
@@ -188,16 +233,58 @@ forCourse course =
                     List.map placeItem items
             in
             { island = isl
-            , shell = WebGL.triangles shellTris
+            , bareShell = WebGL.triangles shellTris
+            , shell = Nothing
             , far = WebGL.triangles (shellTris ++ proxyTriangles isl items)
             , farPieces = Nothing
             , items = items
             , placed = placed
             , landmarks = List.filter (\p -> isLandmark p.item.prop) placed
             , propNames = uniqueNames (List.map .prop items)
+            , pierBearings = pierBearings
             }
         )
         course.islands
+
+
+{-| Populate `entry.shell` (the raised-baseplate shell with real 3D studs) for
+any island whose shore is within `nearRange` (metres) of `eyePos`. Returns the
+list unchanged without allocating when all nearby shells are already built.
+-}
+ensureNearShells : IslandPalette -> Float -> Vec3 -> CourseMesh -> CourseMesh
+ensureNearShells palette nearRange eyePos meshes =
+    let
+        needsShell entry =
+            entry.shell
+                == Nothing
+                && Vec3.distance eyePos (vec3 entry.island.x 0 entry.island.z)
+                - entry.island.radius
+                < nearRange
+    in
+    if List.any needsShell meshes then
+        List.map
+            (\entry ->
+                if needsShell entry then
+                    let
+                        isl =
+                            entry.island
+
+                        brickGrid =
+                            gridFor isl
+
+                        tris =
+                            IslandGrid.toTrianglesWithPiers entry.pierBearings palette isl brickGrid
+                                ++ IslandGrid.studTrianglesWithPiers entry.pierBearings palette isl brickGrid
+                    in
+                    { entry | shell = Just (WebGL.triangles tris) }
+
+                else
+                    entry
+            )
+            meshes
+
+    else
+        meshes
 
 
 {-| An island's far look split, once, so that buildings can fall out of it
@@ -226,8 +313,11 @@ splitFar palette canFall entry =
 
         ( falling, fixed ) =
             List.partition canFall entry.items
+
+        shellTris =
+            IslandGrid.toTrianglesWithPiers entry.pierBearings palette isl (gridFor isl)
     in
-    { base = WebGL.triangles (triangles palette isl ++ proxyTriangles isl fixed)
+    { base = WebGL.triangles (shellTris ++ proxyTriangles isl fixed)
     , pieces =
         falling
             |> List.filter (\it -> not it.small)
@@ -363,12 +453,13 @@ build palette isl =
     WebGL.triangles (triangles palette isl)
 
 
-{-| Deterministic brick template and 90° rotation chosen for `isl` from its
-world coordinates.
+{-| Deterministic brick template, 90° rotation, and `0.70 m` stud-grid
+resampling chosen for `isl` from its world coordinates.
 -}
 gridFor : Island -> Grid
 gridFor isl =
     IslandTemplates.gridFor isl
+        |> IslandGrid.toBrickGrid isl
 
 
 {-| Generate the brick-grid stepped 4-tier triangles for `isl` in island-local
@@ -386,7 +477,7 @@ shoreline.
 -}
 groundHeight : Island -> Float -> Float -> Float
 groundHeight isl worldX worldZ =
-    IslandGrid.heightAt isl (gridFor isl) worldX worldZ
+    IslandGrid.brickHeightAt isl (IslandTemplates.gridFor isl) worldX worldZ
 
 
 flatTri : Vec3 -> Vec3 -> Vec3 -> Vec3 -> Float -> ( IslandVertex, IslandVertex, IslandVertex )

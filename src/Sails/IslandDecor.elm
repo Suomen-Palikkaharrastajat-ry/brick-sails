@@ -412,7 +412,7 @@ treeBricks snow kind =
             fromLDraw (BrickModels.leafyTreeIn { leaves = 16 })
 
         Oval ->
-            [ put 16 ( 0, 0, 0 ) "3470.dat" ]
+            [ put 16 ( 0, -8, 0 ) "3470.dat" ]
 
         Birch ->
             [ put 15 ( 0, -24, 0 ) "3062b.dat"
