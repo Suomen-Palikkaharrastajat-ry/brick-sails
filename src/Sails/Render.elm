@@ -76,7 +76,6 @@ import Sails.IslandDecor as IslandDecor
 import Sails.IslandDressing as IslandDressing
 import Sails.IslandGrid as IslandGrid
 import Sails.IslandMesh as IslandMesh
-import Sails.IslandTemplates as IslandTemplates
 import Sails.LandParty as LandParty
 import Sails.OceanShader as Ocean exposing (Ctx, PropVertex)
 import Sails.Physics as Physics
@@ -192,12 +191,14 @@ propDetailOptions name =
         }
 
     else if String.startsWith "dec:" name then
-        -- Island dressing stands on the ground: no undersides.
+        -- Island dressing stands on the ground: no undersides, box studs,
+        -- and edge lines only on destructible buildings (static dressing is
+        -- merged without edges).
         { flipYZ = True
         , trackInherit = True
-        , studs = Geometry.FullStuds
+        , studs = Geometry.BoxStuds
         , includeHollows = False
-        , includeLines = True
+        , includeLines = Structures.kindOfProp name /= Nothing
         , includeConditionals = False
         }
 
@@ -315,11 +316,23 @@ renderWorld canvasAttributes cam scene width height =
         visibleBoats =
             List.filter (boatInView inView) scene.boats
 
+        standardInView std =
+            case std of
+                AtSea _ pos _ ->
+                    inView pos 5.5
+
+                _ ->
+                    False
+
+        plateRound05 =
+            Dict.get "plateRound" scene.props
+                |> Maybe.map (\prop -> ( prop, BrickProps.fitWidth 0.5 prop ))
+
         entities =
             [ Ocean.skyEntity ctx
             , Ocean.oceanEntity ctx
             ]
-                ++ islandEntities inView ctx draw scene.props scene.course scene.islandMeshes
+                ++ islandEntities inView ctx pv draw scene.props scene.course scene.islandMeshes
                 ++ decorEntities inView ctx width height scene.scenery draw scene.course
                 ++ seabirdFlockEntities inView draw scene.time scene.course
                 ++ (if Structures.landmarkDown scene.structures then
@@ -328,23 +341,23 @@ renderWorld canvasAttributes cam scene width height =
                     else
                         lighthouseBeamEntity ctx scene.time scene.course
                    )
-                ++ townEntities inView ctx width height scene.scenery draw scene.standards (Structures.townPiersDown scene.structures) scene.course.towns
+                ++ townEntities inView ctx width height scene.scenery draw scene.islandMeshes scene.standards (Structures.townPiersDown scene.structures) scene.course.towns
                 ++ List.concatMap (rubbleEntities inView draw) (Structures.rubble scene.structures)
                 ++ treasureEntities inView ctx width height scene.scenery scene.time scene.treasureFound scene.course.treasures
                 ++ landPartyEntities inView draw scene.course scene.landParty
                 ++ List.concatMap (\shore -> landPartyEntities inView draw scene.course (LandParty.Ashore shore)) scene.remoteCrews
                 ++ bandEntities inView draw scene.band
                 ++ List.concatMap (landXEntities inView ctx draw) scene.landTreasures
-                ++ List.concatMap (harbourEntities inView ctx width height scene.scenery draw scene.time scene.nextIndex scene.harbourDamage scene.course) scene.course.waypoints
+                ++ List.concatMap (harbourEntities inView ctx width height scene.scenery draw scene.islandMeshes scene.time scene.nextIndex scene.harbourDamage scene.course) scene.course.waypoints
                 ++ List.concatMap (boatEntities ctx width height draw) visibleBoats
-                ++ List.concatMap (standardAtSeaEntities ctx draw scene.time) scene.standards
+                ++ List.concatMap (standardAtSeaEntities ctx draw scene.time) (List.filter standardInView scene.standards)
                 ++ List.concatMap (debrisEntities inView ctx width height draw scene.shipMeshOf) scene.debris
-                ++ List.concatMap (ballEntity draw) scene.balls
-                ++ List.concatMap (impactEntity draw) scene.impacts
+                ++ List.concatMap (ballEntity draw) (List.filter (\b -> inView b.position 1.5) scene.balls)
+                ++ List.concatMap (impactEntity pv plateRound05) (List.filter (\imp -> inView imp.position 3.0) scene.impacts)
                 ++ DamageMarks.entities inView ctx scene.damageMarks
-                ++ List.concatMap (coinEntity draw) scene.coins
+                ++ List.concatMap (coinEntity draw) (List.filter (\c -> inView c.position 0.8) scene.coins)
                 ++ List.concatMap (sprayEntities ctx draw scene.time) (List.filter (wakeInView inView ctx) (List.take 1 scene.boats))
-                ++ List.concatMap (wakeEntities ctx draw scene.time) (List.filter (wakeInView inView ctx) visibleBoats)
+                ++ List.concatMap (wakeEntities ctx pv scene.props scene.time) (List.filter (wakeInView inView ctx) visibleBoats)
                 ++ boltEntities ctx scene.weather
                 ++ rainEntities ctx scene.time scene.weather
     in
@@ -659,7 +672,12 @@ boatEntities ctx width height draw rb =
                 brickPasses ctx width height distance tint model mesh.scene
                     ++ sailPasses (brickPasses ctx width height distance tint)
                     ++ hoistedBanner
-                    ++ anchorChainEntities ctx draw rb
+                    ++ (if distance <= 45 then
+                            anchorChainEntities ctx draw rb
+
+                        else
+                            []
+                       )
 
 
 {-| Brick-built anchor chain: `92338-f1.dat` (Chain 5 Links) segments hung
@@ -1065,8 +1083,8 @@ ones already visited. The final harbour also has the pirate arch across the
 approach. A harbour's pier is solid and can be smashed (`Sails.Harbours`):
 a smashed pier is not drawn, its bricks fly off as debris instead.
 -}
-harbourEntities : (Vec3 -> Float -> Bool) -> Ctx -> Int -> Int -> (String -> Maybe ShipMesh) -> Draw -> Float -> Int -> Harbours.Damage -> Course -> Waypoint -> List WebGL.Entity
-harbourEntities inView ctx width height scenery draw time nextIndex damage course wp =
+harbourEntities : (Vec3 -> Float -> Bool) -> Ctx -> Int -> Int -> (String -> Maybe ShipMesh) -> Draw -> IslandMesh.CourseMesh -> Float -> Int -> Harbours.Damage -> Course -> Waypoint -> List WebGL.Entity
+harbourEntities inView ctx width height scenery draw islandMeshes time nextIndex damage course wp =
     let
         p =
             Vec3.toRecord wp.position
@@ -1127,7 +1145,7 @@ harbourEntities inView ctx width height scenery draw time nextIndex damage cours
                                 180 / pi * atan2 (p.x - isl.x) (p.z - isl.z)
 
                             pierSpot =
-                                IslandGrid.pierPlacement isl (IslandTemplates.gridFor isl |> IslandGrid.toBrickGrid isl) bearing
+                                IslandMesh.pierFor islandMeshes isl bearing
 
                             flagPos =
                                 vec3 pierSpot.shoreX (max 0.48 pierSpot.shoreY) pierSpot.shoreZ
@@ -1166,7 +1184,7 @@ harbourEntities inView ctx width height scenery draw time nextIndex damage cours
                             []
 
                          else
-                            pierInView inView ctx width height scenery isl bearing
+                            pierInView inView ctx width height scenery pierSpot
                         )
                             ++ flagEntities
 
@@ -1198,21 +1216,19 @@ base and one small draw per standing building.
 islandEntities :
     (Vec3 -> Float -> Bool)
     -> Ctx
+    -> BrickProps.View
     -> Draw
     -> Props
     -> Course
     -> IslandMesh.CourseMesh
     -> List WebGL.Entity
-islandEntities inView ctx draw props _ islandMeshes =
+islandEntities inView ctx pv draw props _ islandMeshes =
     let
         shoreDistanceOf isl =
             max 0 (Vec3.distance ctx.eye (vec3 isl.x 0 isl.z) - isl.radius)
 
         isVisible isl =
             inView (vec3 isl.x (0.45 * isl.height) isl.z) (1.1 * isl.radius + 0.6 * isl.height + 12)
-
-        isNear entry =
-            shoreDistanceOf entry.island < nearDressing && List.all (\name -> Dict.member name props) entry.propNames
     in
     List.concatMap
         (\entry ->
@@ -1225,8 +1241,11 @@ islandEntities inView ctx draw props _ islandMeshes =
 
             else
                 let
+                    shoreDist =
+                        shoreDistanceOf isl
+
                     near =
-                        isNear entry
+                        shoreDist < nearDressing && List.all (\name -> Dict.member name props) entry.propNames
 
                     -- Placements are worked out once per voyage
                     -- (`IslandMesh.Placed`); only the culling runs per frame.
@@ -1251,16 +1270,50 @@ islandEntities inView ctx draw props _ islandMeshes =
                                     []
 
                         studEntities =
-                            case ( shoreDistanceOf isl < studRange, entry.studs ) of
+                            case ( shoreDist < studRange, entry.studs ) of
                                 ( True, Just studMesh ) ->
                                     [ Ocean.islandEntity ctx isl studMesh ]
 
                                 _ ->
                                     []
+
+                        dressingEntities =
+                            case entry.nearProps of
+                                Just baked ->
+                                    let
+                                        staticEntities =
+                                            case baked.static of
+                                                Just p ->
+                                                    BrickProps.draw pv Mat4.identity plain 0 p
+
+                                                Nothing ->
+                                                    []
+
+                                        smallEntities =
+                                            if shoreDist < IslandDressing.smallPropRange then
+                                                case baked.small of
+                                                    Just p ->
+                                                        BrickProps.draw pv Mat4.identity plain 0 p
+
+                                                    Nothing ->
+                                                        []
+
+                                            else
+                                                []
+
+                                        destructibleEntities =
+                                            entry.placed
+                                                |> List.filter (\p -> Structures.kindOfProp p.item.prop /= Nothing)
+                                                |> List.concatMap drawItem
+                                    in
+                                    staticEntities ++ smallEntities ++ destructibleEntities
+
+                                Nothing ->
+                                    List.concatMap drawItem entry.placed
                     in
                     shellEntities
                         ++ studEntities
-                        ++ List.concatMap drawItem entry.placed
+                        ++ dressingEntities
 
                 else
                     List.map (Ocean.islandEntity ctx isl) (IslandMesh.farMeshes entry) ++ List.concatMap drawItem entry.landmarks
@@ -1465,12 +1518,9 @@ sceneryEntities ctx width height scenery piece at bearing =
 {-| Render a shore pier if its bounding sphere is inside the view frustum and
 visibility range. Shared by `townEntities` and `harbourEntities`.
 -}
-pierInView : (Vec3 -> Float -> Bool) -> Ctx -> Int -> Int -> (String -> Maybe ShipMesh) -> Island -> Float -> List WebGL.Entity
-pierInView inView ctx width height scenery isl rawBearing =
+pierInView : (Vec3 -> Float -> Bool) -> Ctx -> Int -> Int -> (String -> Maybe ShipMesh) -> IslandGrid.PierPlacement -> List WebGL.Entity
+pierInView inView ctx width height scenery pier =
     let
-        pier =
-            IslandGrid.pierPlacement isl (IslandTemplates.gridFor isl |> IslandGrid.toBrickGrid isl) rawBearing
-
         pierPos =
             vec3 pier.x pier.y pier.z
 
@@ -1493,8 +1543,8 @@ the faction standard at the end of the pier on the island shore (drawn only
 if still safe at the citadel). The town's houses are part of the island's
 dressing (`islandEntities`).
 -}
-townEntities : (Vec3 -> Float -> Bool) -> Ctx -> Int -> Int -> (String -> Maybe ShipMesh) -> Draw -> List StandardState -> List Int -> List Town -> List WebGL.Entity
-townEntities inView ctx width height scenery draw standards piersDown towns =
+townEntities : (Vec3 -> Float -> Bool) -> Ctx -> Int -> Int -> (String -> Maybe ShipMesh) -> Draw -> IslandMesh.CourseMesh -> List StandardState -> List Int -> List Town -> List WebGL.Entity
+townEntities inView ctx width height scenery draw islandMeshes standards piersDown towns =
     List.indexedMap
         (\townIndex town ->
             let
@@ -1502,7 +1552,7 @@ townEntities inView ctx width height scenery draw standards piersDown towns =
                     town.island
 
                 pier =
-                    IslandGrid.pierPlacement isl (IslandTemplates.gridFor isl |> IslandGrid.toBrickGrid isl) town.bearing
+                    IslandMesh.pierFor islandMeshes isl town.bearing
 
                 standardProp =
                     case town.faction of
@@ -1547,7 +1597,7 @@ townEntities inView ctx width height scenery draw standards piersDown towns =
                 []
 
              else
-                pierInView inView ctx width height scenery isl town.bearing
+                pierInView inView ctx width height scenery pier
             )
                 ++ standardEntities
         )
@@ -1957,46 +2007,50 @@ ballEntity draw ball =
     ballEntities ++ smokeEntities
 
 
-impactEntity : Draw -> CombatImpact -> List WebGL.Entity
-impactEntity draw imp =
-    let
-        p =
-            Vec3.toRecord imp.position
+impactEntity : BrickProps.View -> Maybe ( PropModel, Mat4 ) -> CombatImpact -> List WebGL.Entity
+impactEntity pv plateRound imp =
+    case plateRound of
+        Nothing ->
+            []
 
-        t =
-            clamp 0 1 (imp.age / 0.6)
-
-        splashR =
-            0.5 + t * 1.8
-
-        splashH =
-            0.1 + sin (t * pi) * 1.2
-
-        alpha =
-            1.0 - t
-
-        puff ringI =
+        Just ( prop, fitMat ) ->
             let
-                angle =
-                    toFloat ringI * (2 * pi / 6)
+                p =
+                    Vec3.toRecord imp.position
 
-                px =
-                    p.x + cos angle * splashR
+                t =
+                    clamp 0 1 (imp.age / 0.6)
 
-                pz =
-                    p.z + sin angle * splashR
+                splashR =
+                    0.5 + t * 1.8
+
+                splashH =
+                    0.1 + sin (t * pi) * 1.2
+
+                alpha =
+                    1.0 - t
+
+                tint =
+                    if imp.isHit then
+                        vec4 1.0 0.6 0.1 alpha
+
+                    else
+                        vec4 0.9 0.96 1.0 alpha
+
+                puff ringI =
+                    let
+                        angle =
+                            toFloat ringI * (2 * pi / 6)
+
+                        px =
+                            p.x + cos angle * splashR
+
+                        pz =
+                            p.z + sin angle * splashR
+                    in
+                    BrickProps.draw pv (Mat4.mul (Mat4.makeTranslate3 px (p.y + splashH) pz) fitMat) tint 0 prop
             in
-            draw.fitted "plateRound"
-                (BrickProps.fitWidth 0.5)
-                (Mat4.makeTranslate3 px (p.y + splashH) pz)
-                (if imp.isHit then
-                    vec4 1.0 0.6 0.1 alpha
-
-                 else
-                    vec4 0.9 0.96 1.0 alpha
-                )
-    in
-    List.concatMap puff (List.range 0 5)
+            List.concatMap puff (List.range 0 5)
 
 
 {-| A gold coin in flight (`Sails.Coins`): the catalog's 1x1 round plate
@@ -2208,8 +2262,8 @@ sprayEntities ctx draw time rb =
 {-| Dynamic LEGO brick foam wake trailing behind a boat when moving:
 authentic 1x1 round plates and open-stud plates floating on the water surface.
 -}
-wakeEntities : Ctx -> Draw -> Float -> RenderBoat -> List WebGL.Entity
-wakeEntities ctx draw time rb =
+wakeEntities : Ctx -> BrickProps.View -> Props -> Float -> RenderBoat -> List WebGL.Entity
+wakeEntities ctx pv props time rb =
     let
         s =
             rb.state
@@ -2225,40 +2279,58 @@ wakeEntities ctx draw time rb =
             rad =
                 degrees s.heading
 
+            plateRound =
+                Dict.get "plateRound" props
+                    |> Maybe.map (\prop -> ( prop, BrickProps.fitWidth 0.42 prop ))
+
+            plateOpenRound =
+                Dict.get "plateOpenRound" props
+                    |> Maybe.map (\prop -> ( prop, BrickProps.fitWidth 0.42 prop ))
+
             tier i =
                 let
-                    phase =
-                        fract (time * 1.6 + toFloat i * 0.33)
-
-                    dist =
-                        1.4 + toFloat i * 1.2 + phase * 0.6
-
-                    spread =
-                        0.4 + toFloat i * 0.35
-
-                    propName =
+                    chosen =
                         if modBy 2 i == 0 then
-                            "plateRound"
+                            plateRound
 
                         else
-                            "plateOpenRound"
-
-                    wakePuff side =
-                        let
-                            wx =
-                                p.x - sin rad * dist + side * cos rad * spread
-
-                            wz =
-                                p.z - cos rad * dist - side * sin rad * spread
-                        in
-                        draw.fitted propName
-                            (BrickProps.fitWidth 0.42)
-                            (Mat4.makeTranslate3 wx 0.03 wz)
-                            (vec4 0.9 0.96 1.0 (1.0 - phase * 0.6))
+                            plateOpenRound
                 in
-                wakePuff 1 ++ wakePuff -1
+                case chosen of
+                    Nothing ->
+                        []
+
+                    Just ( prop, fitMat ) ->
+                        let
+                            phase =
+                                fract (time * 1.6 + toFloat i * 0.33)
+
+                            dist =
+                                1.4 + toFloat i * 1.2 + phase * 0.6
+
+                            spread =
+                                0.4 + toFloat i * 0.35
+
+                            tint =
+                                vec4 0.9 0.96 1.0 (1.0 - phase * 0.6)
+
+                            wakePuff side =
+                                let
+                                    wx =
+                                        p.x - sin rad * dist + side * cos rad * spread
+
+                                    wz =
+                                        p.z - cos rad * dist - side * sin rad * spread
+                                in
+                                BrickProps.draw pv (Mat4.mul (Mat4.makeTranslate3 wx 0.03 wz) fitMat) tint 0 prop
+                        in
+                        wakePuff 1 ++ wakePuff -1
         in
-        tier 0 ++ tier 1 ++ tier 2 ++ tier 3
+        if Vec3.distance ctx.eye s.position > 45 then
+            tier 0 ++ tier 2
+
+        else
+            tier 0 ++ tier 1 ++ tier 2 ++ tier 3
 
     else
         []

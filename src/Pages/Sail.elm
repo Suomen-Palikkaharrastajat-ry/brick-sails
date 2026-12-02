@@ -58,6 +58,7 @@ and neither while the QR dialog is open.
 import Browser.Dom as Dom
 import Browser.Events
 import Dict exposing (Dict)
+import Game.BrickProps as BrickProps
 import Game.FrameGuard as FrameGuard exposing (FrameGuard)
 import Game.GraphicsLoss as GraphicsLoss exposing (Graphics)
 import Game.Multiplayer as Multiplayer exposing (Role(..), RoomState, RoomStatus(..))
@@ -1419,18 +1420,20 @@ pausedWhileLost msg =
 
 
 {-| Populate lazy WebGL island shells (`bareShell`, `far`, and near `studs`)
-before rendering in the browser. Headless tests that never render skip this
-work.
+and merged static near-island dressing (`nearProps`) before rendering in the
+browser. Headless tests that never render skip this work.
 -}
-ensureRenderMeshes : SailModel -> SailModel
-ensureRenderMeshes model =
+ensureRenderMeshes : Dict String BrickProps.PropModel -> SailModel -> SailModel
+ensureRenderMeshes props model =
+    let
+        eye =
+            (CameraRig.followView model.follow).eye
+    in
     { model
         | islandMeshes =
-            IslandMesh.ensureNearShells
-                (World.islandPalette model.course.map)
-                80
-                (CameraRig.followView model.follow).eye
-                model.islandMeshes
+            model.islandMeshes
+                |> IslandMesh.ensureNearShells (World.islandPalette model.course.map) 80 eye
+                |> IslandMesh.ensureNearProps (\name -> Structures.kindOfProp name /= Nothing) 110 eye props
     }
 
 
@@ -3309,6 +3312,12 @@ tick dt model =
         , ghostShip = updatedGhostShip
         , harbourDamage = harbourDamage
         , structures = structures
+        , islandMeshes =
+            if List.isEmpty fallen.structures then
+                model.islandMeshes
+
+            else
+                Structures.islandsFor structures model.islandMeshes
         , damageMarks = damageMarks
         , landParty = landParty
         , band = band
@@ -3636,7 +3645,7 @@ viewRace model callbacks maybeRoom =
             , treasureFound = model.progress.treasureFound
             , landTreasures = List.filter (\t -> not (List.member t.id model.progress.landFound)) model.landTreasures
             , props = callbacks.props
-            , islandMeshes = Structures.islandsFor model.structures model.islandMeshes
+            , islandMeshes = model.islandMeshes
             , debris = model.debris
             , coins = model.flyingCoins
             , shipMeshOf = shipMeshOf

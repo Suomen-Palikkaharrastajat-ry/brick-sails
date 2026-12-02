@@ -1134,7 +1134,7 @@ update msg model =
                         nextSail =
                             case sMsg of
                                 Sail.Tick _ ->
-                                    Sail.ensureRenderMeshes steppedSail
+                                    Sail.ensureRenderMeshes model.props steppedSail
 
                                 _ ->
                                     steppedSail

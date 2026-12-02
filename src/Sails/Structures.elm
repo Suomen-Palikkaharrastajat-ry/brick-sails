@@ -597,7 +597,11 @@ falls only drop a piece from the list, so no mesh is built mid-combat.
 -}
 clearRuin : IslandPalette -> CourseMesh -> Structure -> ( Dict Int IslandMeshes, Int ) -> ( Dict Int IslandMeshes, Int )
 clearRuin palette meshes s ( islands, bakes ) =
-    case ( s.item, Dict.get s.island islands |> orElse (List.drop s.island meshes |> List.head) ) of
+    let
+        meshEntry =
+            List.drop s.island meshes |> List.head
+    in
+    case ( s.item, Dict.get s.island islands |> orElse meshEntry ) of
         ( Just gone, Just entry ) ->
             let
                 keep it =
@@ -617,6 +621,8 @@ clearRuin palette meshes s ( islands, bakes ) =
                     , placed = List.filter (\p -> keep p.item) entry.placed
                     , landmarks = List.filter (\p -> keep p.item) entry.landmarks
                     , farPieces = Just { split | pieces = List.filter (\( it, _ ) -> keep it) split.pieces }
+                    , studs = orElse (Maybe.andThen .studs meshEntry) entry.studs
+                    , nearProps = orElse (Maybe.andThen .nearProps meshEntry) entry.nearProps
                 }
                 islands
             , baked

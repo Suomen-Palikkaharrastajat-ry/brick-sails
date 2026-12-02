@@ -3,13 +3,16 @@ module Sails.IslandMesh exposing
     , FarPieces
     , IslandMeshes
     , IslandVertex
+    , NearProps
     , Placed
     , build
+    , ensureNearProps
     , ensureNearShells
     , farMeshes
     , forCourse
     , groundHeight
     , isLandmark
+    , pierFor
     , proxyTriangles
     , splitFar
     , triangles
@@ -46,7 +49,9 @@ island far off costs a single draw call.
 
 -}
 
+import Dict exposing (Dict)
 import Game.BrickLook as BrickLook
+import Game.BrickProps as BrickProps
 import Math.Matrix4 as Mat4 exposing (Mat4)
 import Math.Vector3 as Vec3 exposing (Vec3, vec3)
 import Math.Vector4 exposing (Vec4, vec4)
@@ -80,6 +85,16 @@ type alias CourseMesh =
     List IslandMeshes
 
 
+{-| Merged static non-destructible dressing props for a near island:
+`static` holds trees, rocks, fences, etc.; `small` holds bushes, flowers,
+and lamps drawn only within `smallPropRange`.
+-}
+type alias NearProps =
+    { static : Maybe BrickProps.PropModel
+    , small : Maybe BrickProps.PropModel
+    }
+
+
 {-| One island's meshes: the `bareShell` (baseplate terraces and cliffs without
 3D studs), the lazily-built `studs` (real 3D 6-sided cylindrical studs for
 near islands), the `far` mesh (the bare shell with the far proxies of its
@@ -98,11 +113,13 @@ type alias IslandMeshes =
     , studs : Maybe (WebGL.Mesh IslandVertex)
     , far : Maybe (WebGL.Mesh IslandVertex)
     , farPieces : Maybe FarPieces
+    , nearProps : Maybe NearProps
     , items : List Item
     , placed : List Placed
     , landmarks : List Placed
     , propNames : List String
     , pierBearings : List Float
+    , piers : List ( Float, IslandGrid.PierPlacement )
     }
 
 
@@ -225,17 +242,30 @@ forCourse course =
 
                 placed =
                     List.map placeItem items
+
+                piers =
+                    if List.isEmpty pierBearings then
+                        []
+
+                    else
+                        let
+                            grid =
+                                gridFor isl
+                        in
+                        List.map (\b -> ( b, IslandGrid.pierPlacement isl grid b )) pierBearings
             in
             { island = isl
             , bareShell = Nothing
             , studs = Nothing
             , far = Nothing
             , farPieces = Nothing
+            , nearProps = Nothing
             , items = items
             , placed = placed
             , landmarks = List.filter (\p -> isLandmark p.item.prop) placed
             , propNames = uniqueNames (List.map .prop items)
             , pierBearings = pierBearings
+            , piers = piers
             }
         )
         course.islands
@@ -302,6 +332,108 @@ ensureNearShells palette nearRange eyePos meshes =
                                 entry.studs
                     in
                     { entry | bareShell = Just bareShell, studs = studs, far = Just far }
+
+                else
+                    entry
+            )
+            meshes
+
+    else
+        meshes
+
+
+{-| Look up a cached `PierPlacement` for `isl` at `rawBearing` in `meshes`,
+falling back to computing it if not cached.
+-}
+pierFor : CourseMesh -> Island -> Float -> IslandGrid.PierPlacement
+pierFor meshes isl rawBearing =
+    let
+        findInPiers ps =
+            case ps of
+                ( b, p ) :: rest ->
+                    if b == rawBearing then
+                        Just p
+
+                    else
+                        findInPiers rest
+
+                [] ->
+                    Nothing
+
+        findInMeshes ms =
+            case ms of
+                entry :: rest ->
+                    if entry.island == isl then
+                        findInPiers entry.piers
+
+                    else
+                        findInMeshes rest
+
+                [] ->
+                    Nothing
+    in
+    case findInMeshes meshes of
+        Just p ->
+            p
+
+        Nothing ->
+            IslandGrid.pierPlacement isl (gridFor isl) rawBearing
+
+
+{-| Bake static non-destructible dressing props (`nearProps`) for any island
+whose shore is within `nearRange` metres of `eyePos` and whose `propNames` are
+all loaded in `props`. Destructible props (`isDestructible`) are excluded so
+fallen buildings can still be dropped individually without re-merging.
+Returns the list unchanged without allocating when no island needs baking.
+-}
+ensureNearProps : (String -> Bool) -> Float -> Vec3 -> Dict String BrickProps.PropModel -> CourseMesh -> CourseMesh
+ensureNearProps isDestructible nearRange eyePos props meshes =
+    let
+        isNear entry =
+            Vec3.distance eyePos (vec3 entry.island.x 0 entry.island.z)
+                - entry.island.radius
+                < nearRange
+
+        needsWork entry =
+            entry.nearProps
+                == Nothing
+                && isNear entry
+                && List.all (\name -> Dict.member name props) entry.propNames
+    in
+    if List.any needsWork meshes then
+        List.map
+            (\entry ->
+                if needsWork entry then
+                    let
+                        toMerge =
+                            List.filterMap
+                                (\p ->
+                                    if isDestructible p.item.prop then
+                                        Nothing
+
+                                    else
+                                        Dict.get p.item.prop props
+                                            |> Maybe.map (\prop -> { prop = prop, model = p.model, tint = p.tint })
+                                )
+
+                        ( smallItems, largeItems ) =
+                            List.partition (\p -> p.item.small) entry.placed
+
+                        bake list =
+                            case toMerge list of
+                                [] ->
+                                    Nothing
+
+                                merged ->
+                                    Just (BrickProps.merge merged)
+                    in
+                    { entry
+                        | nearProps =
+                            Just
+                                { static = bake largeItems
+                                , small = bake smallItems
+                                }
+                    }
 
                 else
                     entry
