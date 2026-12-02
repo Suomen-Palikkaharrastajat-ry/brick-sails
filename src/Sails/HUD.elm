@@ -1,24 +1,13 @@
 module Sails.HUD exposing
-    ( GoalKind(..)
-    , HudActions
+    ( HudActions
     , HudConfig
-    , HudGoal
     , RoomShare
     , Side(..)
-    , goalBearing
-    , goalFullSizeFrom
-    , goalHideWithin
-    , goalOrbitOffset
-    , goalScale
-    , goalScreenAngle
     , healthColours
     , helpDialogId
-    , hintReturnSeconds
-    , hintVisible
     , roomQrButtonId
     , roomQrDialogId
     , showSteerButtons
-    , shownGoals
     , viewHud
     , viewMinimalHealth
     , viewSailBadge
@@ -74,23 +63,6 @@ type Side
     | Right
 
 
-{-| The kind of game objective an arrow badge points towards.
--}
-type GoalKind
-    = StandardGoal
-    | PirateGoal
-    | TreasureGoal
-
-
-{-| A navigation goal indicating direction and distance to an objective.
--}
-type alias HudGoal =
-    { kind : GoalKind
-    , angleDeg : Float
-    , distanceM : Float
-    }
-
-
 type alias HudActions msg =
     { onSteer : Side -> Bool -> msg
     , onRaiseSail : msg
@@ -109,10 +81,8 @@ type alias HudActions msg =
 
 
 {-| Everything the race HUD shows (`viewHud`): the run, the boat, the
-wind and weather, the controls' state, the goal hints round the boat and
-whether they show (`hintVisible`, see the function of that name), whether
-the land party may go ashore (`canLand`) or is ashore (`ashore`), and the
-messages its buttons send.
+wind and weather, the controls' state, whether the land party may go ashore
+(`canLand`) or is ashore (`ashore`), and the messages its buttons send.
 -}
 type alias HudConfig msg =
     { progress : CourseProgress
@@ -137,8 +107,6 @@ type alias HudConfig msg =
     , canLand : Bool
     , ashore : Bool
     , showHelp : Bool
-    , goals : List HudGoal
-    , hintVisible : Bool
     , room : Maybe (RoomShare msg)
     , actions : HudActions msg
     }
@@ -222,8 +190,6 @@ viewHud cfg =
                  in
                  anchorSlot ++ exit ++ rest
                 )
-            , viewHudGoals cfg.hintVisible cfg.goals
-            , viewHudGoalsSummary cfg.language cfg.goals
             , viewHelpModal cfg.language cfg.showHelp cfg.actions.onToggleHelp
             , case cfg.room of
                 Just room ->
@@ -232,272 +198,6 @@ viewHud cfg =
                 Nothing ->
                     text ""
             ]
-        ]
-
-
-{-| Seconds of sailing without a shot before the goal hints come back.
--}
-hintReturnSeconds : Float
-hintReturnSeconds =
-    3
-
-
-{-| Whether the goal hints round the boat show: not while the player is
-shooting (`sinceShot`, the seconds since the last shot, under
-`hintReturnSeconds`), again once at anchor or after that long without a
-shot.
--}
-hintVisible : { sinceShot : Float, anchored : Bool } -> Bool
-hintVisible { sinceShot, anchored } =
-    anchored || sinceShot >= hintReturnSeconds
-
-
-{-| Floating navigation goal badges orbiting near the player's ship.
-Each badge indicates an objective with an outward-pointing arrow, an icon describing its meaning,
-and the distance in meters. While the player shoots they fade out (`visible`
-False, see `hintVisible`) over 0.4 s and fade back in after; they stay in
-place while hidden, so nothing moves when they come back.
--}
-viewHudGoals : Bool -> List HudGoal -> Html msg
-viewHudGoals visible allGoals =
-    let
-        goals =
-            shownGoals allGoals
-    in
-    if List.isEmpty goals then
-        text ""
-
-    else
-        div
-            [ Attr.class "absolute inset-0 pointer-events-none overflow-hidden select-none"
-            , Attr.attribute "data-testid" "hud-goals"
-            , Attr.attribute "data-visible"
-                (if visible then
-                    "true"
-
-                 else
-                    "false"
-                )
-            , Attr.attribute "aria-hidden" "true"
-            , Attr.style "opacity"
-                (if visible then
-                    "1"
-
-                 else
-                    "0"
-                )
-            , Attr.style "transition" "opacity 0.4s ease"
-            ]
-            (List.indexedMap viewHudGoal goals)
-
-
-{-| Screen-reader summary of the active HUD goals, kept as a sibling outside the
-moving `hud-goals` container so assistive technology does not chase frame-by-frame
-badge transforms.
--}
-viewHudGoalsSummary : Language -> List HudGoal -> Html msg
-viewHudGoalsSummary language allGoals =
-    let
-        goals =
-            shownGoals allGoals
-
-        describe goal =
-            let
-                kindKey =
-                    case goal.kind of
-                        StandardGoal ->
-                            "standard"
-
-                        PirateGoal ->
-                            "pirate"
-
-                        TreasureGoal ->
-                            "treasure"
-            in
-            T.goalKindLabel language kindKey ++ " " ++ String.fromInt (round goal.distanceM) ++ "m"
-
-        summaryText =
-            if List.isEmpty goals then
-                ""
-
-            else
-                T.goalsSummaryPrefix language ++ ": " ++ String.join ", " (List.map describe goals)
-    in
-    div
-        [ Attr.class "sr-only"
-        , Attr.attribute "data-testid" "hud-goals-summary"
-        ]
-        [ text summaryText ]
-
-
-{-| Compass bearing in degrees (0 along +z, 90 along +x, as the boat's
-heading) from the ship at `from` to a goal at `to`, on the water. Nothing
-when the goal is right on the ship (no direction to point).
--}
-goalBearing : { a | x : Float, z : Float } -> { b | x : Float, z : Float } -> Maybe Float
-goalBearing from to =
-    let
-        dx =
-            to.x - from.x
-
-        dz =
-            to.z - from.z
-    in
-    if dx * dx + dz * dz < 1.0e-6 then
-        Nothing
-
-    else
-        Just (atan2 dx dz * 180 / pi)
-
-
-{-| The screen angle (degrees clockwise from straight up, in [-180, 180))
-of a goal at compass bearing `goal` seen by a camera looking along compass
-bearing `camera`. The compass grows to the left on screen (steering right
-lowers the heading, see `Sails.Physics.step`), so this is camera minus goal,
-the same turn as the wind arrow (`cameraYaw - wind.direction`). It wraps
-across -180/180, so a goal behind the camera points down.
--}
-goalScreenAngle : Float -> Float -> Float
-goalScreenAngle camera goal =
-    Physics.angleDiff camera goal
-
-
-{-| Metres within which a goal's badge hides: the boat is on it (the
-on-water arrows of `Sails.Render` hide within the same range).
--}
-goalHideWithin : Float
-goalHideWithin =
-    8
-
-
-{-| Metres from which a goal's badge shows at full size; nearer it shrinks.
--}
-goalFullSizeFrom : Float
-goalFullSizeFrom =
-    40
-
-
-{-| The badge's scale at a goal's distance: Nothing (hidden) within
-`goalHideWithin`, shrinking to 0.7 as the boat closes in from
-`goalFullSizeFrom`, 1 beyond.
--}
-goalScale : Float -> Maybe Float
-goalScale distanceM =
-    if distanceM < goalHideWithin then
-        Nothing
-
-    else
-        Just (clamp 0.7 1 (0.7 + 0.3 * (distanceM - goalHideWithin) / (goalFullSizeFrom - goalHideWithin)))
-
-
-{-| The goals that get a badge, closest first (it takes the innermost orbit
-and `data-nearest`): goals within `goalHideWithin` are left out; equal
-distances keep their given order (harbour, standard, pirate).
--}
-shownGoals : List HudGoal -> List HudGoal
-shownGoals goals =
-    goals
-        |> List.filter (\g -> goalScale g.distanceM /= Nothing)
-        |> List.sortBy .distanceM
-
-
-{-| Pixel offset of the `index`th badge from the boat (50% 56% of the
-screen) for a screen angle: on an orbit round the boat, staggered outward
-by index so two goals on a similar bearing do not overlap.
--}
-goalOrbitOffset : Int -> Float -> { x : Float, y : Float }
-goalOrbitOffset index angleDeg =
-    let
-        radius =
-            85.0 + toFloat index * 20.0
-    in
-    { x = radius * sin (degrees angleDeg)
-    , y = -radius * cos (degrees angleDeg)
-    }
-
-
-viewHudGoal : Int -> HudGoal -> Html msg
-viewHudGoal index goal =
-    let
-        offset =
-            goalOrbitOffset index goal.angleDeg
-
-        scale =
-            Maybe.withDefault 1 (goalScale goal.distanceM)
-
-        -- Clamped so a badge never leaves a narrow (phone) screen: its
-        -- centre stays 56 px inside the sides and 24 px inside top and bottom.
-        offsetX =
-            "clamp(calc(56px - 50vw), " ++ String.fromFloat offset.x ++ "px, calc(50vw - 56px))"
-
-        offsetY =
-            "clamp(calc(24px - 56vh), " ++ String.fromFloat offset.y ++ "px, calc(44vh - 24px))"
-
-        kindName =
-            case goal.kind of
-                StandardGoal ->
-                    "standard"
-
-                PirateGoal ->
-                    "pirate"
-
-                TreasureGoal ->
-                    "treasure"
-
-        ( colorClasses, icon ) =
-            case goal.kind of
-                StandardGoal ->
-                    ( "bg-amber-950/85 border-amber-400/80 text-amber-300 shadow-amber-950/60"
-                    , FeatherIcons.flag
-                    )
-
-                PirateGoal ->
-                    ( "bg-rose-950/85 border-rose-400/80 text-rose-300 shadow-rose-950/60"
-                    , FeatherIcons.crosshair
-                    )
-
-                -- The land treasure's X, in the treasure gold of the
-                -- standard's badge.
-                TreasureGoal ->
-                    ( "bg-amber-950/85 border-amber-400/80 text-amber-300 shadow-amber-950/60"
-                    , FeatherIcons.x
-                    )
-    in
-    div
-        [ Attr.class "absolute flex items-center gap-1.5 px-2 py-0.5 rounded-full border shadow-lg text-xs font-bold pointer-events-none select-none"
-        , Attr.class colorClasses
-
-        -- The hint moves every frame: by `transform` only (not `left` and
-        -- `top`), so the browser does not lay the HUD out again; it lands in
-        -- the same place. No CSS transition and no backdrop blur: the
-        -- transform is set anew each frame, and a transition would start
-        -- another transform animation on top of the running one every frame
-        -- (stacking transforms in iOS Safari), and a blur under a layer that
-        -- moves over the 3D canvas is redrawn each frame on its own GPU layer.
-        , Attr.style "left" "50%"
-        , Attr.style "top" "56%"
-        , Attr.style "transform" ("translate(calc(-50% + " ++ offsetX ++ "), calc(-50% + " ++ offsetY ++ ")) scale(" ++ String.fromFloat scale ++ ")")
-        , Attr.attribute "data-testid" "hud-goal"
-        , Attr.attribute "data-goal-kind" kindName
-        , Attr.attribute "data-nearest"
-            (if index == 0 then
-                "true"
-
-             else
-                "false"
-            )
-        ]
-        [ span
-            [ Attr.class "inline-flex items-center justify-center shrink-0"
-            , Attr.style "transform" ("rotate(" ++ String.fromFloat goal.angleDeg ++ "deg)")
-            ]
-            [ FeatherIcons.arrowUp |> FeatherIcons.withSize 14 |> FeatherIcons.toHtml [ Attr.attribute "aria-hidden" "true" ] ]
-        , span
-            [ Attr.class "inline-flex items-center justify-center shrink-0" ]
-            [ icon |> FeatherIcons.withSize 13 |> FeatherIcons.toHtml [ Attr.attribute "aria-hidden" "true" ] ]
-        , span
-            [ Attr.class "font-mono font-black text-[11px] tabular-nums leading-none" ]
-            [ text (String.fromInt (round goal.distanceM) ++ "m") ]
         ]
 
 

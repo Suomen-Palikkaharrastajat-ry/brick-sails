@@ -5,6 +5,8 @@ module Sails.TiltPitch exposing
     , degrees
     , init
     , receive
+    , repeatInterval
+    , tick
     )
 
 {-| Forward and backward tilt of the phone, for the sail controls.
@@ -34,7 +36,15 @@ type alias Pitch =
     { beta : Maybe Float
     , neutral : Maybe Float
     , zone : Zone
+    , holdTimer : Float
     }
+
+
+{-| Seconds between repeated sail steps while holding a forward or backward tilt.
+-}
+repeatInterval : Float
+repeatInterval =
+    0.55
 
 
 init : Pitch
@@ -42,6 +52,7 @@ init =
     { beta = Nothing
     , neutral = Nothing
     , zone = Level
+    , holdTimer = 0
     }
 
 
@@ -52,7 +63,7 @@ calibrate : Pitch -> Pitch
 calibrate pitch =
     case pitch.beta of
         Just b ->
-            { pitch | neutral = Just b, zone = Level }
+            { pitch | neutral = Just b, zone = Level, holdTimer = 0 }
 
         Nothing ->
             pitch
@@ -68,10 +79,44 @@ receive b pitch =
     in
     case withBeta.neutral of
         Nothing ->
-            { withBeta | neutral = Just b, zone = Level }
+            { withBeta | neutral = Just b, zone = Level, holdTimer = 0 }
 
         Just _ ->
-            { withBeta | zone = nextZone (degrees withBeta) withBeta.zone }
+            let
+                next =
+                    nextZone (degrees withBeta) withBeta.zone
+            in
+            { withBeta
+                | zone = next
+                , holdTimer =
+                    if next /= withBeta.zone || next == Level then
+                        0
+
+                    else
+                        withBeta.holdTimer
+            }
+
+
+{-| Advance the hold-repeat timer by `dt` seconds. Emits `Just Forward` or
+`Just Backward` every `repeatInterval` seconds while held in that zone so
+holding a tilt steps through all sail levels without returning to level.
+-}
+tick : Float -> Pitch -> ( Pitch, Maybe Zone )
+tick dt pitch =
+    case pitch.zone of
+        Level ->
+            ( { pitch | holdTimer = 0 }, Nothing )
+
+        _ ->
+            let
+                nextTimer =
+                    pitch.holdTimer + max 0 dt
+            in
+            if nextTimer >= repeatInterval then
+                ( { pitch | holdTimer = nextTimer - repeatInterval }, Just pitch.zone )
+
+            else
+                ( { pitch | holdTimer = nextTimer }, Nothing )
 
 
 {-| Tilt from level in degrees, positive forward, between -180 and 180. Zero

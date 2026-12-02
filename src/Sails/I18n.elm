@@ -53,8 +53,6 @@ module Sails.I18n exposing
     , ghostShipAppearedToast
     , ghostShipBanishedToast
     , goBanner
-    , goalKindLabel
-    , goalsSummaryPrefix
     , graphicsFailed
     , graphicsRestoring
     , groupDisabledLabel
@@ -1365,11 +1363,6 @@ allPhrases =
     , ( "pausePreviewLabel", pausePreviewLabel )
     , ( "playPreviewLabel", playPreviewLabel )
     , ( "bricksReadyLabel", bricksReadyLabel )
-    , ( "goalsSummaryPrefix", goalsSummaryPrefix )
-    , ( "goalKindLabel harbour", \l -> goalKindLabel l "harbour" )
-    , ( "goalKindLabel standard", \l -> goalKindLabel l "standard" )
-    , ( "goalKindLabel pirate", \l -> goalKindLabel l "pirate" )
-    , ( "goalKindLabel treasure", \l -> goalKindLabel l "treasure" )
     ]
 
 
@@ -1804,34 +1797,6 @@ playPreviewLabel lang =
 bricksReadyLabel : Language -> String
 bricksReadyLabel lang =
     pick lang "Laivan palikat valmiina" "Ship bricks ready"
-
-
-{-| Screen-reader summary prefix for the moving HUD goal badges.
--}
-goalsSummaryPrefix : Language -> String
-goalsSummaryPrefix lang =
-    pick lang "Tavoitteet" "Goals"
-
-
-{-| Screen-reader label for a goal kind in the HUD goals summary.
--}
-goalKindLabel : Language -> String -> String
-goalKindLabel lang kind =
-    case kind of
-        "harbour" ->
-            pick lang "Satama" "Harbour"
-
-        "standard" ->
-            pick lang "Lippuvirsta" "Standard"
-
-        "pirate" ->
-            pick lang "Merirosvo" "Pirate"
-
-        "treasure" ->
-            pick lang "Aarre" "Treasure"
-
-        _ ->
-            pick lang "Kohde" "Target"
 
 
 {-| Accessible label for the generated archipelago nautical chart preview.

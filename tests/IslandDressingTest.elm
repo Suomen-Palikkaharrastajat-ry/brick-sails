@@ -193,6 +193,96 @@ catalogParts =
     [ "3470.dat", "3471.dat", "2417.dat", "2423.dat", "32607.dat", "3742.dat", "30136.dat", "98283.dat", "60592.dat", "60593.dat", "60601.dat", "60602.dat", "87552.dat", "6182.dat", "3037.dat", "3038.dat", "3039.dat", "3045.dat", "3298.dat", "3942c.dat", "4589.dat", "3633.dat", "2489.dat", "2335.dat", "3957a.dat", "4070.dat", "3068b.dat", "87079.dat", "3941.dat", "3062b.dat", "3005.dat", "3004.dat", "3010.dat", "3009.dat", "3001.dat", "3003.dat", "3622.dat", "3024.dat", "3022.dat", "3023.dat", "3036.dat", "3008.dat", "15573.dat", "18674.dat", "32828.dat", "3937.dat", "3938.dat", "4032b.dat", "4733.dat", "59900.dat", "61252.dat", "6141.dat" ]
 
 
+tileHalfLdu : String -> Maybe ( Float, Float )
+tileHalfLdu part =
+    case part of
+        "87079.dat" ->
+            Just ( 40, 20 )
+
+        "3068b.dat" ->
+            Just ( 20, 20 )
+
+        _ ->
+            Nothing
+
+
+propTilesDict : Dict.Dict String (List { matrix : Mat4.Mat4, half : ( Float, Float ) })
+propTilesDict =
+    (Decor.propSources False ++ Decor.propSources True)
+        |> List.map
+            (\( name, ldraw ) ->
+                let
+                    tiles =
+                        Document.flattenedPlacements (Document.parse ldraw)
+                            |> List.filterMap
+                                (\pl ->
+                                    tileHalfLdu pl.part
+                                        |> Maybe.map (\half -> { matrix = pl.matrix, half = half })
+                                )
+                in
+                ( name, tiles )
+            )
+        |> Dict.fromList
+
+
+itemTileWorldPoints : Dressing.Item -> List ( Float, Float )
+itemTileWorldPoints item =
+    let
+        s =
+            item.spot
+
+        itemMat =
+            Mat4.makeTranslate3 s.x s.y s.z
+                |> Mat4.rotate (degrees s.bearing) (vec3 0 1 0)
+                |> Mat4.scale3 Scenery.metersPerLdu Scenery.metersPerLdu Scenery.metersPerLdu
+    in
+    Dict.get item.prop propTilesDict
+        |> Maybe.withDefault []
+        |> List.concatMap
+            (\t ->
+                let
+                    ( hx, hz ) =
+                        t.half
+
+                    nx =
+                        round (hx / 10)
+
+                    nz =
+                        round (hz / 10)
+
+                    studOffsets =
+                        List.range 0 (nx - 1)
+                            |> List.concatMap
+                                (\ix ->
+                                    List.map
+                                        (\iz ->
+                                            ( -hx + 10 + 20 * toFloat ix
+                                            , -hz + 10 + 20 * toFloat iz
+                                            )
+                                        )
+                                        (List.range 0 (nz - 1))
+                                )
+                in
+                List.map
+                    (\( lx, lz ) ->
+                        let
+                            p =
+                                Mat4.transform t.matrix (vec3 lx 0 lz)
+
+                            r =
+                                Vec3.toRecord p
+
+                            -- flipYZ negates Y and Z before itemMat
+                            w =
+                                Mat4.transform itemMat (vec3 r.x -r.y -r.z)
+                                    |> Vec3.toRecord
+                        in
+                        ( w.x, w.z )
+                    )
+                    studOffsets
+            )
+
+
 suite : Test
 suite =
     describe "Island dressing"
@@ -400,95 +490,13 @@ suite =
         , test "no two tiles on an island overlap in stud footprint" <|
             \_ ->
                 let
-                    tileHalfLdu part =
-                        case part of
-                            "87079.dat" ->
-                                Just ( 40, 20 )
-
-                            "3068b.dat" ->
-                                Just ( 20, 20 )
-
-                            _ ->
-                                Nothing
-
-                    propTiles =
-                        (Decor.propSources False ++ Decor.propSources True)
-                            |> List.map
-                                (\( name, ldraw ) ->
-                                    let
-                                        tiles =
-                                            Document.flattenedPlacements (Document.parse ldraw)
-                                                |> List.filterMap
-                                                    (\pl ->
-                                                        tileHalfLdu pl.part
-                                                            |> Maybe.map (\half -> { matrix = pl.matrix, half = half })
-                                                    )
-                                    in
-                                    ( name, tiles )
-                                )
-                            |> Dict.fromList
-
                     worldStudCells isl item =
-                        let
-                            s =
-                                item.spot
-
-                            itemMat =
-                                Mat4.makeTranslate3 s.x s.y s.z
-                                    |> Mat4.rotate (degrees s.bearing) (vec3 0 1 0)
-                                    |> Mat4.scale3 Scenery.metersPerLdu Scenery.metersPerLdu Scenery.metersPerLdu
-                        in
-                        Dict.get item.prop propTiles
-                            |> Maybe.withDefault []
-                            |> List.concatMap
-                                (\t ->
-                                    let
-                                        ( hx, hz ) =
-                                            t.half
-
-                                        studOffsets =
-                                            let
-                                                nx =
-                                                    round (hx / 10)
-
-                                                nz =
-                                                    round (hz / 10)
-                                            in
-                                            List.range 0 (nx - 1)
-                                                |> List.concatMap
-                                                    (\ix ->
-                                                        List.map
-                                                            (\iz ->
-                                                                ( -hx + 10 + 20 * toFloat ix
-                                                                , -hz + 10 + 20 * toFloat iz
-                                                                )
-                                                            )
-                                                            (List.range 0 (nz - 1))
-                                                    )
-                                    in
-                                    List.map
-                                        (\( lx, lz ) ->
-                                            let
-                                                p =
-                                                    Mat4.transform t.matrix (vec3 lx 0 lz)
-
-                                                r =
-                                                    Vec3.toRecord p
-
-                                                -- flipYZ negates Y and Z before itemMat
-                                                w =
-                                                    Mat4.transform itemMat (vec3 r.x -r.y -r.z)
-                                                        |> Vec3.toRecord
-
-                                                cx =
-                                                    floor ((w.x - isl.x) / IslandGrid.studPitch)
-
-                                                cz =
-                                                    floor ((w.z - isl.z) / IslandGrid.studPitch)
-                                            in
-                                            ( cx, cz )
-                                        )
-                                        studOffsets
+                        itemTileWorldPoints item
+                            |> List.map
+                                (\( wx, wz ) ->
+                                    ( floor ((wx - isl.x) / IslandGrid.studPitch)
+                                    , floor ((wz - isl.z) / IslandGrid.studPitch)
+                                    )
                                 )
 
                     overlapsFor plan =
@@ -519,6 +527,49 @@ suite =
                                 (\plan ->
                                     overlapsFor plan
                                         |> List.map (\msg -> "island " ++ String.fromInt plan.index ++ ": " ++ msg)
+                                )
+                in
+                Expect.equal [] (List.take 10 bad)
+        , test "no tile on any island overhangs a sloped or lower/empty cell" <|
+            \_ ->
+                let
+                    bad =
+                        maps
+                            |> List.concatMap (\m -> Dressing.plans (Archipelago.generate m))
+                            |> List.concatMap
+                                (\plan ->
+                                    let
+                                        isl =
+                                            plan.island
+
+                                        grid =
+                                            IslandTemplates.gridFor isl
+                                                |> IslandGrid.toBrickGrid isl
+                                    in
+                                    plan.items
+                                        |> List.concatMap
+                                            (\it ->
+                                                itemTileWorldPoints it
+                                                    |> List.filterMap
+                                                        (\( wx, wz ) ->
+                                                            case IslandGrid.surfaceAtWorld isl grid wx wz of
+                                                                Just IslandGrid.Studded ->
+                                                                    if abs (IslandGrid.brickHeightAt isl grid wx wz - it.spot.y) < 1.0e-6 then
+                                                                        Nothing
+
+                                                                    else
+                                                                        Just ("island " ++ String.fromInt plan.index ++ ": " ++ it.prop ++ " height mismatch")
+
+                                                                Just (IslandGrid.Sloped _) ->
+                                                                    Just ("island " ++ String.fromInt plan.index ++ ": " ++ it.prop ++ " over slope")
+
+                                                                Just IslandGrid.Tiled ->
+                                                                    Just ("island " ++ String.fromInt plan.index ++ ": " ++ it.prop ++ " over tiled")
+
+                                                                Nothing ->
+                                                                    Just ("island " ++ String.fromInt plan.index ++ ": " ++ it.prop ++ " off-island")
+                                                        )
+                                            )
                                 )
                 in
                 Expect.equal [] (List.take 10 bad)

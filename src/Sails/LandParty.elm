@@ -33,7 +33,6 @@ module Sails.LandParty exposing
     , landingSeconds
     , landingShare
     , landingSite
-    , nearestLandTreasure
     , newBand
     , pirateDelay
     , pirateLanding
@@ -888,16 +887,6 @@ collectLandTreasure party treasures progress =
               }
             , dug
             )
-
-
-{-| The X not yet dug up (not in `found`) nearest a point, flat.
--}
-nearestLandTreasure : List LandTreasure -> List Int -> Vec3 -> Maybe LandTreasure
-nearestLandTreasure treasures found point =
-    treasures
-        |> List.filter (\t -> not (List.member t.id found))
-        |> List.sortBy (\t -> flatDistance point t.position)
-        |> List.head
 
 
 

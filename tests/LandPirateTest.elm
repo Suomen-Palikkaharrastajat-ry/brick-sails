@@ -18,7 +18,6 @@ import Sails.Archipelago as Archipelago
 import Sails.Boats as Boats
 import Sails.Coins as Coins
 import Sails.Difficulty as Difficulty
-import Sails.HUD as HUD
 import Sails.I18n as T
 import Sails.IslandMesh as IslandMesh
 import Sails.LandParty as LandParty exposing (Party(..), Stage(..))
@@ -281,12 +280,6 @@ suite =
                         apply (List.repeat 30 (Tick 20)) before
                 in
                 Expect.equal (Just (T.bandLandedToast BlueCoats En)) (Maybe.map Tuple.first after.toast)
-        , test "the band warning shows as a pirate badge from the party" <|
-            \_ ->
-                apply (seconds 13.7) (landingWith blueFar)
-                    |> Sail.buildHudGoals
-                    |> List.any (\g -> g.kind == HUD.PirateGoal && g.distanceM < 2 * island.radius)
-                    |> Expect.equal True
         , test "nobody lands while every hostile ship is sunk, nor from a ship of the player's faction" <|
             \_ ->
                 let

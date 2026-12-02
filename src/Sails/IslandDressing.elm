@@ -542,7 +542,12 @@ snapSpotFor prop isl grid s =
 
 
 tryFindFlatSpot : String -> ( Float, Float ) -> Island -> Grid -> Spot -> Maybe Spot
-tryFindFlatSpot prop halfSize isl grid s =
+tryFindFlatSpot =
+    tryFindFlatSpotWith (always True)
+
+
+tryFindFlatSpotWith : (Spot -> Bool) -> String -> ( Float, Float ) -> Island -> Grid -> Spot -> Maybe Spot
+tryFindFlatSpotWith extraCheck prop halfSize isl grid s =
     let
         bearing =
             IslandGrid.snapBearing90 s.bearing
@@ -565,8 +570,12 @@ tryFindFlatSpot prop halfSize isl grid s =
             in
             case IslandGrid.snapToWorldStud parity isl grid ( px, pz ) of
                 Just stud ->
-                    if IslandGrid.isFlatFootprint isl grid halfSize bearing ( stud.x, stud.z ) then
-                        Just { x = stud.x, y = stud.y, z = stud.z, bearing = bearing }
+                    let
+                        candidate =
+                            { x = stud.x, y = stud.y, z = stud.z, bearing = bearing }
+                    in
+                    if IslandGrid.isFlatFootprint isl grid halfSize bearing ( stud.x, stud.z ) && extraCheck candidate then
+                        Just candidate
 
                     else
                         Nothing
@@ -960,6 +969,25 @@ tileStudCells isl spot =
     rectStudCells isl spot { x0 = -2, x1 = 2, z0 = -1, z1 = 1 }
 
 
+areStudCellsFlat : Island -> Grid -> Float -> List ( Int, Int ) -> Bool
+areStudCellsFlat isl grid expectedY cells =
+    List.all
+        (\( cx, cz ) ->
+            let
+                wx =
+                    isl.x + (toFloat cx + 0.5) * IslandGrid.studPitch
+
+                wz =
+                    isl.z + (toFloat cz + 0.5) * IslandGrid.studPitch
+            in
+            IslandGrid.surfaceAtWorld isl grid wx wz
+                == Just IslandGrid.Studded
+                && abs (IslandGrid.brickHeightAt isl grid wx wz - expectedY)
+                < 1.0e-6
+        )
+        cells
+
+
 type alias TownPart =
     { items : List Item
     , obstacles : List Obstacle
@@ -1080,7 +1108,7 @@ townCluster look isl grid blocked town seed0 =
             Decor.hallProp look.snow
 
         ( hallItems, hallOccupied ) =
-            case tryFindFlatSpot hallPropName Decor.hallHalfSize isl grid (rawSpotOf ( innerR, 0 ) True 0) of
+            case tryFindFlatSpotWith (\spot -> areStudCellsFlat isl grid spot.y (buildingStudCells isl 8 6 spot)) hallPropName Decor.hallHalfSize isl grid (rawSpotOf ( innerR, 0 ) True 0) of
                 Just hallSpot ->
                     ( [ item hallPropName 15 5 9 hallSpot ]
                     , Set.fromList (buildingStudCells isl 8 6 hallSpot)
@@ -1125,7 +1153,9 @@ townCluster look isl grid blocked town seed0 =
                                 not (List.any (\c -> Set.member c occupied) cells)
 
                             fitsTerrain =
-                                footprintClear ( lane.r, u ) hw hd && IslandGrid.isFlatFootprint isl grid ( hw, hd ) houseSpot.bearing ( houseSpot.x, houseSpot.z )
+                                footprintClear ( lane.r, u ) hw hd
+                                    && IslandGrid.isFlatFootprint isl grid ( hw, hd ) houseSpot.bearing ( houseSpot.x, houseSpot.z )
+                                    && areStudCellsFlat isl grid houseSpot.y cells
                         in
                         if fitsTerrain && cellsFree then
                             let
@@ -1134,12 +1164,12 @@ townCluster look isl grid blocked town seed0 =
                             in
                             pack rest ({ lane | extent = lane.extent + 0.6 + 2 * hw } :: others) nextOccupied (placed ++ [ { style = style, slot = ( lane.r, u ), wallPick = wallPick, spot = houseSpot } ])
 
-                        else if fitsTerrain && not cellsFree && lane.extent + IslandGrid.studPitch < pi * lane.r then
-                            pack styleLeft ({ lane | extent = lane.extent + IslandGrid.studPitch } :: others) occupied placed
-
                         else if style /= Cottage && style /= Tavern then
                             -- A narrow cottage may still fit where this did not.
                             pack (Cottage :: rest) open occupied placed
+
+                        else if lane.extent + IslandGrid.studPitch < pi * lane.r then
+                            pack styleLeft ({ lane | extent = lane.extent + IslandGrid.studPitch } :: others) occupied placed
 
                         else
                             pack styleLeft others occupied placed
@@ -1203,7 +1233,7 @@ townCluster look isl grid blocked town seed0 =
                                                 cells =
                                                     tileStudCells isl spot
                                             in
-                                            if List.any (\c -> Set.member c occ) cells then
+                                            if List.any (\c -> Set.member c occ) cells || not (areStudCellsFlat isl grid spot.y cells) then
                                                 tryR rest
 
                                             else

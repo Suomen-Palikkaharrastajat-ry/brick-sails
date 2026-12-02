@@ -67,11 +67,10 @@ testId id =
     Selector.attribute (Attr.attribute "data-testid" id)
 
 
-{-| The race HUD of the default course with these goal hints, shown or
-faded out (`hintVisible`).
+{-| The race HUD of the default course.
 -}
-hudConfig : Bool -> List HUD.HudGoal -> HUD.HudConfig ()
-hudConfig visible goals =
+hudConfig : HUD.HudConfig ()
+hudConfig =
     let
         state =
             Physics.initSailingState course
@@ -98,8 +97,6 @@ hudConfig visible goals =
     , canLand = False
     , ashore = False
     , showHelp = False
-    , goals = goals
-    , hintVisible = visible
     , room = Nothing
     , actions =
         { onSteer = \_ _ -> ()
@@ -413,7 +410,7 @@ suite =
                 \_ ->
                     let
                         config =
-                            hudConfig True []
+                            hudConfig
 
                         progress =
                             config.progress
@@ -424,7 +421,7 @@ suite =
                         |> Query.has [ Selector.text "7" ]
             , test "the fire button is an icon with its title as the accessible label" <|
                 \_ ->
-                    Query.fromHtml (HUD.viewHud (hudConfig True []))
+                    Query.fromHtml (HUD.viewHud hudConfig)
                         |> Query.find [ testId "fire-button" ]
                         |> Query.has [ Selector.attribute (Attr.attribute "aria-label" (T.fireTitle En)) ]
             , test "the sail badge shows the sail icon and the bars, not the level's name" <|
@@ -460,105 +457,27 @@ suite =
                             , Query.hasNot [ Selector.text (T.sailLevelName En "Down") ]
                             ]
             ]
-        , describe "Goal hints"
-            [ test "the hint is hidden right after a shot and while shooting" <|
-                \_ ->
-                    List.map (\t -> HUD.hintVisible { sinceShot = t, anchored = False }) [ 0, 0.4, 1.5, 2.9 ]
-                        |> Expect.equal [ False, False, False, False ]
-            , test "the hint is back after 3 s of sailing without a shot" <|
-                \_ ->
-                    List.map (\t -> HUD.hintVisible { sinceShot = t, anchored = False }) [ 3, 4, 60 ]
-                        |> Expect.equal [ True, True, True ]
-            , test "the hint shows at anchor, even just after a shot" <|
-                \_ ->
-                    List.map (\t -> HUD.hintVisible { sinceShot = t, anchored = True }) [ 0, 1, 5 ]
-                        |> Expect.equal [ True, True, True ]
-            , test "in a race: a shot resets the time since the last shot, which then runs with the race" <|
-                \_ ->
-                    let
-                        fresh =
-                            Sail.initSail En Boats.default course True Nothing { available = False, enabled = False } 800 600
+        , test "nothing in the race HUD blurs its backdrop while no dialog is open" <|
+            \_ ->
+                let
+                    config =
+                        hudConfig
 
-                        tick m =
-                            Tuple.first (Sail.update (Tick 20) m)
+                    hurt =
+                        Hull.fresh |> (\h -> { h | health = Hull.maxHealth / 2 })
 
-                        shot =
-                            Tuple.first (Sail.update FireCannons fresh)
-
-                        later =
-                            List.foldl (\_ m -> tick m) shot (List.range 1 160)
-
-                        visible m =
-                            HUD.hintVisible { sinceShot = m.sinceShot, anchored = m.anchored }
-                    in
-                    Expect.equal ( ( True, False ), ( 0, True ) )
-                        ( ( visible fresh, visible shot )
-                        , ( shot.sinceShot, visible later && later.sinceShot > 3 )
+                    blurred cfg =
+                        List.map
+                            (\cls -> Query.fromHtml (HUD.viewHud cfg) |> Query.findAll [ Selector.class cls ] |> Query.count (Expect.equal 0))
+                            [ "backdrop-blur-sm", "backdrop-blur-md", "backdrop-blur-lg", "backdrop-blur" ]
+                in
+                Expect.all
+                    (List.map always
+                        (blurred config
+                            ++ blurred { config | hull = hurt, canAnchor = True, tilt = { available = True, enabled = False } }
                         )
-            , test "the goal hints fade by opacity over 0.4 s and stay in place" <|
-                \_ ->
-                    let
-                        goals =
-                            [ { kind = HUD.TreasureGoal, angleDeg = 30, distanceM = 120 } ]
-
-                        sea visible =
-                            Query.fromHtml (HUD.viewHud (hudConfig visible goals))
-                                |> Query.find [ testId "hud-goals" ]
-                    in
-                    Expect.all
-                        [ \_ -> sea True |> Query.has [ Selector.style "opacity" "1", Selector.style "transition" "opacity 0.4s ease" ]
-                        , \_ -> sea False |> Query.has [ Selector.style "opacity" "0", Selector.style "transition" "opacity 0.4s ease" ]
-                        , \_ -> sea False |> Query.children [] |> Query.count (Expect.equal 1)
-                        ]
-                        ()
-            , test "the goal badges move by a plain transform: no transition and no backdrop blur (iOS memory)" <|
-                \_ ->
-                    let
-                        goals =
-                            [ { kind = HUD.TreasureGoal, angleDeg = 30, distanceM = 120 }
-                            , { kind = HUD.PirateGoal, angleDeg = -60, distanceM = 90 }
-                            , { kind = HUD.StandardGoal, angleDeg = 150, distanceM = 200 }
-                            ]
-
-                        badges =
-                            Query.fromHtml (HUD.viewHud (hudConfig True goals))
-                                |> Query.findAll [ testId "hud-goal" ]
-
-                        without cls =
-                            Query.findAll [ testId "hud-goal", Selector.class cls ]
-                                (Query.fromHtml (HUD.viewHud (hudConfig True goals)))
-                                |> Query.count (Expect.equal 0)
-                    in
-                    Expect.all
-                        [ \_ -> badges |> Query.count (Expect.equal 3)
-                        , \_ -> badges |> Query.first |> Query.has [ Selector.class "shadow-lg", Selector.class "rounded-full" ]
-                        , \_ -> without "transition-all"
-                        , \_ -> without "duration-75"
-                        , \_ -> without "backdrop-blur-sm"
-                        ]
-                        ()
-            , test "nothing in the race HUD blurs its backdrop while no dialog is open" <|
-                \_ ->
-                    let
-                        config =
-                            hudConfig True [ { kind = HUD.TreasureGoal, angleDeg = 30, distanceM = 120 } ]
-
-                        hurt =
-                            Hull.fresh |> (\h -> { h | health = Hull.maxHealth / 2 })
-
-                        blurred cfg =
-                            List.map
-                                (\cls -> Query.fromHtml (HUD.viewHud cfg) |> Query.findAll [ Selector.class cls ] |> Query.count (Expect.equal 0))
-                                [ "backdrop-blur-sm", "backdrop-blur-md", "backdrop-blur-lg", "backdrop-blur" ]
-                    in
-                    Expect.all
-                        (List.map always
-                            (blurred config
-                                ++ blurred { config | hull = hurt, canAnchor = True, tilt = { available = True, enabled = False } }
-                            )
-                        )
-                        ()
-            ]
+                    )
+                    ()
         , describe "Sail Tilt & Directional Cannons"
             [ test "tilting forward raises sails (Forward zone) and tilting backward lowers sails (Backward zone)" <|
                 \_ ->
@@ -579,6 +498,49 @@ suite =
                         [ \_ -> Expect.equal TiltPitch.Level neutral.zone
                         , \_ -> Expect.equal TiltPitch.Forward forward.zone
                         , \_ -> Expect.equal TiltPitch.Backward backward.zone
+                        ]
+                        ()
+            , test "holding forward or backward tilt emits repeat steps while level stays silent" <|
+                \_ ->
+                    let
+                        neutral =
+                            TiltPitch.receive 55.0 TiltPitch.init
+
+                        ( levelTick, levelEmit ) =
+                            TiltPitch.tick 1.0 neutral
+
+                        heldForward =
+                            TiltPitch.receive 35.0 neutral
+
+                        ( forwardEarly, earlyEmit ) =
+                            TiltPitch.tick 0.3 heldForward
+
+                        ( forwardStep1, step1Emit ) =
+                            TiltPitch.tick 0.3 forwardEarly
+
+                        ( forwardStep2, step2Emit ) =
+                            TiltPitch.tick TiltPitch.repeatInterval forwardStep1
+
+                        heldBackward =
+                            TiltPitch.receive 75.0 neutral
+
+                        ( _, backEmit ) =
+                            TiltPitch.tick TiltPitch.repeatInterval heldBackward
+
+                        backToLevel =
+                            TiltPitch.receive 55.0 forwardStep2
+
+                        ( _, afterLevelEmit ) =
+                            TiltPitch.tick TiltPitch.repeatInterval backToLevel
+                    in
+                    Expect.all
+                        [ \_ -> Expect.equal Nothing levelEmit
+                        , \_ -> Expect.equal 0 levelTick.holdTimer
+                        , \_ -> Expect.equal Nothing earlyEmit
+                        , \_ -> Expect.equal (Just TiltPitch.Forward) step1Emit
+                        , \_ -> Expect.equal (Just TiltPitch.Forward) step2Emit
+                        , \_ -> Expect.equal (Just TiltPitch.Backward) backEmit
+                        , \_ -> Expect.equal Nothing afterLevelEmit
                         ]
                         ()
             , test "a shot to either side fires a single cannonball that way and sets the camera bias" <|

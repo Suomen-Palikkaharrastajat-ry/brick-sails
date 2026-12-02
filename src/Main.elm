@@ -967,7 +967,11 @@ update msg model =
                 | tilt = status
                 , sailModel = model.sailModel |> Maybe.map (\s -> { s | tilt = status, tiltSteer = 0 })
               }
-            , Cmd.none
+            , if status.available && status.enabled then
+                GamePorts.requestTiltPermission ()
+
+              else
+                Cmd.none
             )
 
         ShipyardTick dt ->

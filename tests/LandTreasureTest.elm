@@ -16,7 +16,6 @@ import Pages.Sail as Sail exposing (SailModel, SailMsg(..))
 import Sails.Archipelago as Archipelago
 import Sails.Boats as Boats
 import Sails.Coins as Coins
-import Sails.HUD as HUD
 import Sails.IslandDressing as Dressing
 import Sails.IslandMesh as IslandMesh
 import Sails.LandParty as LandParty exposing (LandTreasure, Party(..), Stage(..))
@@ -288,34 +287,5 @@ suite =
                     Expect.equal
                         ( dug.progress.landFound, (Tuple.first (Sail.update RestartCourse dug)).progress.landFound )
                         ( [ firstX.id ], [] )
-            , test "ashore, the HUD points to the X still to dig up" <|
-                \_ ->
-                    let
-                        shore =
-                            standingOn firstX OnFoot
-
-                        away =
-                            { fresh | landParty = Ashore { shore | position = Vec3.add firstX.position (vec3 20 0 0) }, anchored = True }
-                    in
-                    Sail.buildHudGoals away
-                        |> List.filter (\g -> g.kind == HUD.TreasureGoal)
-                        |> List.map (.distanceM >> round)
-                        |> Expect.equal [ 20 ]
-            , test "ashore, once this island's X is dug up, the HUD points to no X on another island" <|
-                \_ ->
-                    let
-                        shore =
-                            standingOn firstX OnFoot
-
-                        dug =
-                            { fresh | landParty = Ashore { shore | position = Vec3.add firstX.position (vec3 2 0 0) }, anchored = True }
-                                |> (\m -> { m | progress = (\p -> { p | landFound = [ firstX.id ] }) m.progress })
-
-                        elsewhere =
-                            List.filter (\t -> t.island /= firstX.island) dug.landTreasures
-                    in
-                    Expect.equal
-                        ( List.isEmpty elsewhere, Sail.buildHudGoals dug |> List.filter (\g -> g.kind == HUD.TreasureGoal) )
-                        ( False, [] )
             ]
         ]

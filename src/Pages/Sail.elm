@@ -1,7 +1,6 @@
 module Pages.Sail exposing
     ( SailModel
     , SailMsg(..)
-    , buildHudGoals
     , captureSnapshot
     , ensureRenderMeshes
     , graphicsGaveUp
@@ -178,9 +177,6 @@ type alias SailModel =
     , -- The page the room link opens (`setShareBase`).
       shareBase : String
     , combatTurnTarget : Maybe Float
-    , -- Seconds since the boat last fired, 0 on every shot, running while
-      -- racing; the HUD's goal hints hide under 3 s (`HUD.hintVisible`).
-      sinceShot : Float
     , islandMeshes : IslandMesh.CourseMesh
     , cannons : List Muzzle
     , -- Cannon ball hits each harbour's pier has taken (`Sails.Harbours`);
@@ -521,7 +517,6 @@ initSailWith cachedIslands language boat baseCourse audioMuted maybeMulti tilt w
     , showRoomQr = False
     , shareBase = QrShare.defaultShareBase
     , combatTurnTarget = Nothing
-    , sinceShot = HUD.hintReturnSeconds
     , islandMeshes = islandMeshes
     , cannons = []
     , harbourDamage = Dict.empty
@@ -944,129 +939,6 @@ horizontal a b =
     sqrt ((pa.x - pb.x) ^ 2 + (pa.z - pb.z) ^ 2)
 
 
-{-| Floating goal indicators around the boat showing bearings to harbour,
-flags at sea and pirates.
--}
-buildHudGoals : SailModel -> List HUD.HudGoal
-buildHudGoals model =
-    let
-        shipPos =
-            model.state.position
-
-        shipRec =
-            Vec3.toRecord shipPos
-
-        camView =
-            CameraRig.followView model.follow
-
-        camEye =
-            Vec3.toRecord camView.eye
-
-        camTarget =
-            Vec3.toRecord camView.target
-
-        -- True camera line-of-sight bearing in world horizontal space (accounts for camera lead, broadside bias, and yaw lag)
-        camBearing =
-            atan2 (camTarget.x - camEye.x) (camTarget.z - camEye.z) * 180.0 / pi
-
-        -- Nothing for a goal right on the ship (no bearing to point along).
-        calcGoal kind targetPos =
-            let
-                tRec =
-                    Vec3.toRecord targetPos
-            in
-            HUD.goalBearing shipRec tRec
-                |> Maybe.map
-                    (\worldBearing ->
-                        { kind = kind
-                        , angleDeg = HUD.goalScreenAngle camBearing worldBearing
-                        , distanceM = Physics.horizontalDistance shipPos targetPos
-                        }
-                    )
-
-        -- 1. Nearest lost standard at sea (within 350m)
-        standardGoal =
-            model.standards
-                |> List.filterMap
-                    (\s ->
-                        case s of
-                            AtSea _ spos _ ->
-                                Just ( Physics.horizontalDistance shipPos spos, spos )
-
-                            _ ->
-                                Nothing
-                    )
-                |> List.filter (\( d, _ ) -> d < 350)
-                |> List.sortBy Tuple.first
-                |> List.head
-                |> Maybe.andThen (\( _, spos ) -> calcGoal HUD.StandardGoal spos)
-
-        -- 3. Nearest pirate ship afloat, or the ghost ship while it can be
-        -- fought (within 250m)
-        ghostPositions =
-            if GhostShip.canTarget model.ghostShip then
-                [ model.ghostShip.state.position ]
-
-            else
-                []
-
-        -- 4. Ashore: the nearest X not dug up yet on the party's island
-        -- (the only ones it can reach, `LandParty.reachedLandTreasure`).
-        landTreasureGoal =
-            case model.landParty of
-                Ashore shore ->
-                    LandParty.nearestLandTreasure (List.filter (\t -> t.island == shore.island) model.landTreasures) model.progress.landFound shore.position
-                        |> Maybe.andThen
-                            (\t ->
-                                HUD.goalBearing (Vec3.toRecord shore.position) (Vec3.toRecord t.position)
-                                    |> Maybe.map
-                                        (\worldBearing ->
-                                            { kind = HUD.TreasureGoal
-                                            , angleDeg = HUD.goalScreenAngle camBearing worldBearing
-                                            , distanceM = Physics.horizontalDistance shore.position t.position
-                                            }
-                                        )
-                            )
-
-                Aboard ->
-                    Nothing
-
-        -- 5. Ashore with a pirate band landed: the nearest of its pirates,
-        -- from the party, as a pirate ship's badge.
-        bandGoal =
-            case ( model.landParty, model.band ) of
-                ( Ashore shore, Just band ) ->
-                    band.pirates
-                        |> List.sortBy (Physics.horizontalDistance shore.position)
-                        |> List.head
-                        |> Maybe.andThen
-                            (\pos ->
-                                HUD.goalBearing (Vec3.toRecord shore.position) (Vec3.toRecord pos)
-                                    |> Maybe.map
-                                        (\worldBearing ->
-                                            { kind = HUD.PirateGoal
-                                            , angleDeg = HUD.goalScreenAngle camBearing worldBearing
-                                            , distanceM = Physics.horizontalDistance shore.position pos
-                                            }
-                                        )
-                            )
-
-                _ ->
-                    Nothing
-
-        pirateGoal =
-            (afloatPirates model |> List.map (\( _, pstate ) -> pstate.position))
-                ++ ghostPositions
-                |> List.map (\ppos -> ( Physics.horizontalDistance shipPos ppos, ppos ))
-                |> List.filter (\( d, _ ) -> d < 250 && d > 6)
-                |> List.sortBy Tuple.first
-                |> List.head
-                |> Maybe.andThen (\( _, ppos ) -> calcGoal HUD.PirateGoal ppos)
-    in
-    -- Closest first; HUD.shownGoals drops those the boat is on.
-    HUD.shownGoals (List.filterMap identity [ standardGoal, pirateGoal, landTreasureGoal, bandGoal ])
-
-
 update : SailMsg -> SailModel -> ( SailModel, Cmd SailMsg )
 update msg model =
     if model.graphics.lost && pausedWhileLost msg then
@@ -1442,10 +1314,10 @@ updateVoyage msg model =
                     fireChosenCannon candidates tapped
 
         RaiseSail ->
-            ( { model | sailLevel = min (List.length Physics.sailLevels - 1) (model.sailLevel + 1) }, Cmd.none )
+            ( { model | sailLevel = stepSailLevel 1 model.sailLevel }, Cmd.none )
 
         LowerSail ->
-            ( { model | sailLevel = max 0 (model.sailLevel - 1) }, Cmd.none )
+            ( { model | sailLevel = stepSailLevel -1 model.sailLevel }, Cmd.none )
 
         DropAnchor ->
             if model.anchored then
@@ -1907,7 +1779,6 @@ fireShotWith cannon shoot aimDir m =
 
                 else
                     Just targetHeading
-            , sinceShot = 0
           }
         , Cmd.batch [ sfx Sound.CannonFire, shotsCmd ]
         )
@@ -1967,9 +1838,32 @@ walkParty dt model =
             Aboard
 
 
+stepSailLevel : Int -> Int -> Int
+stepSailLevel delta level =
+    clamp 0 (List.length Physics.sailLevels - 1) (level + delta)
+
+
 tick : Float -> SailModel -> ( SailModel, Cmd SailMsg )
 tick dt model =
     let
+        ( nextTiltPitch, tiltRepeat ) =
+            if model.tilt.enabled then
+                TiltPitch.tick dt model.tiltPitch
+
+            else
+                ( model.tiltPitch, Nothing )
+
+        nextSailLevel =
+            case tiltRepeat of
+                Just TiltPitch.Forward ->
+                    stepSailLevel 1 model.sailLevel
+
+                Just TiltPitch.Backward ->
+                    stepSailLevel -1 model.sailLevel
+
+                _ ->
+                    model.sailLevel
+
         time =
             model.simTime + dt
 
@@ -1997,7 +1891,7 @@ tick dt model =
                 { s
                     | speed = 0
                     , position = vec3 pos.x (Physics.seaElevation conditions.sea pos.x pos.z time) pos.z
-                    , sail = Tuple.second (Physics.sailLevel model.sailLevel)
+                    , sail = Tuple.second (Physics.sailLevel nextSailLevel)
                 }
 
             else
@@ -2016,7 +1910,7 @@ tick dt model =
                         else
                             0
                     , sea = conditions.sea
-                    , sail = Tuple.second (Physics.sailLevel model.sailLevel)
+                    , sail = Tuple.second (Physics.sailLevel nextSailLevel)
                     }
                     conditions.wind
                     model.boat
@@ -2956,6 +2850,8 @@ tick dt model =
         , progress = progress
         , follow = follow
         , simTime = time
+        , tiltPitch = nextTiltPitch
+        , sailLevel = nextSailLevel
         , weather = weather
         , cannonballs = afterStructures ++ othersAfterStructures ++ pirateShots
         , impacts = Physics.stepImpacts dt (model.impacts ++ splashes ++ pirateFlashes ++ harbourFlashes ++ boatFlashes ++ structureFlashes ++ otherStructureFlashes ++ fallen.flashes)
@@ -2969,12 +2865,6 @@ tick dt model =
             else
                 max 0 (model.pirateCooldown - dt)
         , cannonCooldown = newCooldown
-        , sinceShot =
-            if racing then
-                model.sinceShot + dt
-
-            else
-                model.sinceShot
         , nextCannonId = nextShotId
         , pirateGuns = pirateGuns
         , toast = toast
@@ -3406,8 +3296,6 @@ viewRace model callbacks maybeRoom =
                 , canLand = partyCanLand model
                 , ashore = isAshore model
                 , showHelp = model.showHelp
-                , goals = buildHudGoals model
-                , hintVisible = HUD.hintVisible { sinceShot = model.sinceShot, anchored = model.anchored }
                 , room =
                     maybeRoom
                         |> Maybe.map
