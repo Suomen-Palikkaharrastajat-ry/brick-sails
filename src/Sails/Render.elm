@@ -68,7 +68,6 @@ import Render.EdgeShader as EdgeShader
 import Render.Instanced as Instanced
 import Render.Mesh exposing (Vertex)
 import Render.Scene exposing (Scene)
-import Render.Shader as Shader
 import Sails.Coins as Coins exposing (FlyingCoin)
 import Sails.DamageMarks as DamageMarks
 import Sails.Harbours as Harbours
@@ -875,7 +874,7 @@ ghostBrickPasses ctx width height distance tint model scene =
         surface =
             WebGL.entityWith [ DepthTest.default, Blend.add Blend.srcAlpha Blend.oneMinusSrcAlpha ]
                 ghostVertexShader
-                Shader.fragmentShader
+                foggedBrickFragmentShader
                 scene.triangleMesh
                 { modelMatrix = model
                 , viewMatrix = ctx.view
@@ -893,6 +892,9 @@ ghostBrickPasses ctx width height distance tint model scene =
                 , metallic = 0
                 , u_ghostMode = 1.0
                 , u_ghostAlpha = 0.75
+                , u_fogColor = Ocean.horizonColour ctx
+                , u_fogNear = Ocean.fogNear ctx
+                , u_fogFar = Ocean.fogFar ctx
                 }
 
         edgeWidth =
@@ -926,7 +928,7 @@ ghostBrickPasses ctx width height distance tint model scene =
 {-| Ghost vessel vertex shader: tints all hull and sail bricks with the ethereal
 spectral green tint.
 -}
-ghostVertexShader : WebGL.Shader Vertex Shader.Uniforms { vColor : Vec4, vNormalWorld : Vec3, vPositionWorld : Vec3 }
+ghostVertexShader : WebGL.Shader Vertex FoggedBrickUniforms { vColor : Vec4, vNormalWorld : Vec3, vPositionWorld : Vec3 }
 ghostVertexShader =
     [glsl|
         attribute vec3 position;
@@ -963,7 +965,7 @@ brickPasses ctx width height distance tint model scene =
         surface =
             WebGL.entityWith (BrickProps.surfaceSettings scene.bfcCertified model)
                 brickVertexShader
-                Shader.fragmentShader
+                foggedBrickFragmentShader
                 scene.triangleMesh
                 { modelMatrix = model
                 , viewMatrix = ctx.view
@@ -981,6 +983,9 @@ brickPasses ctx width height distance tint model scene =
                 , metallic = 0
                 , u_ghostMode = 0
                 , u_ghostAlpha = 1
+                , u_fogColor = Ocean.horizonColour ctx
+                , u_fogNear = Ocean.fogNear ctx
+                , u_fogFar = Ocean.fogFar ctx
                 }
 
         edgeWidth =
@@ -1016,7 +1021,7 @@ brickPasses ctx width height distance tint model scene =
 its alpha is 1, which paints another player's sails in their colour. With
 alpha 0 every brick keeps its own colour.
 -}
-brickVertexShader : WebGL.Shader Vertex Shader.Uniforms { vColor : Vec4, vNormalWorld : Vec3, vPositionWorld : Vec3 }
+brickVertexShader : WebGL.Shader Vertex FoggedBrickUniforms { vColor : Vec4, vNormalWorld : Vec3, vPositionWorld : Vec3 }
 brickVertexShader =
     [glsl|
         attribute vec3 position;
@@ -1039,6 +1044,135 @@ brickVertexShader =
             vColor = mix(color, vec4(instanceColor.rgb, color.a), inherit * instanceColor.a);
             vNormalWorld = mat3(modelMatrix) * normal;
             vPositionWorld = worldPosition.xyz;
+        }
+    |]
+
+
+type alias FoggedBrickUniforms =
+    { modelMatrix : Mat4
+    , viewMatrix : Mat4
+    , projectionMatrix : Mat4
+    , viewPosition : Vec3
+    , lightDirection : Vec3
+    , instanceColor : Vec4
+    , ambientStrength : Float
+    , lightStrength : Float
+    , specularStrength : Float
+    , specularPower : Float
+    , rimStrength : Float
+    , rimPower : Float
+    , vibrance : Float
+    , metallic : Float
+    , u_ghostMode : Float
+    , u_ghostAlpha : Float
+    , u_fogColor : Vec3
+    , u_fogNear : Float
+    , u_fogFar : Float
+    }
+
+
+{-| Plastic fragment shader with horizon fog matching `Sails.OceanShader`.
+-}
+foggedBrickFragmentShader : WebGL.Shader {} FoggedBrickUniforms { vColor : Vec4, vNormalWorld : Vec3, vPositionWorld : Vec3 }
+foggedBrickFragmentShader =
+    [glsl|
+        precision mediump float;
+
+        uniform vec3 lightDirection;
+        uniform vec3 viewPosition;
+        uniform float ambientStrength;
+        uniform float lightStrength;
+        uniform float specularStrength;
+        uniform float specularPower;
+        uniform float rimStrength;
+        uniform float rimPower;
+        uniform float vibrance;
+        uniform float metallic;
+        uniform float u_ghostMode;
+        uniform float u_ghostAlpha;
+        uniform vec3 u_fogColor;
+        uniform float u_fogNear;
+        uniform float u_fogFar;
+
+        varying vec4 vColor;
+        varying vec3 vNormalWorld;
+        varying vec3 vPositionWorld;
+
+        void main() {
+            float dist = length(viewPosition - vPositionWorld);
+            float fog = smoothstep(u_fogNear, u_fogFar, dist);
+            if (fog >= 0.999) {
+                if (u_ghostMode > 0.5) {
+                    gl_FragColor = vec4(u_fogColor, 0.0);
+                } else {
+                    gl_FragColor = vec4(u_fogColor, vColor.a);
+                }
+                return;
+            }
+
+            vec3 norm = normalize(vNormalWorld);
+
+            vec3 lightDir = normalize(lightDirection);
+            vec3 viewDir = normalize(viewPosition - vPositionWorld);
+
+            // Physical hemisphere lighting: cool sky from above, warm bounce from ground
+            float hemi = norm.y * 0.5 + 0.5;
+            vec3 skyAmb = vec3(0.95, 0.98, 1.05) * ambientStrength;
+            vec3 gndBounce = vec3(1.05, 0.96, 0.88) * (ambientStrength * 0.7);
+            vec3 ambColor = mix(gndBounce, skyAmb, hemi);
+
+            // Soft wrap diffuse around rounded plastic contours & cylindrical studs
+            float wrap = 0.12;
+            float rawDiff = dot(norm, lightDir);
+            float diffuse = max(0.0, (rawDiff + wrap) / (1.0 + wrap));
+            vec3 sunColor = vec3(1.02, 0.99, 0.95);
+            vec3 lightColor = ambColor + sunColor * (lightStrength * diffuse);
+
+            float specular = 0.0;
+            vec3 specTint = vec3(1.0);
+            if (specularStrength > 0.0001) {
+                vec3 halfDir = normalize(lightDir + viewDir);
+                float NdotH = max(dot(norm, halfDir), 0.0);
+                float VdotH = max(dot(viewDir, halfDir), 0.0);
+                float fresnel = mix(0.04 + 0.96 * pow(1.0 - VdotH, 5.0), 1.0, metallic * 0.6);
+                // Dual-lobe specular: sharp core highlight + soft glossy shoulder
+                float sharpSpec = pow(NdotH, specularPower * (1.5 + metallic * 1.5)) * 0.75;
+                float broadSpec = pow(NdotH, max(4.0, specularPower * 0.25)) * 0.25;
+                float specBoost = 1.0 + metallic * 1.4;
+                specular = (sharpSpec + broadSpec) * specularStrength * fresnel * specBoost;
+                specTint = mix(vec3(1.0), vColor.rgb, metallic * 0.85);
+            }
+
+            // Metallic studio reflection from sky/horizon
+            vec3 metalReflect = vec3(0.0);
+            if (metallic > 0.01) {
+                vec3 refVec = reflect(-viewDir, norm);
+                float horizonRef = smoothstep(-0.2, 0.4, refVec.y);
+                vec3 reflSky = mix(vec3(0.35, 0.38, 0.45), vec3(0.95, 0.98, 1.10), horizonRef);
+                float specFacing = pow(1.0 - max(dot(norm, viewDir), 0.0), 3.0);
+                metalReflect = vColor.rgb * reflSky * (metallic * (0.35 + 0.45 * specFacing));
+            }
+
+            float rim = 0.0;
+            if (rimStrength > 0.0001) {
+                float facingLight = max(0.08, dot(norm, lightDir));
+                rim = pow(1.0 - max(dot(norm, viewDir), 0.0), rimPower) * rimStrength * facingLight;
+            }
+
+            vec3 baseDiffuse = vColor.rgb * lightColor * (1.0 - specular * (0.6 + metallic * 0.4));
+            vec3 litColor = baseDiffuse + specTint * specular + vec3(rim) + metalReflect;
+            if (abs(vibrance) > 0.0001) {
+                float luma = dot(litColor, vec3(0.2126, 0.7152, 0.0722));
+                litColor = mix(vec3(luma), litColor, 1.0 + clamp(vibrance, -0.5, 0.5));
+            }
+
+            if (u_ghostMode > 0.5) {
+                float gray = dot(litColor, vec3(0.299, 0.587, 0.114));
+                litColor = mix(litColor, vec3(gray), 0.75);
+                gl_FragColor = vec4(mix(clamp(litColor, 0.0, 1.0), u_fogColor, fog), u_ghostAlpha * (1.0 - fog));
+            } else {
+                gl_FragColor = vec4(mix(clamp(litColor, 0.0, 1.0), u_fogColor, fog), vColor.a);
+            }
         }
     |]
 

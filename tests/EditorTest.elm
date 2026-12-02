@@ -27,11 +27,15 @@ import Test exposing (Test, describe, test)
 suite : Test
 suite =
     describe "Ship editor"
-        [ test "the palette has 8 different colours" <|
+        [ test "the palette has 9 different colours including white, yellow, red and blue" <|
             \_ ->
                 Expect.all
-                    [ \codes -> Expect.equal 8 (List.length codes)
-                    , \codes -> Expect.equal 8 (Set.size (Set.fromList codes))
+                    [ \codes -> Expect.equal 9 (List.length codes)
+                    , \codes -> Expect.equal 9 (Set.size (Set.fromList codes))
+                    , \codes -> Expect.equal True (List.member 15 codes)
+                    , \codes -> Expect.equal True (List.member 14 codes)
+                    , \codes -> Expect.equal True (List.member 4 codes)
+                    , \codes -> Expect.equal True (List.member 1 codes)
                     ]
                     (List.map .code Editor.palette)
         , test "the default colour is in the palette" <|

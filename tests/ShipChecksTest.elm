@@ -92,9 +92,17 @@ checkTests base =
         , test "a flag sail also clears the sail prompt" <|
             \_ ->
                 Expect.equal False (List.member NoSail (Build.shipChecks (after [ AddPart "2335.dat" ])))
-        , test "a 1 x 3 brick in another colour is not a sail" <|
+        , test "yellow, red and blue 1 x 3 bricks on the deck clear the sail prompt" <|
             \_ ->
-                Expect.equal True (List.member NoSail (Build.shipChecks (after [ PickColour 4, AddPart "3622.dat" ])))
+                Expect.all
+                    [ \_ -> Expect.equal False (List.member NoSail (Build.shipChecks (after [ PickColour 14, AddPart "3622.dat" ])))
+                    , \_ -> Expect.equal False (List.member NoSail (Build.shipChecks (after [ PickColour 4, AddPart "3622.dat" ])))
+                    , \_ -> Expect.equal False (List.member NoSail (Build.shipChecks (after [ PickColour 1, AddPart "3622.dat" ])))
+                    ]
+                    ()
+        , test "a 1 x 3 brick in brown is not a sail" <|
+            \_ ->
+                Expect.equal True (List.member NoSail (Build.shipChecks (after [ PickColour 70, AddPart "3622.dat" ])))
         , test "the gun helper adds one 32828 cannon" <|
             \_ ->
                 Expect.equal [ "32828.dat" ]

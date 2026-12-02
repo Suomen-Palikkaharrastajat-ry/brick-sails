@@ -77,11 +77,29 @@ suite =
                 onHull []
                     |> verdictsFor "3034.dat"
                     |> Expect.equal [ False ]
-        , test "a coloured 1 x 3 brick above the deck is not a sail" <|
+        , test "a brown 1 x 3 brick above the deck is not a sail" <|
             \_ ->
-                onHull [ "1 4 0 -32 0 1 0 0 0 1 0 0 0 1 3622.dat" ]
+                onHull [ "1 70 0 -32 0 1 0 0 0 1 0 0 0 1 3622.dat" ]
                     |> verdictsFor "3622.dat"
                     |> Expect.equal [ False ]
+        , test "yellow, red and blue 1 x 3 bricks above the deck are sails" <|
+            \_ ->
+                onHull
+                    [ "1 14 0 -32 0 1 0 0 0 1 0 0 0 1 3622.dat"
+                    , "1 4 0 -56 0 1 0 0 0 1 0 0 0 1 3622.dat"
+                    , "1 1 0 -80 0 1 0 0 0 1 0 0 0 1 3622.dat"
+                    ]
+                    |> verdictsFor "3622.dat"
+                    |> Expect.equal [ True, True, True ]
+        , test "a yellow, red or blue 1 x 3 brick in the hull is hull" <|
+            \_ ->
+                onHull
+                    [ "1 14 30 0 0 1 0 0 0 1 0 0 0 1 3622.dat"
+                    , "1 4 -30 0 0 1 0 0 0 1 0 0 0 1 3622.dat"
+                    , "1 1 30 0 40 1 0 0 0 1 0 0 0 1 3622.dat"
+                    ]
+                    |> verdictsFor "3622.dat"
+                    |> Expect.equal [ False, False, False ]
         , test "a flag is still a sail" <|
             \_ ->
                 onHull [ "1 4 0 -100 0 1 0 0 0 1 0 0 0 1 2335.dat" ]

@@ -1,7 +1,10 @@
 module Sails.OceanShader exposing
     ( Ctx
     , PropVertex
+    , fogFar
+    , fogNear
     , fovY
+    , horizonColour
     , islandEntity
     , makeCtx
     , oceanEntity
@@ -218,12 +221,27 @@ mixV a b f =
     Vec3.add (Vec3.scale (1 - f) a) (Vec3.scale f b)
 
 
-{-| The sky colour at the horizon (and of the fog) in this weather: grey
-under storm clouds, white in a lightning flash.
+{-| Subtle warm sunlit heat-haze for clear horizons.
+-}
+warmHaze : Vec3
+warmHaze =
+    vec3 0.96 0.92 0.84
+
+
+{-| The sky colour at the horizon (and of the fog) in this weather: warm
+heat-haze on clear sunny days, grey under storm clouds, white in a lightning
+flash.
 -}
 horizonColour : Ctx -> Vec3
 horizonColour ctx =
-    Vec3.add (mixV ctx.palette.horizon stormColour ctx.gloom) (Vec3.scale (0.5 * ctx.flash) (vec3 1 1 1))
+    let
+        clearness =
+            (1 - ctx.gloom) * clamp 0 1 ((ctx.fog - 0.65) / 0.35)
+
+        sunnyHorizon =
+            mixV ctx.palette.horizon warmHaze (0.14 * clearness)
+    in
+    Vec3.add (mixV sunnyHorizon stormColour ctx.gloom) (Vec3.scale (0.5 * ctx.flash) (vec3 1 1 1))
 
 
 {-| Fog of the sea and the props: none near the boats, all sky colour at the
@@ -231,17 +249,17 @@ edge of the world. Storm clouds pull it in, and so does a foggy map (`fog`).
 -}
 fogNear : Ctx -> Float
 fogNear ctx =
-    (140 - 80 * ctx.gloom) * ctx.fog
+    (90 - 45 * ctx.gloom) * ctx.fog
 
 
 fogFar : Ctx -> Float
 fogFar ctx =
-    (520 - 240 * ctx.gloom) * ctx.fog
+    (340 - 150 * ctx.gloom) * ctx.fog
 
 
 {-| How far one can see, in metres: where the fog has turned everything to
-sky colour (`fogFar`). About 500 m on a clear day; a fog map (fogScale 0.55,
-gloom 0.1) keeps about 270 m, so the next harbour's beacon still shows.
+sky colour (`fogFar`). About 340 m on a clear day; a fog map (fogScale 0.55,
+gloom 0.1) keeps about 179 m.
 -}
 visibility : Ctx -> Float
 visibility =
@@ -483,15 +501,25 @@ waterFragmentShader =
         }
 
         void main() {
-            float dist = length(v_worldPos - u_eyePos);
+            vec3 toEye = u_eyePos - v_worldPos;
+            float dist = length(toEye);
+            float fog = smoothstep(u_fogNear, u_fogFar, dist) * u_fogMax;
+            if (fog >= 0.999) {
+                gl_FragColor = vec4(u_fogColor, 1.0);
+                return;
+            }
+
+            vec3 viewDir = toEye / max(dist, 0.001);
             vec3 n = normalize(v_normal);
             vec3 sun = normalize(u_sunDir);
             vec2 sunXZ = normalize(sun.xz + vec2(0.0001, 0.0));
 
-            // Stud coordinates at 1:1 brick pitch (0.70 m).
+            // Stud coordinates at 1:1 brick pitch (0.70 m). Fade out before
+            // sub-pixel aliasing (~1.5-2 px) and at grazing view angles.
             vec2 uv = v_worldPos.xz / u_studPitch;
-            float studFade = 1.0 - smoothstep(u_studPitch * 55.0, u_studPitch * 180.0, dist);
-            float tileFade = 1.0 - smoothstep(u_studPitch * 90.0, u_studPitch * 320.0, dist);
+            float angleFade = smoothstep(0.05, 0.16, abs(viewDir.y));
+            float studFade = (1.0 - smoothstep(u_studPitch * 22.0, u_studPitch * 60.0, dist)) * angleFade;
+            float tileFade = (1.0 - smoothstep(u_studPitch * 32.0, u_studPitch * 90.0, dist)) * angleFade;
 
             // 1. Underlying blue studded plates (seen softly through the tiles).
             vec3 plateCol = v_color;
@@ -534,7 +562,6 @@ waterFragmentShader =
                 // Micro-tilted normal per tile so translucent tiles catch distinct glints.
                 tileN = normalize(n + vec3((tileHash - 0.5) * 0.11, 0.0, (tileHash2 - 0.5) * 0.11) * tileFade);
             }
-            vec3 viewDir = normalize(u_eyePos - v_worldPos);
             float hemi = clamp(tileN.y * 0.5 + 0.5, 0.0, 1.0);
             vec3 amb = mix(u_groundAmbient, u_skyAmbient, hemi) * 0.46;
             float diff = max(dot(tileN, sun), 0.0) * 0.72;
@@ -558,7 +585,6 @@ waterFragmentShader =
             float fresnel = u_gloss * f2 * f1 * sqrt(f1);
             lit = mix(lit, u_skyAmbient, clamp(fresnel, 0.0, 0.62));
 
-            float fog = smoothstep(u_fogNear, u_fogFar, dist) * u_fogMax;
             gl_FragColor = vec4(mix(lit, u_fogColor, fog), 1.0);
         }
     |]
@@ -652,7 +678,14 @@ islandFragmentShader =
         varying float v_studs;
 
         void main() {
-            float dist = length(v_worldPos - u_eyePos);
+            vec3 toEye = u_eyePos - v_worldPos;
+            float dist = length(toEye);
+            float fog = smoothstep(u_fogNear, u_fogFar, dist) * u_fogMax;
+            if (fog >= 0.999) {
+                gl_FragColor = vec4(u_fogColor, 1.0);
+                return;
+            }
+
             vec3 n = normalize(v_normal);
             vec3 col = v_color;
             vec3 sun = normalize(u_sunDir);
@@ -661,14 +694,16 @@ islandFragmentShader =
             float light = 1.0;
 
             float wallFactor = 1.0 - upward;
-            if (wallFactor > 0.05 && dist < 180.0) {
+            float mortarFade = 1.0 - smoothstep(20.0, 55.0, dist);
+            if (wallFactor > 0.05 && mortarFade > 0.001) {
                 float brickH = 0.28;
                 float brickY = mod(v_worldPos.y, brickH) / brickH;
                 float mortar = smoothstep(0.04, 0.08, brickY) * (1.0 - smoothstep(0.92, 0.96, brickY));
-                light *= mix(1.0, 0.78 + 0.22 * mortar, wallFactor);
+                light *= mix(1.0, 0.78 + 0.22 * mortar, wallFactor * mortarFade);
             }
 
-            if (upward > 0.5 && v_studs < 0.5 && dist < 180.0) {
+            float tileFade = 1.0 - smoothstep(u_studPitch * 32.0, u_studPitch * 90.0, dist);
+            if (upward > 0.5 && v_studs < 0.5 && tileFade > 0.001) {
                 vec2 studCoord = v_localXZ / u_studPitch;
                 float row = floor(studCoord.y);
                 float offsetX = mod(row, 2.0);
@@ -679,11 +714,11 @@ islandFragmentShader =
                 float seamY = smoothstep(0.0, 0.05, f.y) * (1.0 - smoothstep(0.95, 1.0, f.y));
                 float seam = min(seamX, seamY);
                 float shade = 0.96 + 0.08 * fract(sin(dot(tileId, vec2(12.9898, 78.233))) * 43758.5453);
-                float tileFactor = upward * (1.0 - v_studs);
+                float tileFactor = upward * (1.0 - v_studs) * tileFade;
                 light *= mix(1.0, shade * (0.76 + 0.24 * seam), tileFactor);
             }
 
-            vec3 viewDir = normalize(u_eyePos - v_worldPos);
+            vec3 viewDir = toEye / max(dist, 0.001);
             float hemi = clamp(n.y * 0.5 + 0.5, 0.0, 1.0);
             vec3 amb = mix(u_groundAmbient, u_skyAmbient, hemi) * 0.44;
             float diff = max(dot(n, sun), 0.0) * 0.72;
@@ -704,7 +739,6 @@ islandFragmentShader =
             float fresnel = u_gloss * f2 * f2;
             lit = mix(lit, u_skyAmbient, clamp(fresnel, 0.0, 0.6));
 
-            float fog = smoothstep(u_fogNear, u_fogFar, dist) * u_fogMax;
             gl_FragColor = vec4(mix(lit, u_fogColor, fog), 1.0);
         }
     |]
@@ -868,7 +902,15 @@ propFragmentShader =
         varying vec3 v_color;
 
         void main () {
-            vec3 V = normalize(u_eyePos - v_worldPos);
+            vec3 toEye = u_eyePos - v_worldPos;
+            float dist = length(toEye);
+            // The same fog as the sea and the brick-built props.
+            float fog = smoothstep(u_fogNear, u_fogFar, dist);
+            if (fog >= 0.999) {
+                gl_FragColor = vec4(u_fogColor, 1.0);
+                return;
+            }
+            vec3 V = toEye / max(dist, 0.001);
             vec3 N = normalize(v_normal);
             // Light whichever side faces the viewer, so mesh winding never matters.
             if (dot(N, V) < 0.0) { N = -N; }
@@ -883,9 +925,6 @@ propFragmentShader =
             float h32 = h16 * h16;
             float spec = h32 * 0.25 * (1.0 - u_gloom);
             vec3 col = v_color * (0.55 - 0.15 * u_gloom + 0.55 * diff + 0.6 * u_flash) + vec3(spec);
-            float dist = length(v_worldPos - u_eyePos);
-            // The same fog as the sea and the brick-built props.
-            float fog = smoothstep(u_fogNear, u_fogFar, dist);
             gl_FragColor = vec4(mix(col, u_fogColor, fog), 1.0);
         }
     |]

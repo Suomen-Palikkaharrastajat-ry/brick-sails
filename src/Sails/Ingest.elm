@@ -362,18 +362,17 @@ raised with the sail level, and painted in a player or faction colour).
 A placement is a sail when
 
   - its part name says so (`isSailPart`: flags, cloth, sails, wedge plates), or
-  - it is a white (colour 15) 1 x N brick (1 x 1 up to 1 x 16) standing above
-    the hull's deck.
+  - it is a sail-coloured (white 15, yellow 14, red 4, or blue 1) 1 x N brick
+    (1 x 1 up to 1 x 16) standing above the hull's deck.
 
 "Above the deck" is decided by height alone, in the build's LDraw units
 (Y down): the deck is one plate (8 LDU) above the top of the hull's lowest
-layer, that is above the highest origin y among the parts that are not white
-1 x N bricks (a brick's or plate's origin is its top face). This is the deck
-of a starter hull (one brick and a plate) and lies under every deck of the
-NPC ships. A white brick is a sail when its lowest point is at or above that
-deck: standing on the deck, stacked on other bricks, or hanging from a yard.
-A white brick down in the hull layers stays hull. (A white hull more than one
-brick and a plate tall would have its upper white bricks taken as sails.)
+layer, that is above the highest origin y among the parts that are not
+sail-coloured 1 x N bricks (a brick's or plate's origin is its top face). This
+is the deck of a starter hull (one brick and a plate) and lies under every deck
+of the NPC ships. A sail-coloured brick is a sail when its lowest point is at or
+above that deck: standing on the deck, stacked on other bricks, or hanging from
+a yard. A brick down in the hull layers stays hull.
 
 Give it the whole ship's placements once and use the returned test for each
 placement: the deck height is worked out once.
@@ -384,7 +383,7 @@ sailRule placements =
     let
         deck =
             placements
-                |> List.filter (not << isWhiteBrick)
+                |> List.filter (not << isSailBrick)
                 |> List.map (\p -> Vec3.getY (Mat4.transform p.matrix (vec3 0 0 0)))
                 |> List.maximum
                 |> Maybe.map (\top -> top - 8)
@@ -393,18 +392,27 @@ sailRule placements =
         isSailPart p.part
             || (case deck of
                     Just deckY ->
-                        isWhiteBrick p && lowestPointY p <= deckY + 0.5
+                        isSailBrick p && lowestPointY p <= deckY + 0.5
 
                     Nothing ->
                         False
                )
 
 
-{-| A white (colour 15) 1 x N brick: the stacked square sails of the ships.
+{-| LDraw colour codes recognised as brick sails: white (15), yellow (14),
+red (4), and blue (1).
 -}
-isWhiteBrick : Placement -> Bool
-isWhiteBrick p =
-    p.color == 15 && List.member (partId p.part) oneByNBricks
+sailColours : List Int
+sailColours =
+    [ 15, 14, 4, 1 ]
+
+
+{-| A sail-coloured (white, yellow, red, or blue) 1 x N brick: the stacked
+square sails of the ships.
+-}
+isSailBrick : Placement -> Bool
+isSailBrick p =
+    List.member p.color sailColours && List.member (partId p.part) oneByNBricks
 
 
 oneByNBricks : List String

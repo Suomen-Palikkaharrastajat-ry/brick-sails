@@ -2155,7 +2155,7 @@ colourRow model =
         , Attr.attribute "aria-label" (tr model.language "Colour" "Väri")
         , Attr.attribute "data-testid" "color-palette"
         , Attr.style "display" "grid"
-        , Attr.style "grid-template-columns" "repeat(4, 26px)"
+        , Attr.style "grid-template-columns" "repeat(5, 26px)"
         , Attr.style "grid-template-rows" "repeat(2, 26px)"
         , Attr.style "gap" "4px"
         , Attr.style "flex-shrink" "0"

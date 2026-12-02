@@ -352,7 +352,7 @@ conditions base w =
     , gloom = clamp 0 1 (w.profile.baseGloom + 0.45 * w.squall + 0.75 * w.thunder + 0.3 * w.lull)
     , flash = w.flash * w.thunder
     , bolt = w.boltBearing
-    , fog = w.profile.fogScale
+    , fog = clamp 0.2 1.5 (w.profile.fogScale * (1 - 0.1 * w.squall - 0.15 * w.thunder))
     , precip = w.profile.precip
     }
 

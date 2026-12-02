@@ -649,7 +649,7 @@ suite =
                             { speed = 6.3, direction = 123 }
                     in
                     Expect.equal { wind = wind, sea = 1, rain = 0, gloom = 0, flash = 0, bolt = 0, fog = 1, precip = Weather.RainFall } (Weather.conditions wind (Weather.init Weather.clearProfile 9))
-            , test "fog weather still lets you see at least 250 m (the next harbour's beacon)" <|
+            , test "fog weather pulls the horizon in closer than clear while keeping 160 m+ visibility" <|
                 \_ ->
                     let
                         fogMaps =
@@ -675,11 +675,16 @@ suite =
 
                         lowest =
                             List.concatMap visibilities fogMaps |> List.minimum |> Maybe.withDefault 0
+
+                        clearVis =
+                            Ocean.visibility (Ocean.withWeather (Weather.conditions { speed = 7, direction = 0 } (Weather.init Weather.clearProfile 3)) ctx)
                     in
                     Expect.all
                         [ \_ -> Expect.notEqual [] fogMaps
-                        , \_ -> Expect.atLeast 250 lowest
-                        , \_ -> Expect.lessThan 350 lowest
+                        , \_ -> Expect.atLeast 300 clearVis
+                        , \_ -> Expect.atMost 360 clearVis
+                        , \_ -> Expect.atLeast 160 lowest
+                        , \_ -> Expect.lessThan 240 lowest
                         ]
                         ()
             , test "fog pulls the fog in and overcast greys the sky" <|

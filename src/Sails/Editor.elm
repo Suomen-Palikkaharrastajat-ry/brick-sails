@@ -53,8 +53,8 @@ type alias Swatch =
     }
 
 
-{-| The 8 colours of the ship editor: wood, canvas and paint that read on a
-hull and stand out from the blue sea and sky; no blue, green or grey.
+{-| The 9 colours of the ship editor: wood, canvas and paint (including white,
+yellow, red and blue sails) that read on a hull.
 -}
 palette : List Swatch
 palette =
@@ -65,6 +65,7 @@ palette =
     , { code = 4, nameEn = "Red", nameFi = "Punainen" }
     , { code = 25, nameEn = "Orange", nameFi = "Oranssi" }
     , { code = 14, nameEn = "Yellow", nameFi = "Keltainen" }
+    , { code = 1, nameEn = "Blue", nameFi = "Sininen" }
     , { code = 0, nameEn = "Black", nameFi = "Musta" }
     ]
 
