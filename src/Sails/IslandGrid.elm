@@ -1266,42 +1266,101 @@ toTrianglesWithPiers pierBearings palette isl grid =
                                 |> Maybe.withDefault False
                            )
 
-                nbColor nx nz =
-                    cellAt nx nz grid
-                        |> Maybe.map (.tier >> tierColor palette)
-                        |> Maybe.withDefault col
-
                 cheekTri nx nz nVec pa pb pc =
                     if sameSlope nx nz then
                         []
 
                     else
                         let
-                            cc =
-                                nbColor nx nz
-
                             cv p =
-                                { position = p, normal = nVec, color = cc, studs = 0 }
+                                { position = p, normal = nVec, color = col, studs = 0 }
                         in
                         [ ( cv pa, cv pb, cv pc ) ]
+
+                neighborEdgeLowY nx nz =
+                    case cellAt nx nz grid of
+                        Nothing ->
+                            seaY
+
+                        Just nc ->
+                            let
+                                ncTop =
+                                    heightOfPlates isl nc.plates
+                            in
+                            case surfaceOf nx nz of
+                                Just (Sloped cDir) ->
+                                    let
+                                        pointsTowardSlope =
+                                            case cDir of
+                                                East ->
+                                                    nx < xStart
+
+                                                West ->
+                                                    nx >= xEnd
+
+                                                South ->
+                                                    nz < zStart
+
+                                                North ->
+                                                    nz >= zEnd
+                                    in
+                                    if cDir == dir || pointsTowardSlope then
+                                        slopeBottomY cDir nx nz
+
+                                    else
+                                        ncTop
+
+                                _ ->
+                                    ncTop
+
+                upperCheekTri nx nz nVec pHigh pLowTop pLowBot =
+                    let
+                        yLow =
+                            min yTop (neighborEdgeLowY nx nz)
+                    in
+                    if yLow > yBot + 1.0e-5 then
+                        case cellAt nx nz grid of
+                            Just nc ->
+                                let
+                                    cc =
+                                        tierColor palette nc.tier
+
+                                    cv p =
+                                        { position = p, normal = nVec, color = cc, studs = 0 }
+                                in
+                                [ ( cv pHigh, cv (pLowTop yLow), cv (pLowBot yLow) ) ]
+
+                            Nothing ->
+                                []
+
+                    else
+                        []
 
                 cheeks =
                     case dir of
                         South ->
-                            cheekTri (xStart - 1) zStart (vec3 -1 0 0) (vec3 x0 yTop z0) (vec3 x0 yBot z1) (vec3 x0 yTop z1)
-                                ++ cheekTri xEnd zStart (vec3 1 0 0) (vec3 x1 yTop z0) (vec3 x1 yTop z1) (vec3 x1 yBot z1)
+                            cheekTri (xStart - 1) zStart (vec3 -1 0 0) (vec3 x0 yTop z0) (vec3 x0 yBot z0) (vec3 x0 yBot z1)
+                                ++ cheekTri xEnd zStart (vec3 1 0 0) (vec3 x1 yTop z0) (vec3 x1 yBot z1) (vec3 x1 yBot z0)
+                                ++ upperCheekTri (xStart - 1) zStart (vec3 1 0 0) (vec3 x0 yTop z0) (\yLow -> vec3 x0 yLow z1) (\_ -> vec3 x0 yBot z1)
+                                ++ upperCheekTri xEnd zStart (vec3 -1 0 0) (vec3 x1 yTop z0) (\_ -> vec3 x1 yBot z1) (\yLow -> vec3 x1 yLow z1)
 
                         North ->
-                            cheekTri (xStart - 1) zStart (vec3 -1 0 0) (vec3 x0 yTop z1) (vec3 x0 yTop z0) (vec3 x0 yBot z0)
-                                ++ cheekTri xEnd zStart (vec3 1 0 0) (vec3 x1 yTop z1) (vec3 x1 yBot z0) (vec3 x1 yTop z0)
+                            cheekTri (xStart - 1) zStart (vec3 -1 0 0) (vec3 x0 yTop z1) (vec3 x0 yBot z0) (vec3 x0 yBot z1)
+                                ++ cheekTri xEnd zStart (vec3 1 0 0) (vec3 x1 yTop z1) (vec3 x1 yBot z1) (vec3 x1 yBot z0)
+                                ++ upperCheekTri (xStart - 1) zStart (vec3 1 0 0) (vec3 x0 yTop z1) (\_ -> vec3 x0 yBot z0) (\yLow -> vec3 x0 yLow z0)
+                                ++ upperCheekTri xEnd zStart (vec3 -1 0 0) (vec3 x1 yTop z1) (\yLow -> vec3 x1 yLow z0) (\_ -> vec3 x1 yBot z0)
 
                         East ->
-                            cheekTri xStart (zStart - 1) (vec3 0 0 -1) (vec3 x0 yTop z0) (vec3 x1 yTop z0) (vec3 x1 yBot z0)
-                                ++ cheekTri xStart zEnd (vec3 0 0 1) (vec3 x0 yTop z1) (vec3 x1 yBot z1) (vec3 x1 yTop z1)
+                            cheekTri xStart (zStart - 1) (vec3 0 0 -1) (vec3 x0 yTop z0) (vec3 x1 yBot z0) (vec3 x0 yBot z0)
+                                ++ cheekTri xStart zEnd (vec3 0 0 1) (vec3 x0 yTop z1) (vec3 x0 yBot z1) (vec3 x1 yBot z1)
+                                ++ upperCheekTri xStart (zStart - 1) (vec3 0 0 1) (vec3 x0 yTop z0) (\_ -> vec3 x1 yBot z0) (\yLow -> vec3 x1 yLow z0)
+                                ++ upperCheekTri xStart zEnd (vec3 0 0 -1) (vec3 x0 yTop z1) (\yLow -> vec3 x1 yLow z1) (\_ -> vec3 x1 yBot z1)
 
                         West ->
-                            cheekTri xStart (zStart - 1) (vec3 0 0 -1) (vec3 x1 yTop z0) (vec3 x0 yBot z0) (vec3 x0 yTop z0)
-                                ++ cheekTri xStart zEnd (vec3 0 0 1) (vec3 x1 yTop z1) (vec3 x0 yTop z1) (vec3 x0 yBot z1)
+                            cheekTri xStart (zStart - 1) (vec3 0 0 -1) (vec3 x1 yTop z0) (vec3 x1 yBot z0) (vec3 x0 yBot z0)
+                                ++ cheekTri xStart zEnd (vec3 0 0 1) (vec3 x1 yTop z1) (vec3 x0 yBot z1) (vec3 x1 yBot z1)
+                                ++ upperCheekTri xStart (zStart - 1) (vec3 0 0 1) (vec3 x1 yTop z0) (\yLow -> vec3 x0 yLow z0) (\_ -> vec3 x0 yBot z0)
+                                ++ upperCheekTri xStart zEnd (vec3 0 0 -1) (vec3 x1 yTop z1) (\_ -> vec3 x0 yBot z1) (\yLow -> vec3 x0 yLow z1)
             in
             ( p00, p01, p11 ) :: ( p00, p11, p10 ) :: cheeks
 
@@ -1340,25 +1399,25 @@ toTrianglesWithPiers pierBearings palette isl grid =
                             case surfaceOf rx rz of
                                 Just (Sloped dir) ->
                                     let
-                                        isDownDir =
+                                        isUpDir =
                                             case dir of
                                                 North ->
-                                                    nz < rz
-
-                                                South ->
                                                     nz > rz
 
+                                                South ->
+                                                    nz < rz
+
                                                 West ->
-                                                    nx < rx
+                                                    nx > rx
 
                                                 East ->
-                                                    nx > rx
+                                                    nx < rx
                                     in
-                                    if isDownDir then
-                                        slopeBottomY dir rx rz
+                                    if isUpDir then
+                                        heightOfPlates isl c.plates
 
                                     else
-                                        seaY
+                                        slopeBottomY dir rx rz
 
                                 _ ->
                                     heightOfPlates isl c.plates
