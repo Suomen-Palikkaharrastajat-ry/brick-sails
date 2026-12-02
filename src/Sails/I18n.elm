@@ -8,6 +8,7 @@ module Sails.I18n exposing
     , biomeName
     , blueCoatsName
     , boatName
+    , brickCostHint
     , bricksReadyLabel
     , buildHistoryAge
     , buildHistoryCurrent
@@ -16,6 +17,7 @@ module Sails.I18n exposing
     , buildHistoryParts
     , buildHistoryRestored
     , buildOwnShip
+    , buildPlotButton
     , byChance
     , cannonKeyBadge
     , citadelName
@@ -53,6 +55,7 @@ module Sails.I18n exposing
     , ghostShipAppearedToast
     , ghostShipBanishedToast
     , goBanner
+    , goodName
     , graphicsFailed
     , graphicsRestoring
     , groupDisabledLabel
@@ -139,6 +142,12 @@ module Sails.I18n exposing
     , tiltToSteerLabel
     , title
     , toCode
+    , tradeButton
+    , tradeBuyLabel
+    , tradeCargoLabel
+    , tradeOkButton
+    , tradeSellLabel
+    , tradeTitle
     , treasureStat
     , treasureToast
     , turnLabel
@@ -169,6 +178,7 @@ import Game.MapParams exposing (Biome(..), MapParams, Season(..), WeatherKind(..
 import Game.MapPicker as MapPicker
 import I18n exposing (Language(..))
 import Sails.Difficulty exposing (Difficulty(..))
+import Sails.Trading exposing (Good(..))
 import Sails.Types exposing (Faction(..))
 
 
@@ -1353,6 +1363,18 @@ allPhrases =
     , ( "shareCopied", shareCopied )
     , ( "shareDownloadIo", shareDownloadIo )
     , ( "closeDialog", closeDialog )
+    , ( "tradeButton", tradeButton )
+    , ( "tradeTitle", tradeTitle )
+    , ( "tradeBuyLabel", tradeBuyLabel )
+    , ( "tradeSellLabel", tradeSellLabel )
+    , ( "tradeCargoLabel", tradeCargoLabel )
+    , ( "goodName Timber", \l -> goodName l Timber )
+    , ( "goodName Spice", \l -> goodName l Spice )
+    , ( "goodName Fish", \l -> goodName l Fish )
+    , ( "goodName Stone", \l -> goodName l Stone )
+    , ( "buildPlotButton new", \l -> buildPlotButton l False )
+    , ( "buildPlotButton edit", \l -> buildPlotButton l True )
+    , ( "brickCostHint", brickCostHint )
     , ( "roomQrButton", roomQrButton )
     , ( "roomQrTitle", roomQrTitle )
     , ( "roomQrCaption", roomQrCaption )
@@ -1804,3 +1826,81 @@ bricksReadyLabel lang =
 nauticalChartLabel : Language -> String
 nauticalChartLabel lang =
     pick lang "Saariston merikartta" "Archipelago nautical chart"
+
+
+{-| Tooltip and accessible label for the harbour trade button.
+-}
+tradeButton : Language -> String
+tradeButton lang =
+    pick lang "Käy kauppaa" "Trade"
+
+
+{-| Title of the harbour trading modal.
+-}
+tradeTitle : Language -> String
+tradeTitle lang =
+    pick lang "Satamakauppa" "Harbour Trade"
+
+
+{-| Label on the highlighted primary confirmation button in the trading modal.
+-}
+tradeOkButton : Language -> String
+tradeOkButton lang =
+    pick lang "OK" "OK"
+
+
+{-| Label for buying a good in the trading modal.
+-}
+tradeBuyLabel : Language -> String
+tradeBuyLabel lang =
+    pick lang "Osta" "Buy"
+
+
+{-| Label for selling a good in the trading modal.
+-}
+tradeSellLabel : Language -> String
+tradeSellLabel lang =
+    pick lang "Myy" "Sell"
+
+
+{-| Label for the ship's cargo hold in the trading modal.
+-}
+tradeCargoLabel : Language -> String
+tradeCargoLabel lang =
+    pick lang "Ruuma" "Cargo"
+
+
+{-| Name of a tradeable good.
+-}
+goodName : Language -> Good -> String
+goodName lang good =
+    case good of
+        Timber ->
+            pick lang "Puu" "Timber"
+
+        Spice ->
+            pick lang "Mausteet" "Spice"
+
+        Fish ->
+            pick lang "Kala" "Fish"
+
+        Stone ->
+            pick lang "Kivi" "Stone"
+
+
+{-| Tooltip and accessible label for the island plot builder button.
+-}
+buildPlotButton : Language -> Bool -> String
+buildPlotButton lang isBuilt =
+    if isBuilt then
+        pick lang "Muokkaa rakennusta" "Edit building"
+
+    else
+        pick lang "Rakenna tontille" "Build on plot"
+
+
+{-| Hint explaining that each brick placed on a plot costs one gold coin.
+-}
+brickCostHint : Language -> String
+brickCostHint lang =
+    pick lang "1 palikka = 1 kolikko" "1 brick = 1 coin"

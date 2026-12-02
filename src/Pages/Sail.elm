@@ -1,6 +1,9 @@
 module Pages.Sail exposing
-    ( SailModel
+    ( BuiltPlot
+    , PlotBuildRequest
+    , SailModel
     , SailMsg(..)
+    , applyBuiltPlot
     , captureSnapshot
     , ensureRenderMeshes
     , graphicsGaveUp
@@ -67,6 +70,7 @@ import Html.Events exposing (on, onClick)
 import Html.Keyed as Keyed
 import I18n exposing (Language)
 import Json.Decode as Decode
+import LDraw.Document as Document exposing (Document)
 import Math.Vector3 as Vec3 exposing (Vec3, vec3)
 import Ports
 import Sails.Archipelago as Archipelago
@@ -76,11 +80,13 @@ import Sails.Coins as Coins exposing (FlyingCoin)
 import Sails.Crew as Crew
 import Sails.DamageMarks as DamageMarks
 import Sails.Difficulty as Difficulty exposing (Difficulty)
+import Sails.Editor as Editor
 import Sails.GhostShip as GhostShip exposing (GhostShip)
 import Sails.HUD as HUD exposing (Side(..))
 import Sails.Harbours as Harbours
 import Sails.Hull as Hull exposing (Hull)
 import Sails.I18n as T
+import Sails.IslandDressing as IslandDressing
 import Sails.IslandMesh as IslandMesh
 import Sails.LandParty as LandParty exposing (Party(..), Stage(..))
 import Sails.NpcShips as NpcShips
@@ -93,6 +99,7 @@ import Sails.ShipMesh exposing (Muzzle, ShipMesh)
 import Sails.Sound as Sound exposing (Sound)
 import Sails.Structures as Structures
 import Sails.TiltPitch as TiltPitch
+import Sails.Trading as Trading
 import Sails.Types
     exposing
         ( Boat
@@ -216,6 +223,27 @@ type alias SailModel =
       -- while the party is aboard, so it goes on every new start, wreck
       -- and boarding, and at most one band lands per visit.
       band : Maybe LandParty.Band
+    , trading : Trading.TradingState
+    , tradeOpen : Bool
+    , builtPlots : Dict String BuiltPlot
+    }
+
+
+{-| A player-built building on an island plot.
+-}
+type alias BuiltPlot =
+    { doc : Document
+    , ldraw : String
+    , brickCount : Int
+    }
+
+
+{-| Payload emitted when the player opens the plot builder for a nearby plot.
+-}
+type alias PlotBuildRequest =
+    { plot : IslandDressing.PlotPlan
+    , existingDoc : Maybe Document
+    , existingBricks : Int
     }
 
 
@@ -255,6 +283,13 @@ type SailMsg
     | ReturnToShip
     | Walk Bool
     | FocusSettled
+    | OpenTrade
+    | CloseTrade
+    | ConfirmDefaultTrade
+    | BuyGood Trading.Good
+    | SellGood Trading.Good
+    | BuildPlot
+    | OpenPlotBuilder PlotBuildRequest
 
 
 {-| Radius (m) the boat bumps off another player's ship or the ghost ship
@@ -528,6 +563,9 @@ initSailWith cachedIslands language boat baseCourse audioMuted maybeMulti tilt w
     , landTreasures = LandParty.landTreasures islandMeshes
     , harbourFootprints = Harbours.footprints course
     , band = Nothing
+    , trading = Trading.empty
+    , tradeOpen = False
+    , builtPlots = Dict.empty
     }
 
 
@@ -562,6 +600,11 @@ captureSnapshot model =
             , shipsSunk = model.progress.shipsSunk
             , coins = model.progress.coins
             , difficulty = model.difficulty
+            , builtPlots =
+                model.builtPlots
+                    |> Dict.toList
+                    |> List.map (\( plotId, bp ) -> { plotId = plotId, ldraw = bp.ldraw })
+            , trading = model.trading
             }
 
 
@@ -614,6 +657,23 @@ restoreSnapshot snapshot model =
                             , shipsSunk = max 0 snapshot.shipsSunk
                             , coins = max 0 snapshot.coins
                         }
+                    , trading = snapshot.trading
+                    , builtPlots =
+                        snapshot.builtPlots
+                            |> List.map
+                                (\bp ->
+                                    let
+                                        doc =
+                                            Document.parse bp.ldraw
+                                    in
+                                    ( bp.plotId
+                                    , { doc = doc
+                                      , ldraw = bp.ldraw
+                                      , brickCount = Editor.brickCount doc
+                                      }
+                                    )
+                                )
+                            |> Dict.fromList
                 }
         in
         if snapshot.difficulty == model.difficulty then
@@ -1175,6 +1235,27 @@ pausedWhileLost msg =
         FocusSettled ->
             False
 
+        OpenTrade ->
+            False
+
+        CloseTrade ->
+            False
+
+        ConfirmDefaultTrade ->
+            False
+
+        BuyGood _ ->
+            False
+
+        SellGood _ ->
+            False
+
+        BuildPlot ->
+            False
+
+        OpenPlotBuilder _ ->
+            False
+
 
 {-| Populate lazy WebGL island shells (`bareShell`, `far`, and near `studs`)
 and merged static near-island dressing (`nearProps`) before rendering in the
@@ -1324,6 +1405,7 @@ updateVoyage msg model =
                 ( { model
                     | anchored = False
                     , sailLevel = Physics.defaultSailLevel
+                    , tradeOpen = False
                     , toast = Just ( T.anchorWeighedToast model.language, 1.5 )
                   }
                 , sfx Sound.AnchorWeigh
@@ -1393,7 +1475,7 @@ updateVoyage msg model =
                             shore =
                                 landOn index isl model.state.position
                         in
-                        ( { model | landParty = Ashore shore, band = Just LandParty.newBand }
+                        ( { model | landParty = Ashore shore, band = Just LandParty.newBand, tradeOpen = False }
                         , if model.multiplayer == Nothing then
                             Cmd.none
 
@@ -1604,8 +1686,15 @@ updateVoyage msg model =
 
         RestartCourse ->
             let
+                cachedMeshes =
+                    if Dict.isEmpty model.builtPlots then
+                        Just model.islandMeshes
+
+                    else
+                        Nothing
+
                 fresh =
-                    initSailWith (Just model.islandMeshes) model.language model.boat model.course model.audioMuted model.multiplayer model.tilt model.viewportWidth model.viewportHeight
+                    initSailWith cachedMeshes model.language model.boat model.course model.audioMuted model.multiplayer model.tilt model.viewportWidth model.viewportHeight
                         |> setMusicMuted model.musicMuted
             in
             ( withSea (model.run + 1)
@@ -1675,6 +1764,138 @@ updateVoyage msg model =
 
         NewMap ->
             ( model, Cmd.none )
+
+        OpenTrade ->
+            if intactHarbourAt model /= Nothing then
+                ( { model | tradeOpen = True }, Cmd.none )
+
+            else
+                ( model, Cmd.none )
+
+        CloseTrade ->
+            ( { model | tradeOpen = False }, Cmd.none )
+
+        ConfirmDefaultTrade ->
+            case intactHarbourAt model of
+                Just wp ->
+                    let
+                        mapSeed =
+                            model.course.map.seed
+
+                        offer =
+                            Trading.defaultOffer mapSeed wp.index model.trading model.progress.coins
+
+                        applyResult res =
+                            case res of
+                                Just ( nextTrading, nextCoins ) ->
+                                    let
+                                        progress =
+                                            model.progress
+                                    in
+                                    ( { model
+                                        | trading = nextTrading
+                                        , progress = { progress | coins = nextCoins }
+                                        , tradeOpen = False
+                                      }
+                                    , Cmd.none
+                                    )
+
+                                Nothing ->
+                                    ( { model | tradeOpen = False }, Cmd.none )
+                    in
+                    case offer of
+                        Trading.Buy good _ ->
+                            applyResult (Trading.buy mapSeed wp.index good model.trading model.progress.coins)
+
+                        Trading.Sell good _ ->
+                            applyResult (Trading.sell mapSeed wp.index good model.trading model.progress.coins)
+
+                        Trading.Close ->
+                            ( { model | tradeOpen = False }, Cmd.none )
+
+                Nothing ->
+                    ( { model | tradeOpen = False }, Cmd.none )
+
+        BuyGood good ->
+            case intactHarbourAt model of
+                Just wp ->
+                    case Trading.buy model.course.map.seed wp.index good model.trading model.progress.coins of
+                        Just ( nextTrading, nextCoins ) ->
+                            let
+                                progress =
+                                    model.progress
+                            in
+                            ( { model | trading = nextTrading, progress = { progress | coins = nextCoins } }, Cmd.none )
+
+                        Nothing ->
+                            ( model, Cmd.none )
+
+                Nothing ->
+                    ( { model | tradeOpen = False }, Cmd.none )
+
+        SellGood good ->
+            case intactHarbourAt model of
+                Just wp ->
+                    case Trading.sell model.course.map.seed wp.index good model.trading model.progress.coins of
+                        Just ( nextTrading, nextCoins ) ->
+                            let
+                                progress =
+                                    model.progress
+                            in
+                            ( { model | trading = nextTrading, progress = { progress | coins = nextCoins } }, Cmd.none )
+
+                        Nothing ->
+                            ( model, Cmd.none )
+
+                Nothing ->
+                    ( { model | tradeOpen = False }, Cmd.none )
+
+        BuildPlot ->
+            ( model, Cmd.none )
+
+        OpenPlotBuilder _ ->
+            ( model, Cmd.none )
+
+
+intactHarbourAt : SailModel -> Maybe Waypoint
+intactHarbourAt model =
+    if model.anchored then
+        Physics.harbourAt model.course model.state
+            |> Maybe.andThen
+                (\wp ->
+                    if Harbours.isWrecked model.harbourDamage wp.index then
+                        Nothing
+
+                    else
+                        Just wp
+                )
+
+    else
+        Nothing
+
+
+{-| Apply a compiled player-built plot prop onto `islandMeshes`, `structures`,
+and `builtPlots`.
+-}
+applyBuiltPlot : IslandDressing.PlotPlan -> BuiltPlot -> BrickProps.PropModel -> SailModel -> SailModel
+applyBuiltPlot plot built propModel model =
+    let
+        nextIslandMeshes =
+            List.indexedMap
+                (\i entry ->
+                    if i == plot.island then
+                        IslandMesh.applyBuiltPlot plot.id propModel entry
+
+                    else
+                        entry
+                )
+                model.islandMeshes
+    in
+    { model
+        | islandMeshes = nextIslandMeshes
+        , structures = Structures.registerBuiltPlot plot.island plot propModel model.structures
+        , builtPlots = Dict.insert plot.id built model.builtPlots
+    }
 
 
 fireInAimDirection : Vec3 -> SailModel -> ( SailModel, Cmd SailMsg )
@@ -3265,6 +3486,62 @@ viewRace model callbacks maybeRoom =
             HUD.viewWrecked model.language { onRestart = callbacks.onRestartCourse, onExit = callbacks.onReturnToShipyard }
 
           else
+            let
+                harbourAtBoat =
+                    intactHarbourAt model
+
+                tradeModal =
+                    if model.tradeOpen then
+                        harbourAtBoat
+                            |> Maybe.map
+                                (\wp ->
+                                    let
+                                        mapSeed =
+                                            model.course.map.seed
+                                    in
+                                    { market = Trading.harbourMarket mapSeed wp.index
+                                    , trading = model.trading
+                                    , coins = model.progress.coins
+                                    , defaultOffer = Trading.defaultOffer mapSeed wp.index model.trading model.progress.coins
+                                    }
+                                )
+
+                    else
+                        Nothing
+
+                nearbyPlot =
+                    case model.landParty of
+                        Ashore shore ->
+                            LandParty.nearbyPlot (List.concatMap .plots model.islandMeshes) shore
+
+                        Aboard ->
+                            Nothing
+
+                canBuildPlot =
+                    nearbyPlot
+                        |> Maybe.map
+                            (\plot ->
+                                { plotId = plot.id
+                                , isBuilt = Dict.member plot.id model.builtPlots
+                                }
+                            )
+
+                onBuildPlotMsg =
+                    case nearbyPlot of
+                        Just plot ->
+                            let
+                                existing =
+                                    Dict.get plot.id model.builtPlots
+                            in
+                            OpenPlotBuilder
+                                { plot = plot
+                                , existingDoc = Maybe.map .doc existing
+                                , existingBricks = Maybe.map .brickCount existing |> Maybe.withDefault 0
+                                }
+
+                        Nothing ->
+                            BuildPlot
+            in
             HUD.viewHud
                 { progress = model.progress
                 , course = model.course
@@ -3307,6 +3584,9 @@ viewRace model callbacks maybeRoom =
                                 , onCopyLink = CopyShareUrl
                                 }
                             )
+                , canTrade = harbourAtBoat /= Nothing
+                , tradeModal = tradeModal
+                , canBuildPlot = canBuildPlot
                 , actions =
                     { onSteer = Steer
                     , onRaiseSail = RaiseSail
@@ -3321,6 +3601,12 @@ viewRace model callbacks maybeRoom =
                     , onLandParty = LandParty
                     , onReturnToShip = ReturnToShip
                     , onWalk = Walk
+                    , onOpenTrade = OpenTrade
+                    , onCloseTrade = CloseTrade
+                    , onConfirmDefaultTrade = ConfirmDefaultTrade
+                    , onBuyGood = BuyGood
+                    , onSellGood = SellGood
+                    , onBuildPlot = onBuildPlotMsg
                     }
                 }
         , if graphicsGaveUp model.graphics then

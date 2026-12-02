@@ -1,39 +1,38 @@
 module Sails.IslandDressing exposing
-    ( IslandPlan, Item, Spot, Obstacle(..)
-    , plans, planIsland, treeCap, grassBand, treeSpacing, isClear, smallPropRange
+    ( IslandPlan, Item, Spot, Obstacle(..), PlotPlan
+    , plans, planIsland, plotItem, treeCap, grassBand, treeSpacing, isClear, smallPropRange
     , propParity, landmarkSpot
     )
 
-{-| What stands on each island: its trees, towns, farm, rocks, undergrowth
-and landmark, as a list of brick props (`Sails.IslandDecor`) with where each
-stands (`Item`).
+{-| What stands on each island: its trees, dockhouses, buildable plots, rocks,
+undergrowth and landmark, as a list of brick props (`Sails.IslandDecor`) with
+where each stands (`Item`).
 
 Placement (`planIsland`) is a pure function of the archipelago and the
 island's index, seeded by the map code, so every seat of a room sees the
 same islands (it looks at the docks of every route, not one seat's):
 
-  - each town (`Sails.Types.Town`) gets a cluster round its square: the town
-    hall facing the sea, a tavern with barrels and then three to five more
-    houses of the six `Sails.IslandDecor.HouseStyle`s either side, in two
-    rows facing a path where the grass is wide enough and one row facing the
-    sea where it is not; every house lays the path in front of its door, and
-    a spur of tiles runs from the square to the town's pier;
+  - each harbour pier gets one small dockhouse (`Cottage`) on a flat
+    `Studded` terrace beside the pier;
+  - `Hub` and `HarbourIsle` islands get 2–3 buildable `PlotPlan`s (and
+    `TreasureIsle` 0–1) on flat `Studded` cells in `grassBand`, marked with
+    `"dec:plot"` and reserved in `obstacles`;
   - the trees grow in two or three seeded groves in the grass band
     (`grassBand`), Poisson style (darts kept at least `treeSpacing`, 3 m,
     apart), then a few loose trees, up to `treeCap` per island role, of the
     biome's kinds (`Sails.IslandDecor.treeKinds`) in the season's leaves;
-  - they keep clear (`isClear`) of the town bearing (30 degrees either side),
-    every building and the path, every dock of every route on the island
-    and its pier corridor, the treasure and the hub's landmark;
-  - bushes, flowers and street lamps are small props, drawn only within
+  - they keep clear (`isClear`) of every dock of every route on the island
+    and its pier corridor, every dockhouse and plot, the treasure and the
+    hub's landmark;
+  - bushes and flowers are small props, drawn only within
     `smallPropRange` of the camera.
 
 `Sails.IslandMesh` plans every island once per voyage and merges the far
 look of the props into one mesh per island; `Sails.Render` draws the real
 bricks of the islands near the camera.
 
-@docs IslandPlan, Item, Spot, Obstacle
-@docs plans, planIsland, treeCap, grassBand, treeSpacing, isClear, smallPropRange
+@docs IslandPlan, Item, Spot, Obstacle, PlotPlan
+@docs plans, planIsland, plotItem, treeCap, grassBand, treeSpacing, isClear, smallPropRange
 @docs propParity, landmarkSpot
 
 -}
@@ -45,7 +44,7 @@ import Sails.IslandDecor as Decor exposing (HouseStyle(..), Look, TreeKind(..))
 import Sails.IslandGrid as IslandGrid exposing (Grid)
 import Sails.IslandTemplates as IslandTemplates
 import Sails.Scenery as Scenery
-import Sails.Types exposing (Island, IslandRole(..), Town)
+import Sails.Types exposing (Island, IslandRole(..))
 import Sails.World as World exposing (HubLandmark(..))
 import Set exposing (Set)
 
@@ -90,8 +89,20 @@ type Obstacle
     | Corridor { bearing : Float, half : Float, from : Float }
 
 
+{-| A buildable plot on an island: its unique id, island index, snapped world
+spot, and stud footprint (`widthStuds` x `depthStuds`).
+-}
+type alias PlotPlan =
+    { id : String
+    , island : Int
+    , spot : Spot
+    , widthStuds : Int
+    , depthStuds : Int
+    }
+
+
 {-| One island's dressing: the trees (also among the items), the obstacles
-they kept clear of, and every item.
+they kept clear of, every item, and the buildable plots.
 -}
 type alias IslandPlan =
     { index : Int
@@ -99,6 +110,7 @@ type alias IslandPlan =
     , trees : List ( Spot, TreeKind )
     , obstacles : List Obstacle
     , items : List Item
+    , plots : List PlotPlan
     }
 
 
@@ -259,6 +271,13 @@ smallItem prop tint spot =
     { prop = prop, spot = spot, tint = tint, small = True, reach = 1.5, height = 1.2 }
 
 
+{-| The `"dec:plot"` dressing item for a `PlotPlan`.
+-}
+plotItem : PlotPlan -> Item
+plotItem plot =
+    item "dec:plot" 16 2.0 0.28 plot.spot
+
+
 {-| The dressing of the island at `index` in `arch.islands`.
 -}
 planIsland : Archipelago -> Int -> Island -> IslandPlan
@@ -312,11 +331,11 @@ planIsland arch index isl =
                 )
                 docks
 
-        dockLanes =
+        dockCorridors =
             List.concatMap
                 (\b ->
-                    [ Sector { bearing = b, half = 6 }
-                    , Corridor { bearing = b, half = 2.8, from = 0.4 * isl.radius }
+                    [ Corridor { bearing = b, half = 3.2, from = 0.45 * isl.radius }
+                    , Corridor { bearing = IslandGrid.snapBearing90 b, half = 3.2, from = 0.45 * isl.radius }
                     ]
                 )
                 docks
@@ -352,39 +371,45 @@ planIsland arch index isl =
             else
                 []
 
-        fixedObstacles =
-            dockObstacles ++ treasureObstacles ++ landmarkObstacles
+        landTreasureReserve =
+            if isl.role /= Skerry then
+                let
+                    ( rIn, rOut ) =
+                        grassBand isl
 
-        towns =
-            List.filter (\t -> t.island == isl) arch.towns
+                    mid =
+                        0.5 * (rIn + rOut)
 
-        ( townParts, seed1 ) =
-            List.foldl
-                (\t ( acc, s ) ->
-                    let
-                        ( part, s2 ) =
-                            -- Houses stand on the grass band, below the
-                            -- landmark on the summit: only the docks' piers
-                            -- (2.8 m either side) and the treasure limit them.
-                            townCluster look isl grid (dockLanes ++ treasureObstacles) t s
-                    in
-                    ( acc ++ [ part ], s2 )
-                )
-                ( [], seed0 )
-                towns
+                    bearing =
+                        toFloat (modBy 4 (abs (round (isl.x * 7 + isl.z * 13)))) * 90
 
-        townObstacles =
-            List.concatMap .obstacles townParts
+                    ( lx, lz ) =
+                        polar isl bearing mid
 
-        ( farm, seed2 ) =
-            if isl.role == HarbourIsle && dress.farm then
-                farmOf isl grid (fixedObstacles ++ townObstacles) seed1
+                    ( sx, sz ) =
+                        case IslandGrid.snapToWorldStud { evenX = False, evenZ = False } isl grid ( lx, lz ) of
+                            Just stud ->
+                                ( stud.x, stud.z )
+
+                            Nothing ->
+                                ( lx, lz )
+                in
+                [ Disc { x = sx, z = sz, r = 3.6 } ]
 
             else
-                ( { items = [], obstacles = [] }, seed1 )
+                []
+
+        fixedObstacles =
+            dockObstacles ++ treasureObstacles ++ landmarkObstacles ++ landTreasureReserve
+
+        ( dockhouses, seed1 ) =
+            placeDockhouses look isl grid (dockCorridors ++ treasureObstacles ++ landmarkObstacles) docks seed0
+
+        ( plotRes, seed2 ) =
+            placePlots index isl grid (fixedObstacles ++ dockhouses.obstacles) dockhouses.occupied seed1
 
         obstacles =
-            fixedObstacles ++ townObstacles ++ farm.obstacles
+            fixedObstacles ++ dockhouses.obstacles ++ plotRes.obstacles
 
         ( trees, seed3 ) =
             placeTrees map isl grid obstacles seed2
@@ -448,7 +473,8 @@ planIsland arch index isl =
     , island = isl
     , trees = trees
     , obstacles = obstacles
-    , items = landmark ++ List.concatMap .items townParts ++ farm.items ++ treeItems ++ rockItems ++ undergrowth
+    , items = landmark ++ dockhouses.items ++ List.map plotItem plotRes.plots ++ treeItems ++ rockItems ++ undergrowth
+    , plots = plotRes.plots
     }
 
 
@@ -951,24 +977,6 @@ rectStudCells isl spot rect =
         |> List.concatMap (\ix -> List.map (\iz -> ( cx + ix, cz + iz )) (List.range r.z0 (r.z1 - 1)))
 
 
-buildingStudCells : Island -> Int -> Int -> Spot -> List ( Int, Int )
-buildingStudCells isl w d spot =
-    let
-        hw =
-            w // 2
-
-        hd =
-            d // 2
-    in
-    rectStudCells isl spot { x0 = negate hw, x1 = hw, z0 = negate hd, z1 = hd }
-        ++ rectStudCells isl spot { x0 = negate hw, x1 = hw, z0 = 3, z1 = 5 }
-
-
-tileStudCells : Island -> Spot -> List ( Int, Int )
-tileStudCells isl spot =
-    rectStudCells isl spot { x0 = -2, x1 = 2, z0 = -1, z1 = 1 }
-
-
 areStudCellsFlat : Island -> Grid -> Float -> List ( Int, Int ) -> Bool
 areStudCellsFlat isl grid expectedY cells =
     List.all
@@ -988,398 +996,199 @@ areStudCellsFlat isl grid expectedY cells =
         cells
 
 
-type alias TownPart =
-    { items : List Item
-    , obstacles : List Obstacle
-    }
+
+-- DOCKHOUSES & PLOTS
 
 
-{-| A town: the hall on the square at the town's bearing, the houses either
-side of it round the island (in two rows facing the path between them where
-the grass band is wide enough, else one row facing the sea), the spur of
-path to the pier, street lamps by the square and flowers by some doors.
+plotHalfSize : ( Float, Float )
+plotHalfSize =
+    ( 40 * Scenery.metersPerLdu, 40 * Scenery.metersPerLdu )
+
+
+{-| One small dockhouse (`Cottage`) near each distinct harbour pier on an
+island, snapped to flat `Studded` cells via `areStudCellsFlat`.
 -}
-townCluster : Look -> Island -> Grid -> List Obstacle -> Town -> Random.Seed -> ( TownPart, Random.Seed )
-townCluster look isl grid blocked town seed0 =
+placeDockhouses :
+    Look
+    -> Island
+    -> Grid
+    -> List Obstacle
+    -> List Float
+    -> Random.Seed
+    -> ( { items : List Item, obstacles : List Obstacle, occupied : Set ( Int, Int ) }, Random.Seed )
+placeDockhouses look isl grid blocked docks seed0 =
     let
+        distinctDocks =
+            List.foldl
+                (\b acc ->
+                    if List.any (\other -> angleApart b other < 10) acc then
+                        acc
+
+                    else
+                        acc ++ [ b ]
+                )
+                []
+                docks
+
         ( rIn, rOut ) =
             grassBand isl
 
-        twoRows =
-            rOut - rIn >= 11
+        rMid =
+            0.5 * (rIn + rOut)
 
-        -- Radii of the path and of the rows of buildings: each row's doors
-        -- are 3.5 m (5 studs) from the path, so inner and outer frontage tiles
-        -- (at 2.8 m +/- 0.7 m) meet along the path without overlapping.
-        ( pathR, innerR, outerR ) =
-            if twoRows then
-                ( 0.5 * (rIn + rOut), 0.5 * (rIn + rOut) - 3.5, 0.5 * (rIn + rOut) + 3.5 )
+        prop =
+            Decor.houseProp look.snow Cottage
 
-            else
-                ( rIn + 5.55, rIn + 2.4, rIn + 2.4 )
+        halfSize =
+            Decor.houseHalfSize Cottage
 
-        b0 =
-            town.bearing
+        ( colourPicks, seed1 ) =
+            Random.step (Random.list (max 1 (List.length distinctDocks)) (Random.float 0 1)) seed0
 
-        ( count, seed1 ) =
-            Random.step (Random.int 4 6) seed0
+        pickWall pick =
+            List.drop (min (List.length look.walls - 1) (floor (pick * toFloat (List.length look.walls)))) look.walls
+                |> List.head
+                |> Maybe.withDefault 15
 
-        styleGen =
-            Random.uniform Cottage [ TownHouse, LongHouse, Warehouse, StoneHouse, Cottage, TownHouse ]
-
-        colourGen =
-            Random.map2 Tuple.pair (Random.float 0 1) (Random.float -6 6)
-
-        ( styles, seed2 ) =
-            Random.step (Random.list 10 styleGen) seed1
-
-        ( colours, seed3 ) =
-            Random.step (Random.list 12 colourGen) seed2
-
-        -- The tavern comes first, so every town has one by the square.
-        houseStyles =
-            Tavern :: styles
-
-        pickColour pick list fallback =
-            List.drop (min (List.length list - 1) (floor (pick * toFloat (List.length list)))) list |> List.head |> Maybe.withDefault fallback
-
-        hallHalf =
-            Tuple.first Decor.hallHalfSize
-
-        -- Lanes of houses out from the square, right and left of the hall
-        -- (and, with two rows, right and left of the spur across the path):
-        -- each house goes on the open lane that reaches least far, 0.6 m past
-        -- its last house; a lane closes where a house would not fit.
-        lanes =
-            if twoRows then
-                [ { r = innerR, dir = 1, extent = hallHalf }
-                , { r = innerR, dir = -1, extent = hallHalf }
-                , { r = outerR, dir = 1, extent = 2.4 }
-                , { r = outerR, dir = -1, extent = 2.4 }
-                ]
-
-            else
-                [ { r = innerR, dir = 1, extent = hallHalf }
-                , { r = innerR, dir = -1, extent = hallHalf }
-                ]
-
-        spur =
-            Corridor { bearing = b0, half = 2.5, from = pathR }
-
-        footprintClear ( r, u ) halfW halfD =
+        tryDock b wallPick ( accItems, accObs, occ ) =
             let
-                b =
-                    b0 + u / r * 180 / pi
-
-                corner dr du =
-                    polar isl (b + du / (r + dr) * 180 / pi) (r + dr)
-
-                corners =
-                    [ corner 0 0
-                    , corner halfD halfW
-                    , corner halfD -halfW
-                    , corner -halfD halfW
-                    , corner -halfD -halfW
+                candidates =
+                    [ ( rMid, b + 18 )
+                    , ( rMid, b - 18 )
+                    , ( rMid, b + 28 )
+                    , ( rMid, b - 28 )
+                    , ( rOut - 3.2, b + 16 )
+                    , ( rOut - 3.2, b - 16 )
+                    , ( rIn + 2.5, b + 20 )
+                    , ( rIn + 2.5, b - 20 )
                     ]
+
+                dockhouseCells spot =
+                    rectStudCells isl spot { x0 = -2, x1 = 2, z0 = -2, z1 = 2 }
+                        ++ rectStudCells isl spot { x0 = -2, x1 = 2, z0 = 3, z1 = 5 }
+
+                tryCand ( r, ang ) =
+                    let
+                        ( x, z ) =
+                            polar isl ang r
+
+                        raw =
+                            { x = x, y = 0, z = z, bearing = b }
+
+                        check spot =
+                            let
+                                cells =
+                                    dockhouseCells spot
+                            in
+                            isClear isl (accObs ++ blocked) ( spot.x, spot.z )
+                                && not (List.any (\c -> Set.member c occ) cells)
+                                && areStudCellsFlat isl grid spot.y cells
+                    in
+                    tryFindFlatSpotWith check prop halfSize isl grid raw
             in
-            r - halfD >= rIn - 0.5 && r + halfD <= rOut + 0.3 && List.all (isClear isl (spur :: blocked)) corners
-
-        rawSpotOf ( r, u ) facingOut jitter =
-            let
-                b =
-                    b0 + u / r * 180 / pi
-
-                ( x, z ) =
-                    polar isl b r
-
-                bearing =
-                    if facingOut then
-                        b + jitter
-
-                    else
-                        b + 180 + jitter
-            in
-            { x = x, y = 0, z = z, bearing = bearing }
-
-        spotOf prop ( r, u ) facingOut jitter =
-            snapSpotFor prop isl grid (rawSpotOf ( r, u ) facingOut jitter)
-
-        hallPropName =
-            Decor.hallProp look.snow
-
-        ( hallItems, hallOccupied ) =
-            case tryFindFlatSpotWith (\spot -> areStudCellsFlat isl grid spot.y (buildingStudCells isl 8 6 spot)) hallPropName Decor.hallHalfSize isl grid (rawSpotOf ( innerR, 0 ) True 0) of
-                Just hallSpot ->
-                    ( [ item hallPropName 15 5 9 hallSpot ]
-                    , Set.fromList (buildingStudCells isl 8 6 hallSpot)
+            case List.filterMap tryCand candidates |> List.head of
+                Just spot ->
+                    let
+                        cells =
+                            dockhouseCells spot
+                    in
+                    ( item prop (pickWall wallPick) 4.5 6 spot :: accItems
+                    , Disc { x = spot.x, z = spot.z, r = 3.5 } :: accObs
+                    , List.foldl Set.insert occ cells
                     )
 
                 Nothing ->
-                    ( [], Set.empty )
+                    ( accItems, accObs, occ )
 
-        pack styleLeft open occupied placed =
-            case ( styleLeft, List.sortBy .extent open ) of
-                ( style :: rest, lane :: others ) ->
-                    if List.length placed >= count then
-                        ( placed, occupied )
-
-                    else
-                        let
-                            ( hw, hd ) =
-                                Decor.houseHalfSize style
-
-                            ( w, d ) =
-                                ( round (2 * hw / IslandGrid.studPitch), round (2 * hd / IslandGrid.studPitch) )
-
-                            u =
-                                lane.dir * (lane.extent + 0.6 + hw)
-
-                            facingOut =
-                                not twoRows || lane.r < pathR
-
-                            ( wallPick, jitter ) =
-                                List.drop (List.length placed) colours |> List.head |> Maybe.withDefault ( 0.5, 0 )
-
-                            prop =
-                                Decor.houseProp look.snow style
-
-                            houseSpot =
-                                spotOf prop ( lane.r, u ) facingOut jitter
-
-                            cells =
-                                buildingStudCells isl w d houseSpot
-
-                            cellsFree =
-                                not (List.any (\c -> Set.member c occupied) cells)
-
-                            fitsTerrain =
-                                footprintClear ( lane.r, u ) hw hd
-                                    && IslandGrid.isFlatFootprint isl grid ( hw, hd ) houseSpot.bearing ( houseSpot.x, houseSpot.z )
-                                    && areStudCellsFlat isl grid houseSpot.y cells
-                        in
-                        if fitsTerrain && cellsFree then
-                            let
-                                nextOccupied =
-                                    List.foldl Set.insert occupied cells
-                            in
-                            pack rest ({ lane | extent = lane.extent + 0.6 + 2 * hw } :: others) nextOccupied (placed ++ [ { style = style, slot = ( lane.r, u ), wallPick = wallPick, spot = houseSpot } ])
-
-                        else if style /= Cottage && style /= Tavern then
-                            -- A narrow cottage may still fit where this did not.
-                            pack (Cottage :: rest) open occupied placed
-
-                        else if lane.extent + IslandGrid.studPitch < pi * lane.r then
-                            pack styleLeft ({ lane | extent = lane.extent + IslandGrid.studPitch } :: others) occupied placed
-
-                        else
-                            pack styleLeft others occupied placed
-
-                _ ->
-                    ( placed, occupied )
-
-        ( placeHouses, housesOccupied ) =
-            pack houseStyles lanes hallOccupied []
-
-        houses =
-            List.map
-                (\h ->
-                    let
-                        prop =
-                            Decor.houseProp look.snow h.style
-                    in
-                    { style = h.style
-                    , slot = h.slot
-                    , item = item prop (pickColour h.wallPick look.walls 15) 4.5 6 h.spot
-                    }
-                )
-                placeHouses
-
-        spurStart =
-            if twoRows then
-                pathR + 1.4
-
-            else
-                pathR + 0.7
-
-        spurTiles =
-            List.range 1 (floor ((rOut - 0.6 - spurStart) / 2.8))
-                |> List.foldl
-                    (\k ( occ, acc ) ->
-                        let
-                            baseR =
-                                spurStart + 2.8 * (toFloat k - 0.5)
-
-                            tryR offsets =
-                                case offsets of
-                                    [] ->
-                                        Nothing
-
-                                    dr :: rest ->
-                                        let
-                                            r =
-                                                baseR + dr
-                                        in
-                                        if r > rOut - 0.6 then
-                                            Nothing
-
-                                        else
-                                            let
-                                                ( x, z ) =
-                                                    polar isl b0 r
-
-                                                spot =
-                                                    snapSpotFor "dec:tile" isl grid { x = x, y = 0, z = z, bearing = b0 + 90 }
-
-                                                cells =
-                                                    tileStudCells isl spot
-                                            in
-                                            if List.any (\c -> Set.member c occ) cells || not (areStudCellsFlat isl grid spot.y cells) then
-                                                tryR rest
-
-                                            else
-                                                Just ( spot, cells )
-                        in
-                        case tryR [ 0, 0.7, 1.4 ] of
-                            Just ( spot, cells ) ->
-                                ( List.foldl Set.insert occ cells
-                                , item "dec:tile" look.path 1.6 0.3 spot :: acc
-                                )
-
-                            Nothing ->
-                                ( occ, acc )
-                    )
-                    ( housesOccupied, [] )
-                |> Tuple.second
-                |> List.reverse
-
-        lamps =
-            [ smallItem "dec:lamp" 16 (spotOf "dec:lamp" ( pathR + 1.2, -1.4 ) True 0)
-            , smallItem "dec:lamp" 16 (spotOf "dec:lamp" ( pathR + 1.2, 1.4 ) True 0)
-            ]
-
-        flowerBeds =
-            if look.flowers then
-                houses
-                    |> List.indexedMap
-                        (\k h ->
-                            let
-                                ( r, u ) =
-                                    h.slot
-
-                                side =
-                                    if r < pathR || not twoRows then
-                                        2.0
-
-                                    else
-                                        -2.0
-                            in
-                            if modBy 2 k == 1 then
-                                Just (smallItem "dec:flowers" 16 (spotOf "dec:flowers" ( r + side, u + 1.0 ) True 0))
-
-                            else
-                                Nothing
-                        )
-                    |> List.filterMap identity
-
-            else
-                []
-
-        disc ( r, u ) reach =
-            let
-                ( x, z ) =
-                    polar isl (b0 + u / r * 180 / pi) r
-            in
-            Disc { x = x, z = z, r = reach }
-
-        reachU =
-            List.map (\h -> abs (Tuple.second h.slot) + 2.5) houses
-                |> List.maximum
-                |> Maybe.withDefault 4
-                |> max (hallHalf + 1)
-
-        pathDiscs =
-            List.range (negate (ceiling (reachU / 2))) (ceiling (reachU / 2))
-                |> List.map (\k -> disc ( pathR, 2 * toFloat k ) 1.8)
-
-        obstacles =
-            Sector { bearing = b0, half = 30 }
-                :: Corridor { bearing = b0, half = 3, from = pathR - 1 }
-                :: disc ( innerR, 0 ) 5.2
-                :: List.map
-                    (\h ->
-                        let
-                            ( hw, hd ) =
-                                Decor.houseHalfSize h.style
-                        in
-                        disc h.slot (sqrt (hw * hw + hd * hd) + 1.3)
-                    )
-                    houses
-                ++ pathDiscs
+        ( items, obstacles, occupied ) =
+            List.map2 Tuple.pair distinctDocks colourPicks
+                |> List.foldl (\( b, pick ) acc -> tryDock b pick acc) ( [], [], Set.empty )
     in
-    ( { items = hallItems ++ List.map .item houses ++ spurTiles ++ lamps ++ flowerBeds
-      , obstacles = obstacles
-      }
-    , seed3
-    )
+    ( { items = List.reverse items, obstacles = obstacles, occupied = occupied }, seed1 )
 
 
-
--- FARMS
-
-
-{-| A barn with hay and a fence on a harbour island of a farming biome, on
-the first clear spot of the band.
+{-| Buildable 4 x 4 stud plots on flat `Studded` cells in `grassBand`: 2–3 on
+`Hub` and `HarbourIsle`, 0–1 on `TreasureIsle`, and 0 on `Skerry`.
 -}
-farmOf : Island -> Grid -> List Obstacle -> Random.Seed -> ( { items : List Item, obstacles : List Obstacle }, Random.Seed )
-farmOf isl grid obstacles seed0 =
+placePlots :
+    Int
+    -> Island
+    -> Grid
+    -> List Obstacle
+    -> Set ( Int, Int )
+    -> Random.Seed
+    -> ( { plots : List PlotPlan, obstacles : List Obstacle }, Random.Seed )
+placePlots islandIndex isl grid blocked occupied0 seed0 =
     let
-        ( draws, seed1 ) =
-            Random.step (Random.list 40 (bandPoint isl)) seed0
+        ( targetCount, seed1 ) =
+            case isl.role of
+                Hub ->
+                    Random.step (Random.int 2 3) seed0
 
-        barnHalfSize =
-            ( 80 * Scenery.metersPerLdu, 60 * Scenery.metersPerLdu )
+                HarbourIsle ->
+                    Random.step (Random.int 2 3) seed0
 
-        fits p =
-            let
-                b =
-                    bearingOf isl p
+                TreasureIsle ->
+                    ( 0, seed0 )
 
-                barnSpot =
-                    snapSpotFor "barn" isl grid { x = Tuple.first p, y = 0, z = Tuple.second p, bearing = b }
-            in
-            inBand isl 4 p
-                && isClear isl obstacles p
-                && IslandGrid.isFlatFootprint isl grid barnHalfSize barnSpot.bearing ( barnSpot.x, barnSpot.z )
+                Skerry ->
+                    ( 0, seed0 )
+
+        ( draws, seed2 ) =
+            if targetCount > 0 then
+                Random.step (Random.list 60 (bandPoint isl)) seed1
+
+            else
+                ( [], seed1 )
+
+        stepDraw p ( plots, obs, occ ) =
+            if List.length plots >= targetCount then
+                ( plots, obs, occ )
+
+            else if not (inBand isl 1.6 p && isClear isl (blocked ++ obs) p) then
+                ( plots, obs, occ )
+
+            else
+                let
+                    b =
+                        bearingOf isl p
+
+                    raw =
+                        { x = Tuple.first p, y = 0, z = Tuple.second p, bearing = b }
+
+                    check spot =
+                        let
+                            cells =
+                                rectStudCells isl spot { x0 = -2, x1 = 2, z0 = -2, z1 = 2 }
+                        in
+                        inBand isl 1.6 ( spot.x, spot.z )
+                            && isClear isl (blocked ++ obs) ( spot.x, spot.z )
+                            && not (List.any (\c -> Set.member c occ) cells)
+                            && areStudCellsFlat isl grid spot.y cells
+                in
+                case tryFindFlatSpotWith check "dec:plot" plotHalfSize isl grid raw of
+                    Just spot ->
+                        let
+                            cells =
+                                rectStudCells isl spot { x0 = -2, x1 = 2, z0 = -2, z1 = 2 }
+
+                            plot =
+                                { id = "plot:" ++ String.fromInt islandIndex ++ ":" ++ String.fromInt (List.length plots)
+                                , island = islandIndex
+                                , spot = spot
+                                , widthStuds = 4
+                                , depthStuds = 4
+                                }
+                        in
+                        ( plots ++ [ plot ]
+                        , Disc { x = spot.x, z = spot.z, r = 3.2 } :: obs
+                        , List.foldl Set.insert occ cells
+                        )
+
+                    Nothing ->
+                        ( plots, obs, occ )
+
+        ( finalPlots, plotObstacles, _ ) =
+            List.foldl stepDraw ( [], [], occupied0 ) draws
     in
-    case List.head (List.filter fits draws) of
-        Just p ->
-            let
-                b =
-                    bearingOf isl p
-
-                r =
-                    radiusOf isl p
-
-                spotAt prop dr du facing =
-                    let
-                        bb =
-                            b + du / r * 180 / pi
-
-                        ( x, z ) =
-                            polar isl bb (r + dr)
-                    in
-                    snapSpotFor prop isl grid { x = x, y = 0, z = z, bearing = bb + facing }
-            in
-            ( { items =
-                    [ item "barn" 16 3.6 3.4 (spotAt "barn" 0 0 0)
-                    , item "hayBale" 16 1.6 2 (spotAt "hayBale" 1.5 4.2 30)
-                    , item "dec:fence" 16 2 1 (spotAt "dec:fence" 3.4 -2.5 0)
-                    , item "dec:fence" 16 2 1 (spotAt "dec:fence" 3.4 1.0 0)
-                    ]
-              , obstacles = [ Disc { x = Tuple.first p, z = Tuple.second p, r = 6.5 } ]
-              }
-            , seed1
-            )
-
-        Nothing ->
-            ( { items = [], obstacles = [] }, seed1 )
+    ( { plots = finalPlots, obstacles = plotObstacles }, seed2 )

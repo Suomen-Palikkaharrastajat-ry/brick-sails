@@ -5,7 +5,9 @@ module Sails.IslandMesh exposing
     , IslandVertex
     , NearProps
     , Placed
+    , applyBuiltPlot
     , build
+    , builtPlotItem
     , ensureNearProps
     , ensureNearShells
     , farMeshes
@@ -14,6 +16,8 @@ module Sails.IslandMesh exposing
     , isLandmark
     , pierFor
     , proxyTriangles
+    , removePlotMarker
+    , restorePlotMarker
     , splitFar
     , triangles
     )
@@ -57,7 +61,7 @@ import Math.Vector3 as Vec3 exposing (Vec3, vec3)
 import Math.Vector4 exposing (Vec4, vec4)
 import Sails.Archipelago as Archipelago
 import Sails.IslandDecor as Decor exposing (Shape(..))
-import Sails.IslandDressing as Dressing exposing (Item)
+import Sails.IslandDressing as Dressing exposing (Item, PlotPlan)
 import Sails.IslandGrid as IslandGrid exposing (Grid)
 import Sails.IslandTemplates as IslandTemplates
 import Sails.Scenery as Scenery
@@ -115,6 +119,7 @@ type alias IslandMeshes =
     , farPieces : Maybe FarPieces
     , nearProps : Maybe NearProps
     , items : List Item
+    , plots : List PlotPlan
     , placed : List Placed
     , landmarks : List Placed
     , propNames : List String
@@ -125,7 +130,8 @@ type alias IslandMeshes =
 
 {-| An item of an island's dressing placed in the world: its model matrix at
 the islands' one brick scale, the centre and radius of the sphere it is culled
-by, and its tint (for its colour-16 parts).
+by, its tint (for its colour-16 parts), and an optional compiled `PropModel`
+for player-built plots.
 -}
 type alias Placed =
     { item : Item
@@ -133,6 +139,7 @@ type alias Placed =
     , centre : Vec3
     , radius : Float
     , tint : Vec4
+    , customProp : Maybe BrickProps.PropModel
     }
 
 
@@ -153,6 +160,7 @@ placeItem it =
     , centre = vec3 s.x (s.y + 0.5 * it.height) s.z
     , radius = max it.reach (0.6 * it.height)
     , tint = vec4 (Vec3.getX c) (Vec3.getY c) (Vec3.getZ c) 1
+    , customProp = Nothing
     }
 
 
@@ -190,12 +198,10 @@ forCourse course =
         plans =
             Dressing.plans (Archipelago.generate course.map)
 
-        itemsOf isl =
+        planOf isl =
             plans
                 |> List.filter (\p -> p.island == isl)
                 |> List.head
-                |> Maybe.map .items
-                |> Maybe.withDefault []
 
         dockIslandOf p =
             course.islands
@@ -237,8 +243,14 @@ forCourse course =
                 pierBearings =
                     pierBearingsOf isl
 
+                plan =
+                    planOf isl
+
                 items =
-                    itemsOf isl
+                    Maybe.map .items plan |> Maybe.withDefault []
+
+                plots =
+                    Maybe.map .plots plan |> Maybe.withDefault []
 
                 placed =
                     List.map placeItem items
@@ -261,6 +273,7 @@ forCourse course =
             , farPieces = Nothing
             , nearProps = Nothing
             , items = items
+            , plots = plots
             , placed = placed
             , landmarks = List.filter (\p -> isLandmark p.item.prop) placed
             , propNames = uniqueNames (List.map .prop items)
@@ -408,7 +421,7 @@ ensureNearProps isDestructible nearRange eyePos props meshes =
                         toMerge =
                             List.filterMap
                                 (\p ->
-                                    if isDestructible p.item.prop then
+                                    if p.customProp /= Nothing || isDestructible p.item.prop then
                                         Nothing
 
                                     else
@@ -442,6 +455,133 @@ ensureNearProps isDestructible nearRange eyePos props meshes =
 
     else
         meshes
+
+
+{-| The dressing `Item` representing a player-built building on a `PlotPlan`.
+-}
+builtPlotItem : PlotPlan -> Item
+builtPlotItem plot =
+    { prop = "built:" ++ plot.id
+    , spot = plot.spot
+    , tint = 16
+    , small = False
+    , reach = 0.5 * toFloat (max plot.widthStuds plot.depthStuds) * IslandGrid.studPitch
+    , height = 3.5
+    }
+
+
+findPlot : String -> IslandMeshes -> Maybe PlotPlan
+findPlot plotId entry =
+    List.filter (\p -> p.id == plotId) entry.plots
+        |> List.head
+
+
+isPlotMarkerFor : PlotPlan -> Item -> Bool
+isPlotMarkerFor plot it =
+    it.prop == "dec:plot" && it.spot == plot.spot
+
+
+isBuiltFor : String -> Item -> Bool
+isBuiltFor plotId it =
+    it.prop == "built:" ++ plotId
+
+
+{-| Remove the `"dec:plot"` marker for `plotId` from `items`, `placed`, and
+`farPieces` (if split), and invalidate `nearProps` so static props re-bake
+without the marker.
+-}
+removePlotMarker : String -> IslandMeshes -> IslandMeshes
+removePlotMarker plotId entry =
+    case findPlot plotId entry of
+        Just plot ->
+            let
+                keep it =
+                    not (isPlotMarkerFor plot it)
+            in
+            { entry
+                | items = List.filter keep entry.items
+                , placed = List.filter (\p -> keep p.item) entry.placed
+                , farPieces = Maybe.map (\fp -> { fp | pieces = List.filter (\( it, _ ) -> keep it) fp.pieces }) entry.farPieces
+                , nearProps = Nothing
+            }
+
+        Nothing ->
+            entry
+
+
+{-| Restore the `"dec:plot"` marker for `plotId` (removing any built building
+on that plot) so the empty plot pad is shown again.
+-}
+restorePlotMarker : String -> IslandMeshes -> IslandMeshes
+restorePlotMarker plotId entry =
+    case findPlot plotId entry of
+        Just plot ->
+            let
+                keep it =
+                    not (isBuiltFor plotId it) && not (isPlotMarkerFor plot it)
+
+                marker =
+                    Dressing.plotItem plot
+
+                propNames =
+                    if List.member "dec:plot" entry.propNames then
+                        entry.propNames
+
+                    else
+                        "dec:plot" :: entry.propNames
+            in
+            { entry
+                | items = List.filter keep entry.items ++ [ marker ]
+                , placed = List.filter (\p -> keep p.item) entry.placed ++ [ placeItem marker ]
+                , farPieces = Maybe.map (\fp -> { fp | pieces = List.filter (\( it, _ ) -> keep it) fp.pieces }) entry.farPieces
+                , propNames = propNames
+                , nearProps = Nothing
+            }
+
+        Nothing ->
+            entry
+
+
+{-| Replace the `"dec:plot"` marker for `plotId` with the compiled `PropModel`
+in `items`, `placed`, and `farPieces` (if split).
+-}
+applyBuiltPlot : String -> BrickProps.PropModel -> IslandMeshes -> IslandMeshes
+applyBuiltPlot plotId propModel entry =
+    case findPlot plotId entry of
+        Just plot ->
+            let
+                keep it =
+                    not (isPlotMarkerFor plot it) && not (isBuiltFor plotId it)
+
+                builtIt =
+                    builtPlotItem plot
+
+                basePlaced =
+                    placeItem builtIt
+
+                builtPlaced =
+                    { basePlaced | customProp = Just propModel }
+
+                farPieces =
+                    Maybe.map
+                        (\fp ->
+                            let
+                                proxyMesh =
+                                    WebGL.triangles (proxyTriangles entry.island [ { builtIt | prop = "dec:house:cottage" } ])
+                            in
+                            { fp | pieces = List.filter (\( it, _ ) -> keep it) fp.pieces ++ [ ( builtIt, proxyMesh ) ] }
+                        )
+                        entry.farPieces
+            in
+            { entry
+                | items = List.filter keep entry.items ++ [ builtIt ]
+                , placed = List.filter (\p -> keep p.item) entry.placed ++ [ builtPlaced ]
+                , farPieces = farPieces
+                , nearProps = Nothing
+            }
+
+        Nothing ->
+            entry
 
 
 {-| An island's far look split, once, so that buildings can fall out of it

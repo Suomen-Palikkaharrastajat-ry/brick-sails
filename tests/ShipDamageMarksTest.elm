@@ -168,16 +168,16 @@ suite =
                         Expect.fail "no second harbour"
         , test "a building shows its bar over its top" <|
             \_ ->
-                case underWay.structures.structures |> List.filter (\s -> s.kind == TownHall) |> List.head of
+                case underWay.structures.structures |> List.filter (\s -> s.kind == Cottage) |> List.head of
                     Just s ->
                         shoot [ ball 1 900 (Vec3.add (Structures.aimPoint s) (vec3 0 0.6 0)) ] (calm underWay)
                             |> Expect.all
-                                [ \m -> Expect.equal [ ( "structure:" ++ String.fromInt s.id, Structures.durability TownHall - 1, Structures.durability TownHall ) ] (marks m)
+                                [ \m -> Expect.equal [ ( "structure:" ++ String.fromInt s.id, Structures.durability Cottage - 1, Structures.durability Cottage ) ] (marks m)
                                 , \m -> Expect.equal [ Structures.topPoint s ] (List.map .position m.damageMarks)
                                 ]
 
                     Nothing ->
-                        Expect.fail "no town hall"
+                        Expect.fail "no dockhouse"
         , test "a pirate ship shows its hits left of hitsToSink, high over its deck" <|
             \_ ->
                 case underWay.pirates of

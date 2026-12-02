@@ -8,8 +8,9 @@ on (`Sails.IslandMesh.groundHeight`), checked against the shell's vertices.
 import Expect
 import Math.Vector3 as Vec3 exposing (Vec3, vec3)
 import Sails.Archipelago as Archipelago
+import Sails.IslandDressing as IslandDressing
 import Sails.IslandMesh as IslandMesh
-import Sails.LandParty as LandParty exposing (LandingFacts, Party(..))
+import Sails.LandParty as LandParty exposing (LandingFacts, Party(..), Stage(..))
 import Sails.Physics as Physics
 import Sails.Types exposing (Island, IslandRole(..))
 import Sails.World as World
@@ -166,6 +167,64 @@ suite =
                         [ \_ -> List.member (round (Physics.beachHeight isle * 1000)) heights |> Expect.equal True
                         , \_ -> List.member (round (Physics.grassHeight isle * 1000)) heights |> Expect.equal True
                         , \_ -> List.member (round ((-0.6 + 0.94 * isle.height) * 1000)) heights |> Expect.equal True
+                        ]
+                        ()
+            ]
+        , describe "nearbyPlot"
+            [ test "returns the nearest plot within 2.8m when OnFoot on the same island" <|
+                \_ ->
+                    let
+                        plotA : IslandDressing.PlotPlan
+                        plotA =
+                            { id = "plot-a"
+                            , island = 1
+                            , spot = { x = 10, y = 1, z = 10, bearing = 0 }
+                            , widthStuds = 8
+                            , depthStuds = 8
+                            }
+
+                        plotB : IslandDressing.PlotPlan
+                        plotB =
+                            { id = "plot-b"
+                            , island = 1
+                            , spot = { x = 11.5, y = 1, z = 10, bearing = 0 }
+                            , widthStuds = 8
+                            , depthStuds = 8
+                            }
+
+                        otherIsland : IslandDressing.PlotPlan
+                        otherIsland =
+                            { id = "plot-other"
+                            , island = 2
+                            , spot = { x = 11.4, y = 1, z = 10, bearing = 0 }
+                            , widthStuds = 8
+                            , depthStuds = 8
+                            }
+
+                        shore : LandParty.Shore
+                        shore =
+                            { island = 1
+                            , stage = OnFoot
+                            , position = vec3 11.4 1 10
+                            , heading = 0
+                            , speed = 0
+                            , landingSpot = vec3 0 0 0
+                            , sinceLanded = 2
+                            , landFrom = vec3 0 0 0
+                            , returnTo = vec3 0 0 0
+                            }
+                    in
+                    Expect.all
+                        [ \_ ->
+                            LandParty.nearbyPlot [ plotA, plotB, otherIsland ] shore
+                                |> Maybe.map .id
+                                |> Expect.equal (Just "plot-b")
+                        , \_ ->
+                            LandParty.nearbyPlot [ plotA, plotB ] { shore | stage = Landing }
+                                |> Expect.equal Nothing
+                        , \_ ->
+                            LandParty.nearbyPlot [ plotA ] { shore | position = vec3 13.0 1 10 }
+                                |> Expect.equal Nothing
                         ]
                         ()
             ]

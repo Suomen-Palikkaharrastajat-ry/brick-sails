@@ -59,6 +59,9 @@ hudConfig showHelp =
     , ashore = False
     , showHelp = showHelp
     , room = Nothing
+    , canTrade = False
+    , tradeModal = Nothing
+    , canBuildPlot = Nothing
     , actions =
         { onSteer = \_ _ -> Other
         , onRaiseSail = Other
@@ -73,6 +76,12 @@ hudConfig showHelp =
         , onLandParty = Other
         , onReturnToShip = Other
         , onWalk = \_ -> Other
+        , onOpenTrade = Other
+        , onCloseTrade = Other
+        , onConfirmDefaultTrade = Other
+        , onBuyGood = \_ -> Other
+        , onSellGood = \_ -> Other
+        , onBuildPlot = Other
         }
     }
 

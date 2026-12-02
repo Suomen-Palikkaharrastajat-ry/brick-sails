@@ -1,0 +1,349 @@
+module PlotBuildTest exposing (suite)
+
+{-| Unit tests for island plot building mode (`Pages.Build.PlotMode` and
+`Sails.Editor` plot helpers):
+
+  - `initPlot` starts with 0 net cost on an empty 8x8 locked foundation, or
+    tracks edits relative to `existingBricks` when editing an existing building,
+  - `1 gold coin = 1 brick`: adding bricks increments `netCost` by 1 and blocks
+    placements (including paste / duplicate) beyond `budgetCoins`,
+  - deleting bricks from an existing building produces a negative `netCost`
+    (refund) while keeping the foundation locked,
+  - `Editor.plotPartCategories` excludes ship-only parts (masts, sails, cannons,
+    ship's wheel),
+  - footprint (`±80` LDU for 8x8 studs) and `maxHeightPlates` bounds are
+    checked and gate `Finish`,
+  - the top bar shows the Coins badge and hides ship checks and the hull
+    switcher.
+
+-}
+
+import Expect
+import Html.Attributes
+import I18n
+import LDraw.Document as Document exposing (Document)
+import Math.Matrix4 as Mat4
+import Pages.Build as Build exposing (Msg(..), Outcome(..), PlotCheck(..), PlotConfig)
+import Sails.Editor as Editor
+import Set
+import Studio.Core as Core
+import Test exposing (Test, describe, test)
+import Test.Html.Query as Query
+import Test.Html.Selector as Selector
+
+
+suite : Test
+suite =
+    describe "Plot building mode"
+        [ foundationAndCatalogTests
+        , budgetAndRefundTests
+        , boundsAndViewTests
+        ]
+
+
+defaultPlot : Int -> Int -> PlotConfig
+defaultPlot budget existing =
+    { plotId = "island-1-plot-a"
+    , budgetCoins = budget
+    , existingBricks = existing
+    , footprintStuds = ( 8, 8 )
+    , maxHeightPlates = 32
+    }
+
+
+openPlot : PlotConfig -> Maybe Document -> Build.Model
+openPlot plotConfig maybeDoc =
+    Build.initPlot
+        { ldrawBase = ""
+        , ldrawFallbackBase = ""
+        , supportsPointerEvents = True
+        , language = I18n.En
+        , width = 800
+        , height = 600
+        }
+        plotConfig
+        maybeDoc
+        |> Tuple.first
+
+
+step : Msg -> Build.Model -> Build.Model
+step msg model =
+    Build.update msg model |> (\( m, _, _ ) -> m)
+
+
+stepOutcome : Msg -> Build.Model -> ( Build.Model, Outcome )
+stepOutcome msg model =
+    Build.update msg model |> (\( m, _, out ) -> ( m, out ))
+
+
+foundationAndCatalogTests : Test
+foundationAndCatalogTests =
+    describe "foundation and architectural catalog"
+        [ test "initPlot starts with 0 net cost and 0 bricks on empty plot" <|
+            \_ ->
+                let
+                    model =
+                        openPlot (defaultPlot 5 0) Nothing
+                in
+                Expect.all
+                    [ \m -> Expect.equal 0 (Build.netCost m)
+                    , \m -> Expect.equal 0 (Editor.brickCount (Build.document m))
+                    , \m -> Expect.equal True (Build.hullLocked m)
+                    , \m -> Expect.equal True (Editor.baseIntact Editor.plotBase (Build.document m))
+                    ]
+                    model
+        , test "foundation cannot be deleted or ungrouped" <|
+            \_ ->
+                let
+                    model =
+                        openPlot (defaultPlot 5 0) Nothing
+
+                    foundationIds =
+                        Document.mainPlacements (Build.document model)
+                            |> List.filter Editor.isFoundation
+                            |> List.map .id
+
+                    afterDelete =
+                        model
+                            |> step (SelectPlacements foundationIds)
+                            |> step DeleteSelected
+
+                    afterUngroup =
+                        model
+                            |> step (SelectPlacements foundationIds)
+                            |> step (StudioMsg Core.ToggleGroupLock)
+                in
+                Expect.all
+                    [ \m -> Expect.equal True (Editor.baseIntact Editor.plotBase (Build.document m))
+                    , \m -> Expect.equal True (Editor.baseIntact Editor.plotBase (Build.document afterUngroup))
+                    ]
+                    afterDelete
+        , test "plotPartCategories excludes ship-only parts and keeps architectural parts" <|
+            \_ ->
+                let
+                    files =
+                        Editor.plotPartCategories
+                            |> List.concatMap .parts
+                            |> List.map .file
+                            |> Set.fromList
+                in
+                Expect.all
+                    [ \s -> Expect.equal False (Set.member "3957a.dat" s)
+                    , \s -> Expect.equal False (Set.member "43888.dat" s)
+                    , \s -> Expect.equal False (Set.member "2335.dat" s)
+                    , \s -> Expect.equal False (Set.member "32828.dat" s)
+                    , \s -> Expect.equal False (Set.member "3829c01.dat" s)
+                    , \s -> Expect.equal True (Set.member "3001.dat" s)
+                    , \s -> Expect.equal True (Set.member "3020.dat" s)
+                    , \s -> Expect.equal True (Set.member "3039.dat" s)
+                    , \s -> Expect.equal True (Set.member "3068b.dat" s)
+                    ]
+                    files
+        ]
+
+
+budgetAndRefundTests : Test
+budgetAndRefundTests =
+    describe "budget and refund (1 coin = 1 brick)"
+        [ test "adding bricks increments netCost by 1 per brick and blocks beyond budgetCoins" <|
+            \_ ->
+                let
+                    model =
+                        openPlot (defaultPlot 2 0) Nothing
+
+                    afterTwo =
+                        model
+                            |> step (AddPart "3001.dat")
+                            |> step (AddPartInColour 4 "3004.dat")
+
+                    afterThird =
+                        afterTwo |> step (AddPart "3005.dat")
+                in
+                Expect.all
+                    [ \_ -> Expect.equal 2 (Build.netCost afterTwo)
+                    , \_ -> Expect.equal 2 (Editor.brickCount (Build.document afterTwo))
+                    , \_ -> Expect.equal 2 (Build.netCost afterThird)
+                    , \_ -> Expect.equal 2 (Editor.brickCount (Build.document afterThird))
+                    , \_ -> Expect.notEqual Nothing afterThird.notice
+                    ]
+                    ()
+        , test "AddPartList stops at budgetCoins" <|
+            \_ ->
+                let
+                    model =
+                        openPlot (defaultPlot 2 0) Nothing
+                            |> step (AddPartList [ "3001.dat", "3004.dat", "3005.dat" ])
+                in
+                Expect.equal 2 (Build.netCost model)
+        , test "PasteSelected and StudioMsg duplicateSelection cannot exceed budgetCoins" <|
+            \_ ->
+                let
+                    withTwo =
+                        openPlot (defaultPlot 2 0) Nothing
+                            |> step (AddPart "3001.dat")
+                            |> step (AddPart "3004.dat")
+
+                    brickIds =
+                        Document.mainPlacements (Build.document withTwo)
+                            |> List.filter (not << Editor.isFoundation)
+                            |> List.map .id
+
+                    afterPaste =
+                        withTwo
+                            |> step (SelectPlacements (List.take 1 brickIds))
+                            |> step CopySelected
+                            |> step PasteSelected
+
+                    afterDup =
+                        withTwo
+                            |> step (SelectPlacements (List.take 1 brickIds))
+                            |> step (StudioMsg (Core.update Core.DuplicateSelection |> (\_ -> Core.DuplicateSelection)))
+                in
+                Expect.all
+                    [ \_ -> Expect.equal 2 (Build.netCost afterPaste)
+                    , \_ -> Expect.equal 2 (Build.netCost afterDup)
+                    ]
+                    ()
+        , test "editing an existing building starts at 0 netCost and deleting bricks produces negative netCost (refund)" <|
+            \_ ->
+                let
+                    existingDoc =
+                        openPlot (defaultPlot 10 0) Nothing
+                            |> step (AddPart "3001.dat")
+                            |> step (AddPart "3004.dat")
+                            |> step (AddPart "3005.dat")
+                            |> Build.document
+
+                    editing =
+                        openPlot (defaultPlot 2 3) (Just existingDoc)
+
+                    brickIds =
+                        Document.mainPlacements (Build.document editing)
+                            |> List.filter (not << Editor.isFoundation)
+                            |> List.map .id
+
+                    afterDeleteTwo =
+                        editing
+                            |> step (SelectPlacements (List.take 2 brickIds))
+                            |> step DeleteSelected
+                in
+                Expect.all
+                    [ \_ -> Expect.equal 3 (Editor.brickCount existingDoc)
+                    , \_ -> Expect.equal 0 (Build.netCost editing)
+                    , \_ -> Expect.equal -2 (Build.netCost afterDeleteTwo)
+                    , \_ -> Expect.equal 1 (Editor.brickCount (Build.document afterDeleteTwo))
+                    ]
+                    ()
+        ]
+
+
+boundsAndViewTests : Test
+boundsAndViewTests =
+    describe "footprint bounds and top bar view"
+        [ test "valid build inside 8x8 footprint and height passes checks and allows Finish" <|
+            \_ ->
+                let
+                    plot =
+                        defaultPlot 5 0
+
+                    model =
+                        openPlot plot Nothing
+                            |> step (AddPart "3001.dat")
+
+                    ( _, outcome ) =
+                        stepOutcome Finish model
+                in
+                Expect.all
+                    [ \_ -> Expect.equal [] (Build.plotChecks plot (Build.document model))
+                    , \_ ->
+                        case outcome of
+                            Finished _ ->
+                                Expect.pass
+
+                            _ ->
+                                Expect.fail "Expected Finish to succeed"
+                    ]
+                    ()
+        , test "placement outside 8x8 footprint triggers OutOfFootprint and gates Finish" <|
+            \_ ->
+                let
+                    plot =
+                        defaultPlot 5 0
+
+                    mainName =
+                        (Document.mainSubmodel Editor.plotBase.document).name
+
+                    ( outDoc, _ ) =
+                        Document.addPlacement mainName
+                            { part = "3005.dat", color = 4, matrix = Mat4.makeTranslate3 100 -24 0 }
+                            Editor.plotBase.document
+
+                    model =
+                        openPlot plot (Just outDoc)
+
+                    ( afterFinish, outcome ) =
+                        stepOutcome Finish model
+                in
+                Expect.all
+                    [ \_ -> Expect.equal [ OutOfFootprint ] (Build.plotChecks plot outDoc)
+                    , \_ -> Expect.equal Stay outcome
+                    , \_ -> Expect.notEqual Nothing afterFinish.notice
+                    ]
+                    ()
+        , test "placement above maxHeightPlates triggers TooTall and gates Finish" <|
+            \_ ->
+                let
+                    plot =
+                        { plotId = "short-plot"
+                        , budgetCoins = 5
+                        , existingBricks = 0
+                        , footprintStuds = ( 8, 8 )
+                        , maxHeightPlates = 3
+                        }
+
+                    mainName =
+                        (Document.mainSubmodel Editor.plotBase.document).name
+
+                    -- 1 brick = 24 LDU = 3 plates; placing at Y = -48 puts top at -52 LDU (> 3 plates)
+                    ( tallDoc, _ ) =
+                        Document.addPlacement mainName
+                            { part = "3005.dat", color = 4, matrix = Mat4.makeTranslate3 0 -48 0 }
+                            Editor.plotBase.document
+
+                    model =
+                        openPlot plot (Just tallDoc)
+
+                    ( _, outcome ) =
+                        stepOutcome Finish model
+                in
+                Expect.all
+                    [ \_ -> Expect.equal [ TooTall ] (Build.plotChecks plot tallDoc)
+                    , \_ -> Expect.equal Stay outcome
+                    ]
+                    ()
+        , test "top bar shows Coins badge and hides ship checks and hull switcher" <|
+            \_ ->
+                let
+                    model =
+                        openPlot (defaultPlot 5 0) Nothing
+                            |> step (AddPart "3001.dat")
+
+                    query =
+                        Build.view model |> Query.fromHtml
+                in
+                Expect.all
+                    [ \q ->
+                        q
+                            |> Query.find [ Selector.attribute (Html.Attributes.attribute "data-testid" "plot-coins-badge") ]
+                            |> Query.has [ Selector.text "Coins: 1 / 5 (1 brick = 1 coin)" ]
+                    , \q ->
+                        q
+                            |> Query.findAll [ Selector.attribute (Html.Attributes.attribute "data-hulls-toggle" "") ]
+                            |> Query.count (Expect.equal 0)
+                    , \q ->
+                        q
+                            |> Query.findAll [ Selector.attribute (Html.Attributes.attribute "data-testid" "builder-checks") ]
+                            |> Query.count (Expect.equal 0)
+                    ]
+                    query
+        ]

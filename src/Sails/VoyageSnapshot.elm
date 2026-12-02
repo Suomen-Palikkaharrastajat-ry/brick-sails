@@ -25,6 +25,7 @@ that does not decode, reads back as `Nothing`.
 import Json.Decode as Decode exposing (Decoder)
 import Json.Encode as Encode
 import Sails.Difficulty as Difficulty exposing (Difficulty)
+import Sails.Trading as Trading
 
 
 {-| The saved state of a voyage.
@@ -68,6 +69,8 @@ type alias VoyageSnapshot =
     , shipsSunk : Int
     , coins : Int
     , difficulty : Difficulty
+    , builtPlots : List { plotId : String, ldraw : String }
+    , trading : Trading.TradingState
     }
 
 
@@ -75,7 +78,7 @@ type alias VoyageSnapshot =
 -}
 version : Int
 version =
-    2
+    3
 
 
 {-| Encode a snapshot as a JSON value, with the current `version` first.
@@ -104,11 +107,13 @@ encode snapshot =
         , ( "shipsSunk", Encode.int snapshot.shipsSunk )
         , ( "coins", Encode.int snapshot.coins )
         , ( "difficulty", Encode.string (Difficulty.toString snapshot.difficulty) )
+        , ( "builtPlots", Encode.list encodeBuiltPlot snapshot.builtPlots )
+        , ( "trading", encodeTrading snapshot.trading )
         ]
 
 
 {-| Decode a snapshot. It fails on a missing or mistyped field, on an unknown
-difficulty, and on a `version` other than the current one.
+difficulty, and on a `version` other than 2 or 3.
 -}
 decoder : Decoder VoyageSnapshot
 decoder =
@@ -116,15 +121,32 @@ decoder =
         |> Decode.andThen
             (\found ->
                 if found == version then
-                    bodyDecoder
+                    bodyDecoderV3
+
+                else if found == 2 then
+                    bodyDecoderV2
 
                 else
                     Decode.fail ("unsupported voyage snapshot version " ++ String.fromInt found)
             )
 
 
-bodyDecoder : Decoder VoyageSnapshot
-bodyDecoder =
+bodyDecoderV2 : Decoder VoyageSnapshot
+bodyDecoderV2 =
+    bodyDecoderBase
+        |> custom (Decode.succeed [])
+        |> custom (Decode.succeed Trading.empty)
+
+
+bodyDecoderV3 : Decoder VoyageSnapshot
+bodyDecoderV3 =
+    bodyDecoderBase
+        |> required "builtPlots" (Decode.list builtPlotDecoder)
+        |> required "trading" tradingDecoder
+
+
+bodyDecoderBase : Decoder (List { plotId : String, ldraw : String } -> Trading.TradingState -> VoyageSnapshot)
+bodyDecoderBase =
     Decode.succeed VoyageSnapshot
         |> required "courseId" Decode.string
         |> required "simTime" Decode.float
@@ -142,6 +164,53 @@ bodyDecoder =
         |> required "shipsSunk" Decode.int
         |> required "coins" Decode.int
         |> required "difficulty" difficultyDecoder
+
+
+encodeBuiltPlot : { plotId : String, ldraw : String } -> Encode.Value
+encodeBuiltPlot plot =
+    Encode.object
+        [ ( "plotId", Encode.string plot.plotId )
+        , ( "ldraw", Encode.string plot.ldraw )
+        ]
+
+
+builtPlotDecoder : Decoder { plotId : String, ldraw : String }
+builtPlotDecoder =
+    Decode.map2 (\plotId ldraw -> { plotId = plotId, ldraw = ldraw })
+        (Decode.field "plotId" Decode.string)
+        (Decode.field "ldraw" Decode.string)
+
+
+encodeTrading : Trading.TradingState -> Encode.Value
+encodeTrading trading =
+    Encode.object
+        [ ( "cargo", encodeCargo trading.cargo )
+        ]
+
+
+tradingDecoder : Decoder Trading.TradingState
+tradingDecoder =
+    Decode.map Trading.TradingState
+        (Decode.field "cargo" cargoDecoder)
+
+
+encodeCargo : Trading.Cargo -> Encode.Value
+encodeCargo cargo =
+    Encode.object
+        [ ( "timber", Encode.int cargo.timber )
+        , ( "spice", Encode.int cargo.spice )
+        , ( "fish", Encode.int cargo.fish )
+        , ( "stone", Encode.int cargo.stone )
+        ]
+
+
+cargoDecoder : Decoder Trading.Cargo
+cargoDecoder =
+    Decode.map4 Trading.Cargo
+        (Decode.field "timber" Decode.int)
+        (Decode.field "spice" Decode.int)
+        (Decode.field "fish" Decode.int)
+        (Decode.field "stone" Decode.int)
 
 
 {-| Decode one field and feed it to the decoder built so far.

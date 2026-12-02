@@ -6,13 +6,18 @@ module Sails.Editor exposing
     , baseIntact
     , baseOf
     , bases
+    , brickCount
     , defaultColour
     , dropMatrix
     , firstShip
     , isBasePlacement
+    , isFoundation
     , palette
     , partCategories
     , parts
+    , plotBase
+    , plotBoundsCheck
+    , plotPartCategories
     , standsOnSomething
     )
 
@@ -202,6 +207,47 @@ parts =
     List.concatMap .parts partCategories
 
 
+{-| The parts available in island plot building mode: architectural bricks,
+plates, slopes, tiles, and connectors, excluding ship-only parts (masts, sails,
+cannons, ship's wheel, bow wing).
+-}
+plotPartCategories : List PartCategory
+plotPartCategories =
+    let
+        shipOnlyFiles =
+            Set.fromList [ "3957a.dat", "43888.dat", "2335.dat", "32828.dat", "3829c01.dat", "51739.dat" ]
+
+        renameCategory cat =
+            if cat.titleEn == "Hull bricks" then
+                { cat | titleEn = "Bricks", titleFi = "Palikat" }
+
+            else if cat.titleEn == "Hull slopes" then
+                { cat | titleEn = "Slopes", titleFi = "Viisteet" }
+
+            else if cat.titleEn == "Deck tiles" then
+                { cat | titleEn = "Tiles", titleFi = "Laatat" }
+
+            else if cat.titleEn == "Masts, sails and fittings" then
+                { cat | titleEn = "Details", titleFi = "Yksityiskohdat" }
+
+            else
+                cat
+    in
+    partCategories
+        |> List.filterMap
+            (\cat ->
+                let
+                    filtered =
+                        List.filter (\p -> not (Set.member p.file shipOnlyFiles)) cat.parts
+                in
+                if List.isEmpty filtered then
+                    Nothing
+
+                else
+                    Just (renameCategory { cat | parts = filtered })
+            )
+
+
 part : String -> String -> String -> PartEntry
 part file nameEn nameFi =
     { file = file, nameEn = nameEn, nameFi = nameFi }
@@ -358,6 +404,89 @@ baseIntact base doc =
 isBasePlacement : Base -> Placement -> Bool
 isBasePlacement base placement =
     String.toLower (String.trim placement.part) == String.toLower base.submodel
+
+
+{-| The 8x8 stud locked foundation baseplate starter for island plot building.
+-}
+plotBase : Base
+plotBase =
+    let
+        ldrText =
+            String.join "\n"
+                [ "0 FILE main.ldr"
+                , "0 Name: Plot 8x8"
+                , "1 16 0 0 0 1 0 0 0 1 0 0 0 1 plot-foundation.ldr"
+                , "0 NOFILE"
+                , "0 FILE plot-foundation.ldr"
+                , "0 Name: Plot Foundation 8x8"
+                , "1 19 0 0 0 1 0 0 0 1 0 0 0 1 41539.dat"
+                , "0 NOFILE"
+                ]
+    in
+    { id = "plot-8x8"
+    , nameEn = "Plot 8 x 8"
+    , nameFi = "Tontti 8 x 8"
+    , submodel = "plot-foundation.ldr"
+    , partCount = 1
+    , document = Document.parse ldrText
+    }
+
+
+{-| Whether a main-model placement is the locked 8x8 plot foundation submodel.
+-}
+isFoundation : Placement -> Bool
+isFoundation placement =
+    isBasePlacement plotBase placement
+
+
+{-| Count of player-placed bricks in a plot document (non-foundation main
+placements, where each placed brick costs 1 gold coin).
+-}
+brickCount : Document -> Int
+brickCount doc =
+    Document.mainPlacements doc
+        |> List.filter (not << isFoundation)
+        |> List.length
+
+
+{-| Check whether all non-foundation placements in `doc` fit within the plot's
+stud footprint (centred at origin, e.g. 8x8 studs = ±80 LDU) and plate height
+limit (`maxHeightPlates`, 1 plate = 8 LDU, LDraw -Y up).
+-}
+plotBoundsCheck : { footprintStuds : ( Int, Int ), maxHeightPlates : Int } -> Document -> { outOfFootprint : Bool, tooTall : Bool }
+plotBoundsCheck bounds doc =
+    let
+        halfX =
+            toFloat (Tuple.first bounds.footprintStuds) * 10.0 + 0.5
+
+        halfZ =
+            toFloat (Tuple.second bounds.footprintStuds) * 10.0 + 0.5
+
+        minAllowedY =
+            -(toFloat bounds.maxHeightPlates * 8.0) - 4.5
+
+        boxes =
+            Document.mainPlacements doc
+                |> List.filter (not << isFoundation)
+                |> List.concatMap (worldParts doc)
+                |> List.filterMap worldBox
+
+        outsideFootprint box =
+            Vec3.getX box.min
+                < -halfX
+                || Vec3.getX box.max
+                > halfX
+                || Vec3.getZ box.min
+                < -halfZ
+                || Vec3.getZ box.max
+                > halfZ
+
+        exceedsHeight box =
+            Vec3.getY box.min < minAllowedY || Vec3.getY box.max > 0.5
+    in
+    { outOfFootprint = List.any outsideFootprint boxes
+    , tooTall = List.any exceedsHeight boxes
+    }
 
 
 

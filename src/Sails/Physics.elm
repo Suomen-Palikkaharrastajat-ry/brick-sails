@@ -36,6 +36,7 @@ module Sails.Physics exposing
     , fireTowardsFrom
     , flownOn
     , grassHeight
+    , harbourAt
     , harbourRadius
     , helmCurve
     , horizontalDistance
@@ -975,6 +976,15 @@ roughSeaStrain sea time boat state =
 
 
 -- PROGRESS
+
+
+{-| Find any harbour (visited or unvisited) whose radius contains the boat.
+-}
+harbourAt : Course -> SailingState -> Maybe Waypoint
+harbourAt course state =
+    course.waypoints
+        |> List.filter (\wp -> horizontalDistance state.position wp.position <= wp.radius)
+        |> List.head
 
 
 {-| Find an unvisited harbour whose radius contains the boat.

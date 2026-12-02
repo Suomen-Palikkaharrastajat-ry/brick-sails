@@ -493,6 +493,17 @@ fence =
     ]
 
 
+{-| A 4-corner stud frame marking a 4 x 4 stud buildable plot.
+-}
+plotMarker : List Brick
+plotMarker =
+    [ put 71 ( -30, -8, -30 ) "3024.dat"
+    , put 71 ( 30, -8, -30 ) "3024.dat"
+    , put 71 ( -30, -8, 30 ) "3024.dat"
+    , put 71 ( 30, -8, 30 ) "3024.dat"
+    ]
+
+
 
 -- HOUSES
 
@@ -1122,6 +1133,7 @@ sourcesFor snow =
            , model "dec:lamp" lampPost
            , model "dec:tile" pathTile
            , model "dec:fence" fence
+           , model "dec:plot" plotMarker
            , model "dec:lighthouse" lighthouse
            , model "dec:cairn" cairn
            ]
@@ -1259,6 +1271,9 @@ proxyOf name =
 
         [ "dec", "tile" ] ->
             [ box 16 ( 0, lu 8 ) ( lu 80, lu 40 ) 0 ]
+
+        [ "dec", "plot" ] ->
+            [ box 71 ( 0, lu 8 ) ( lu 80, lu 80 ) 0 ]
 
         [ "rock" ] ->
             [ box 72 ( 0, lu 24 ) ( lu 80, lu 40 ) 0

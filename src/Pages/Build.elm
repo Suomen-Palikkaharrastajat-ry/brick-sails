@@ -1,16 +1,23 @@
 module Pages.Build exposing
-    ( BuilderTab(..)
+    ( BuilderMode(..)
+    , BuilderTab(..)
+    , Config
     , Modal(..)
     , Model
     , Msg(..)
     , Outcome(..)
+    , PlotCheck(..)
+    , PlotConfig
     , ShipCheck(..)
     , StepSize
     , document
     , history
     , hullLocked
     , init
+    , initPlot
     , modalKeyDecoder
+    , netCost
+    , plotChecks
     , previewRequests
     , resize
     , setHistory
@@ -131,6 +138,37 @@ type Modal
     = ShareModal
 
 
+{-| Configuration passed when opening the builder.
+-}
+type alias Config =
+    { ldrawBase : String
+    , ldrawFallbackBase : String
+    , supportsPointerEvents : Bool
+    , language : Language
+    , width : Int
+    , height : Int
+    }
+
+
+{-| Configuration for building on an island plot (`1 coin = 1 brick`).
+-}
+type alias PlotConfig =
+    { plotId : String
+    , budgetCoins : Int
+    , existingBricks : Int
+    , footprintStuds : ( Int, Int )
+    , maxHeightPlates : Int
+    }
+
+
+{-| Whether the builder is editing a ship on a starter hull or a building on
+an island plot.
+-}
+type BuilderMode
+    = ShipMode Base
+    | PlotMode PlotConfig
+
+
 {-| Editor state: the studio, the hull it stands on (locked while it is still
 one grouped piece, see `hullLocked`), the colour for new parts, the part
 pictures received so far (by `PartCard.thumbnailKey`), the active drawer tab (`catalogOpen` and `hullsOpen`
@@ -158,6 +196,7 @@ moves take (`StepSize`), back to `Stud` whenever the mode closes.
 -}
 type alias Model =
     { studio : Core.Model
+    , mode : BuilderMode
     , base : Base
     , colour : Int
     , language : Language
@@ -265,11 +304,36 @@ type Outcome
 document, or a build made on it earlier).
 -}
 init :
-    { ldrawBase : String, ldrawFallbackBase : String, supportsPointerEvents : Bool, language : Language, width : Int, height : Int }
+    Config
     -> Base
     -> Document
     -> ( Model, Cmd Msg )
 init config base doc =
+    initWithMode config (ShipMode base) base doc
+
+
+{-| Open the editor in island plot mode on an 8x8 locked foundation baseplate,
+starting from `maybeDoc` (or an empty foundation when `Nothing`).
+-}
+initPlot :
+    Config
+    -> PlotConfig
+    -> Maybe Document
+    -> ( Model, Cmd Msg )
+initPlot config plotConfig maybeDoc =
+    initWithMode config
+        (PlotMode plotConfig)
+        Editor.plotBase
+        (Maybe.withDefault Editor.plotBase.document maybeDoc)
+
+
+initWithMode :
+    Config
+    -> BuilderMode
+    -> Base
+    -> Document
+    -> ( Model, Cmd Msg )
+initWithMode config mode base doc =
     let
         ( studio, studioCmd ) =
             Core.init
@@ -299,6 +363,7 @@ init config base doc =
 
         model =
             { studio = fittedStudio
+            , mode = mode
             , base = base
             , colour = Editor.defaultColour
             , language = config.language
@@ -313,7 +378,13 @@ init config base doc =
             , pasteText = ""
             , pasteError = Nothing
             , activePart = "3001.dat"
-            , recentParts = initialRecentParts
+            , recentParts =
+                case mode of
+                    PlotMode _ ->
+                        initialPlotRecentParts
+
+                    ShipMode _ ->
+                        initialRecentParts
             , dockResolver = PartLoading.resolverFromFlags config
             , dockParts = Resolve.initCache
             , dockScene = Nothing
@@ -347,7 +418,12 @@ init config base doc =
 
         -- The hull pictures are asked for as soon as the hulls are known, not
         -- only when the drawer opens, so the cards are live when it does.
-        , sendPreviewRequests docked
+        , case mode of
+            ShipMode _ ->
+                sendPreviewRequests docked
+
+            PlotMode _ ->
+                Cmd.none
         , requestThumbnails docked
         , Task.perform ClockTick Time.now
         ]
@@ -442,6 +518,28 @@ plate, a slope, a deck tile, a mast, a sail and a cannon.
 initialRecentParts : List String
 initialRecentParts =
     [ "3001.dat", "3020.dat", "3039.dat", "3068b.dat", "3957a.dat", "2335.dat", "32828.dat" ]
+
+
+{-| The parts of the palette row in plot building mode (architectural bricks,
+plates, slopes and tiles, without masts, sails or cannons).
+-}
+initialPlotRecentParts : List String
+initialPlotRecentParts =
+    [ "3001.dat", "3004.dat", "3020.dat", "3039.dat", "3068b.dat", "3005.dat", "3022.dat" ]
+
+
+{-| Net brick cost in gold coins (`1 brick = 1 coin`) relative to the plot's
+existing bricks. Negative when bricks are removed from an existing building
+(refund). Always `0` in `ShipMode`.
+-}
+netCost : Model -> Int
+netCost model =
+    case model.mode of
+        ShipMode _ ->
+            0
+
+        PlotMode plot ->
+            Editor.brickCount (Core.getDocument model.studio) - plot.existingBricks
 
 
 {-| How many parts the palette row shows.
@@ -933,11 +1031,28 @@ updateModel msg model =
             ( { model | studio = studio }, Cmd.map StudioMsg cmd, Stay )
 
         Finish ->
-            let
-                ( saved, saveCmd ) =
-                    saveSnapshot model
-            in
-            ( saved, saveCmd, Finished (Core.getDocument model.studio) )
+            case model.mode of
+                PlotMode plot ->
+                    let
+                        checks =
+                            plotChecks plot (Core.getDocument model.studio)
+                    in
+                    if not (List.isEmpty checks) then
+                        ( { model | notice = Just (plotBlockedText model.language checks) }, Cmd.none, Stay )
+
+                    else
+                        let
+                            ( saved, saveCmd ) =
+                                saveSnapshot model
+                        in
+                        ( saved, saveCmd, Finished (Core.getDocument model.studio) )
+
+                ShipMode _ ->
+                    let
+                        ( saved, saveCmd ) =
+                            saveSnapshot model
+                    in
+                    ( saved, saveCmd, Finished (Core.getDocument model.studio) )
 
         Leave ->
             ( model, Cmd.none, Quit )
@@ -1155,16 +1270,34 @@ first, so it stays in the history.
 openDecoded : Ingest.DecodedShip -> Model -> ( Model, Cmd Msg )
 openDecoded decoded model =
     let
-        newBase =
-            Editor.baseOf decoded.document |> Maybe.withDefault model.base
+        proceed () =
+            let
+                newBase =
+                    case model.mode of
+                        PlotMode _ ->
+                            Editor.plotBase
 
-        ( saved, saveCmd ) =
-            saveSnapshot model
+                        ShipMode _ ->
+                            Editor.baseOf decoded.document |> Maybe.withDefault model.base
 
-        ( loaded, loadCmd ) =
-            loadBuild newBase decoded.document { saved | pasteText = "", pasteError = Nothing }
+                ( saved, saveCmd ) =
+                    saveSnapshot model
+
+                ( loaded, loadCmd ) =
+                    loadBuild newBase decoded.document { saved | pasteText = "", pasteError = Nothing }
+            in
+            ( loaded, Cmd.batch [ saveCmd, loadCmd ] )
     in
-    ( loaded, Cmd.batch [ saveCmd, loadCmd ] )
+    case model.mode of
+        PlotMode plot ->
+            if Editor.brickCount decoded.document - plot.existingBricks > plot.budgetCoins then
+                ( { model | pasteError = Just (budgetExceededText model.language plot) }, Cmd.none )
+
+            else
+                proceed ()
+
+        ShipMode _ ->
+            proceed ()
 
 
 {-| Open a scanned QR code (`Sails.QrShare.parseScanned`): a ship build link
@@ -1329,7 +1462,7 @@ runCoreEvents =
 
 
 {-| Run a studio step; when `guarded`, drop it if it would split the locked
-hull (`runCore`).
+hull/foundation (`runCore`) or exceed the plot coin budget (`PlotMode`).
 -}
 runStudio : Bool -> (Core.Model -> ( Core.Model, Cmd Core.Msg, List Core.Event )) -> Model -> ( Model, Cmd Msg, List Core.Event )
 runStudio guarded step model =
@@ -1337,19 +1470,47 @@ runStudio guarded step model =
         ( studio, cmd, events ) =
             step model.studio
 
-        isAllowed =
+        hullOK =
             not guarded
                 || not (hullLocked model)
                 || Editor.baseIntact model.base (Core.getDocument studio)
+
+        budgetError =
+            if not guarded then
+                Nothing
+
+            else
+                case model.mode of
+                    ShipMode _ ->
+                        Nothing
+
+                    PlotMode plot ->
+                        let
+                            beforeCost =
+                                Editor.brickCount (Core.getDocument model.studio) - plot.existingBricks
+
+                            afterCost =
+                                Editor.brickCount (Core.getDocument studio) - plot.existingBricks
+                        in
+                        if afterCost > plot.budgetCoins && afterCost > beforeCost then
+                            Just (budgetExceededText model.language plot)
+
+                        else
+                            Nothing
     in
-    if isAllowed then
-        ( { model | studio = studio }
-        , Cmd.batch (Cmd.map StudioMsg cmd :: List.map eventCmd events)
-        , events
-        )
+    if not hullOK then
+        ( { model | notice = Just (keepBaseText model.language) }, Cmd.none, [] )
 
     else
-        ( { model | notice = Just (keepBaseText model.language) }, Cmd.none, [] )
+        case budgetError of
+            Just err ->
+                ( { model | notice = Just err }, Cmd.none, [] )
+
+            Nothing ->
+                ( { model | studio = studio }
+                , Cmd.batch (Cmd.map StudioMsg cmd :: List.map eventCmd events)
+                , events
+                )
 
 
 {-| Whether a studio event is a double-click on the canvas.
@@ -1470,14 +1631,19 @@ hull into its bricks.
 -}
 releasesHull : Core.Msg -> Model -> Bool
 releasesHull msg model =
-    case msg of
-        Core.ToggleGroupLock ->
-            Core.groupLock model.studio
-                == Core.GroupLockLocked
-                && baseSelected model
-
-        _ ->
+    case model.mode of
+        PlotMode _ ->
             False
+
+        ShipMode _ ->
+            case msg of
+                Core.ToggleGroupLock ->
+                    Core.groupLock model.studio
+                        == Core.GroupLockLocked
+                        && baseSelected model
+
+                _ ->
+                    False
 
 
 {-| Whether `placement` is the locked starter hull (the reference to the
@@ -1648,7 +1814,7 @@ view model =
             ]
         , topBar model
         , noticeView model
-        , shipChecksView model
+        , checksView model
         , bottomPanel model
         ]
 
@@ -1725,6 +1891,66 @@ topBar model =
                        )
                 )
                 [ icon |> FeatherIcons.withSize 18 |> FeatherIcons.toHtml [] ]
+
+        finishDisabled =
+            case model.mode of
+                PlotMode plot ->
+                    not (List.isEmpty (plotChecks plot (Core.getDocument model.studio)))
+
+                ShipMode _ ->
+                    False
+
+        finishLabel =
+            case model.mode of
+                PlotMode _ ->
+                    tr lang "Finish building" "Valmis"
+
+                ShipMode _ ->
+                    tr lang "To the shipyard" "Telakalle"
+
+        fitLabel =
+            case model.mode of
+                PlotMode _ ->
+                    tr lang "Show the whole build" "Näytä koko rakennelma"
+
+                ShipMode _ ->
+                    tr lang "Show the whole ship" "Näytä koko laiva"
+
+        centerContent =
+            case model.mode of
+                ShipMode _ ->
+                    [ tabBtn BasesTab "data-hulls-toggle" (tr lang "Starter hulls" "Aloitusrungot") FeatherIcons.anchor
+                    , tabBtn ShareTab "data-share-toggle" (T.shareTab lang) FeatherIcons.share2
+                    , tabBtn ReviewTab "data-review-toggle" (tr lang "Evaluation" "Arviointi") FeatherIcons.award
+                    ]
+
+                PlotMode plot ->
+                    let
+                        cost =
+                            netCost model
+
+                        badgeText =
+                            tr lang
+                                ("Coins: " ++ String.fromInt cost ++ " / " ++ String.fromInt plot.budgetCoins ++ " (1 brick = 1 coin)")
+                                ("Kolikot: " ++ String.fromInt cost ++ " / " ++ String.fromInt plot.budgetCoins ++ " (1 palikka = 1 kolikko)")
+                    in
+                    [ div
+                        [ Attr.attribute "data-testid" "plot-coins-badge"
+                        , Attr.style "display" "inline-flex"
+                        , Attr.style "align-items" "center"
+                        , Attr.style "padding" "6px 12px"
+                        , Attr.style "border-radius" "12px"
+                        , Attr.style "background" "rgba(15, 23, 42, 0.88)"
+                        , Attr.style "border" "1px solid rgba(250, 204, 21, 0.45)"
+                        , Attr.style "color" Brand.legoYellow
+                        , Attr.style "font-size" "13px"
+                        , Attr.style "font-weight" "700"
+                        , Attr.style "white-space" "nowrap"
+                        , Attr.style "pointer-events" "auto"
+                        ]
+                        [ text badgeText ]
+                    , tabBtn ShareTab "data-share-toggle" (T.shareTab lang) FeatherIcons.share2
+                    ]
     in
     div
         [ Attr.attribute "data-testid" "builder-topbar"
@@ -1741,13 +1967,26 @@ topBar model =
         , Attr.style "pointer-events" "none"
         ]
         [ button
-            (buttonStyle True
+            (buttonStyle (not finishDisabled)
                 ++ [ onClick Finish
-                   , Attr.style "background" Brand.legoYellow
-                   , Attr.style "color" Brand.legoBlack
+                   , Attr.disabled finishDisabled
+                   , Attr.style "background"
+                        (if finishDisabled then
+                            "rgba(15, 23, 42, 0.6)"
+
+                         else
+                            Brand.legoYellow
+                        )
+                   , Attr.style "color"
+                        (if finishDisabled then
+                            "#64748b"
+
+                         else
+                            Brand.legoBlack
+                        )
                    , Attr.style "border" "none"
-                   , Attr.attribute "aria-label" (tr lang "To the shipyard" "Telakalle")
-                   , Attr.title (tr lang "To the shipyard" "Telakalle")
+                   , Attr.attribute "aria-label" finishLabel
+                   , Attr.title finishLabel
                    ]
             )
             [ FeatherIcons.check |> FeatherIcons.withSize 20 |> FeatherIcons.toHtml [] ]
@@ -1762,12 +2001,9 @@ topBar model =
             , Attr.style "overflow-x" "auto"
             , Attr.style "overflow-y" "hidden"
             ]
-            [ tabBtn BasesTab "data-hulls-toggle" (tr lang "Starter hulls" "Aloitusrungot") FeatherIcons.anchor
-            , tabBtn ShareTab "data-share-toggle" (T.shareTab lang) FeatherIcons.share2
-            , tabBtn ReviewTab "data-review-toggle" (tr lang "Evaluation" "Arviointi") FeatherIcons.award
-            ]
+            centerContent
         , div [ Attr.style "margin-left" "auto", Attr.style "display" "flex", Attr.style "align-items" "center", Attr.style "gap" "4px" ]
-            [ iconButton (tr lang "Show the whole ship" "Näytä koko laiva") FeatherIcons.maximize (Just FitView)
+            [ iconButton fitLabel FeatherIcons.maximize (Just FitView)
             ]
         ]
 
@@ -2458,7 +2694,13 @@ catalogView model =
                     []
                 ]
             , div [ Attr.style "display" "flex", Attr.style "flex-direction" "column", Attr.style "gap" "16px" ]
-                (Editor.partCategories
+                ((case model.mode of
+                    PlotMode _ ->
+                        Editor.plotPartCategories
+
+                    ShipMode _ ->
+                        Editor.partCategories
+                 )
                     |> List.filter (\category -> not (List.isEmpty (matching category)))
                     |> List.map section
                 )
@@ -3006,6 +3248,129 @@ shipCheckText lang check =
             , detail = tr lang "Put each sail on the deck or a mast so it has something to stand on." "Aseta jokainen purje kannelle tai mastoon, että sillä on tuki."
             , button = ""
             }
+
+
+{-| What a plot build violates: bricks outside the plot's stud footprint, or
+stacked above `maxHeightPlates`.
+-}
+type PlotCheck
+    = OutOfFootprint
+    | TooTall
+
+
+{-| Check whether all non-foundation placements stay within the plot's
+footprint and height limit.
+-}
+plotChecks : PlotConfig -> Document -> List PlotCheck
+plotChecks plot doc =
+    let
+        bounds =
+            Editor.plotBoundsCheck
+                { footprintStuds = plot.footprintStuds
+                , maxHeightPlates = plot.maxHeightPlates
+                }
+                doc
+    in
+    List.filterMap identity
+        [ if bounds.outOfFootprint then
+            Just OutOfFootprint
+
+          else
+            Nothing
+        , if bounds.tooTall then
+            Just TooTall
+
+          else
+            Nothing
+        ]
+
+
+checksView : Model -> Html Msg
+checksView model =
+    case model.mode of
+        ShipMode _ ->
+            shipChecksView model
+
+        PlotMode plot ->
+            plotChecksView model plot
+
+
+plotChecksView : Model -> PlotConfig -> Html Msg
+plotChecksView model plot =
+    let
+        checks =
+            plotChecks plot (Core.getDocument model.studio)
+    in
+    if List.isEmpty checks then
+        text ""
+
+    else
+        div
+            [ Attr.attribute "data-testid" "builder-plot-checks"
+            , Attr.attribute "role" "status"
+            , Attr.style "position" "absolute"
+            , Attr.style "left" "max(8px, env(safe-area-inset-left))"
+            , Attr.style "top" (px (canvasHeight model - 8))
+            , Attr.style "transform" "translateY(-100%)"
+            , Attr.style "z-index" "20"
+            , Attr.style "display" "flex"
+            , Attr.style "flex-direction" "column"
+            , Attr.style "align-items" "flex-start"
+            , Attr.style "gap" "6px"
+            , Attr.style "max-width" "calc(100% - 16px)"
+            , Attr.style "pointer-events" "none"
+            ]
+            (List.map (plotCheckRow model.language plot) checks)
+
+
+plotCheckRow : Language -> PlotConfig -> PlotCheck -> Html Msg
+plotCheckRow lang plot check =
+    let
+        label =
+            case check of
+                OutOfFootprint ->
+                    let
+                        ( sx, sz ) =
+                            plot.footprintStuds
+                    in
+                    tr lang
+                        ("Outside the " ++ String.fromInt sx ++ "×" ++ String.fromInt sz ++ " plot boundary.")
+                        ("Tontin " ++ String.fromInt sx ++ "×" ++ String.fromInt sz ++ " rajan ulkopuolella.")
+
+                TooTall ->
+                    tr lang
+                        ("Above the " ++ String.fromInt plot.maxHeightPlates ++ "-plate height limit.")
+                        ("Yli " ++ String.fromInt plot.maxHeightPlates ++ " levyn korkeusrajan.")
+    in
+    div
+        [ Attr.attribute "data-testid"
+            (case check of
+                OutOfFootprint ->
+                    "builder-plot-check-footprint"
+
+                TooTall ->
+                    "builder-plot-check-height"
+            )
+        , Attr.style "display" "flex"
+        , Attr.style "align-items" "center"
+        , Attr.style "gap" "8px"
+        , Attr.style "padding" "6px 10px"
+        , Attr.style "border-radius" "10px"
+        , Attr.style "background" "rgba(15, 23, 42, 0.88)"
+        , Attr.style "border" "1px solid rgba(239, 68, 68, 0.7)"
+        , Attr.style "font-size" "13px"
+        , Attr.style "color" "#fecaca"
+        ]
+        [ span
+            [ Attr.style "width" "8px"
+            , Attr.style "height" "8px"
+            , Attr.style "border-radius" "50%"
+            , Attr.style "flex-shrink" "0"
+            , Attr.style "background" "#ef4444"
+            ]
+            []
+        , span [] [ text label ]
+        ]
 
 
 {-| The builder's prompts for `shipChecks`, at the bottom left of the 3D
@@ -3731,6 +4096,22 @@ keepBaseText lang =
 keepBaseColours : Language -> String
 keepBaseColours lang =
     tr lang "The hull keeps its colours. Pick a part you added to colour it." "Runko pitää värinsä. Valitse lisäämäsi osa värittääksesi sen."
+
+
+budgetExceededText : Language -> PlotConfig -> String
+budgetExceededText lang plot =
+    tr lang
+        ("Not enough coins! Budget: " ++ String.fromInt plot.budgetCoins ++ " (1 brick = 1 coin).")
+        ("Kolikot eivät riitä! Budjetti: " ++ String.fromInt plot.budgetCoins ++ " (1 palikka = 1 kolikko).")
+
+
+plotBlockedText : Language -> List PlotCheck -> String
+plotBlockedText lang checks =
+    if List.member OutOfFootprint checks then
+        tr lang "Move all bricks inside the plot boundary before finishing." "Siirrä kaikki palikat tontin sisäpuolelle ennen lopettamista."
+
+    else
+        tr lang "Lower bricks within the plot height limit before finishing." "Madalla rakennelma korkeusrajan alle ennen lopettamista."
 
 
 tr : Language -> String -> String -> String

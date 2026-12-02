@@ -7,6 +7,7 @@ trip, and text that is not a saved game is not read as one.
 import Expect
 import Sails.Difficulty exposing (Difficulty(..))
 import Sails.SavedGame as SavedGame
+import Sails.Trading as Trading
 import Sails.VoyageSnapshot exposing (VoyageSnapshot)
 import Test exposing (Test, describe, test)
 
@@ -29,6 +30,8 @@ sample =
     , shipsSunk = 2
     , coins = 42
     , difficulty = FewHostile
+    , builtPlots = []
+    , trading = Trading.empty
     }
 
 

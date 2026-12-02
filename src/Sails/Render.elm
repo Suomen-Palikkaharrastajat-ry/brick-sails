@@ -190,13 +190,13 @@ propDetailOptions name =
 
     else if String.startsWith "dec:" name then
         -- Island dressing stands on the ground: no undersides, box studs,
-        -- and edge lines only on destructible buildings (static dressing is
-        -- merged without edges).
+        -- and edge lines only on destructible buildings and plot markers
+        -- (static dressing is merged without edges).
         { flipYZ = True
         , trackInherit = True
         , studs = Geometry.BoxStuds
         , includeHollows = False
-        , includeLines = Structures.kindOfProp name /= Nothing
+        , includeLines = name == "dec:plot" || Structures.kindOfProp name /= Nothing
         , includeConditionals = False
         }
 
@@ -1356,7 +1356,12 @@ islandEntities inView ctx pv draw props _ islandMeshes =
                             []
 
                         else if inView placed.centre placed.radius then
-                            draw.prop placed.item.prop placed.model placed.tint
+                            case placed.customProp of
+                                Just custom ->
+                                    BrickProps.draw pv placed.model placed.tint (edgeWidthAt ctx (Mat4.transform placed.model (vec3 0 0 0))) custom
+
+                                Nothing ->
+                                    draw.prop placed.item.prop placed.model placed.tint
 
                         else
                             []
@@ -1405,7 +1410,7 @@ islandEntities inView ctx pv draw props _ islandMeshes =
 
                                         destructibleEntities =
                                             entry.placed
-                                                |> List.filter (\p -> Structures.kindOfProp p.item.prop /= Nothing)
+                                                |> List.filter (\p -> p.customProp /= Nothing || Structures.kindOfProp p.item.prop /= Nothing)
                                                 |> List.concatMap drawItem
                                     in
                                     staticEntities ++ smallEntities ++ destructibleEntities

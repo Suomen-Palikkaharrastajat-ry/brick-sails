@@ -33,6 +33,7 @@ module Sails.LandParty exposing
     , landingSeconds
     , landingShare
     , landingSite
+    , nearbyPlot
     , newBand
     , pirateDelay
     , pirateLanding
@@ -299,6 +300,42 @@ startReturn isl boat shore =
 returned : Shore -> Bool
 returned shore =
     shore.stage == Returning && flatDistance shore.position shore.returnTo <= 1.0e-6
+
+
+{-| How near (m, flat) the party on foot must be to a buildable plot to open
+the plot builder.
+-}
+plotReach : Float
+plotReach =
+    2.8
+
+
+{-| The nearest buildable plot within `plotReach` of the party while it is
+`OnFoot`, or `Nothing` while landing, returning, or farther away.
+-}
+nearbyPlot : List Dressing.PlotPlan -> Shore -> Maybe Dressing.PlotPlan
+nearbyPlot plots shore =
+    if shore.stage /= OnFoot then
+        Nothing
+
+    else
+        plots
+            |> List.filter (\p -> p.island == shore.island)
+            |> List.filterMap
+                (\p ->
+                    let
+                        dist =
+                            flatDistance shore.position (vec3 p.spot.x p.spot.y p.spot.z)
+                    in
+                    if dist <= plotReach then
+                        Just ( dist, p )
+
+                    else
+                        Nothing
+                )
+            |> List.sortBy Tuple.first
+            |> List.head
+            |> Maybe.map Tuple.second
 
 
 flatDistance : Vec3 -> Vec3 -> Float
@@ -712,7 +749,7 @@ landTreasureSpot m =
         seed =
             Random.initialSeed (round (isl.x * 64) * 7919 + round (isl.z * 64) * 104729)
 
-        spotGen =
+        spotGen snapCardinal =
             Random.map2
                 (\a u ->
                     let
@@ -720,7 +757,7 @@ landTreasureSpot m =
                             sqrt (lo * lo + u * (hi * hi - lo * lo))
 
                         bearing =
-                            if narrow then
+                            if narrow && snapCardinal then
                                 90 * toFloat (round (a / 90))
 
                             else
@@ -738,7 +775,14 @@ landTreasureSpot m =
 
         -- The first spot apart, so the pick below never needs a default.
         ( ( first, rest ), _ ) =
-            Random.step (Random.pair spotGen (Random.list (landTreasureTries - 1) spotGen)) seed
+            Random.step
+                (Random.map3
+                    (\head cardinalTail freeTail -> ( head, cardinalTail ++ freeTail ))
+                    (spotGen True)
+                    (Random.list (landTreasureTries // 2 - 1) (spotGen True))
+                    (Random.list (landTreasureTries - landTreasureTries // 2) (spotGen False))
+                )
+                seed
 
         xHalfSize =
             ( 30 * Scenery.metersPerLdu, 30 * Scenery.metersPerLdu )

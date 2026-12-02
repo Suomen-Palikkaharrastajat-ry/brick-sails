@@ -15,6 +15,7 @@ import Sails.Archipelago as Archipelago
 import Sails.Boats as Boats
 import Sails.Difficulty exposing (Difficulty(..))
 import Sails.Hull as Hull
+import Sails.Trading as Trading
 import Sails.VoyageSnapshot exposing (VoyageSnapshot)
 import Test exposing (Test, describe, test)
 
@@ -56,6 +57,8 @@ sample =
     , shipsSunk = 2
     , coins = 42
     , difficulty = FewHostile
+    , builtPlots = []
+    , trading = Trading.empty
     }
 
 

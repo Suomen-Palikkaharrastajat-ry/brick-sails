@@ -69,9 +69,6 @@ problems arch plan =
         ( rIn, rOut ) =
             Dressing.grassBand isl
 
-        townBearings =
-            arch.towns |> List.filter (\t -> t.island == isl) |> List.map .bearing
-
         dockBearings =
             List.concatMap
                 (\r ->
@@ -106,6 +103,9 @@ problems arch plan =
                 |> List.filter (\it -> String.startsWith "dec:house" it.prop || String.startsWith "dec:hall" it.prop)
                 |> List.map (\it -> ( it.spot.x, it.spot.z ))
 
+        plotSpots =
+            List.map (\pl -> ( pl.spot.x, pl.spot.z )) plan.plots
+
         landmark =
             if isl.role == Hub then
                 Just ( isl.x + 0.2 * isl.radius, isl.z + 0.1 * isl.radius )
@@ -127,11 +127,6 @@ problems arch plan =
 
                   else
                     Nothing
-                , if List.any (\tb -> angleApart b tb < 30) townBearings then
-                    Just "within 30 degrees of a town"
-
-                  else
-                    Nothing
                 , if List.any (\db -> angleApart b db < 15) dockBearings then
                     Just "within 15 degrees of a dock"
 
@@ -139,6 +134,11 @@ problems arch plan =
                     Nothing
                 , if List.any (\h -> dist p h < 2.5) buildings then
                     Just "on a building"
+
+                  else
+                    Nothing
+                , if List.any (\pl -> dist p pl < 2.5) plotSpots then
+                    Just "on a plot"
 
                   else
                     Nothing
@@ -344,10 +344,10 @@ suite =
                             |> Set.size
                 in
                 Expect.equal [ True, True, True, True ] (List.map (\b -> kindsOf b >= 2) [ Farmland, Boreal, Desert, Fell ])
-        , test "every town has a hall, a tavern and four to six houses (two or more on the crowded hub)" <|
+        , test "harbour and hub islands have 1 dockhouse per pier, 2–3 plots (0–1 on treasure), and no full procedural towns" <|
             \_ ->
                 let
-                    towns =
+                    bad =
                         maps
                             |> List.concatMap
                                 (\m ->
@@ -356,34 +356,114 @@ suite =
                                             Archipelago.generate m
                                     in
                                     Dressing.plans arch
-                                        |> List.concatMap
+                                        |> List.filterMap
                                             (\p ->
-                                                case List.filter (\t -> t.island == p.island) arch.towns of
-                                                    [] ->
-                                                        []
+                                                let
+                                                    halls =
+                                                        List.length (List.filter (\it -> String.startsWith "dec:hall" it.prop) p.items)
 
-                                                    ts ->
-                                                        [ { halls = List.length (List.filter (\it -> String.startsWith "dec:hall" it.prop) p.items)
-                                                          , taverns = List.length (List.filter (\it -> String.startsWith "dec:house:tavern" it.prop) p.items)
-                                                          , houses = List.length (List.filter (\it -> String.startsWith "dec:house" it.prop) p.items)
-                                                          , towns = List.length ts
-                                                          , least =
-                                                                -- The hub's town is squeezed between its docks.
-                                                                if p.island.role == Hub then
-                                                                    2
+                                                    taverns =
+                                                        List.length (List.filter (\it -> String.startsWith "dec:house:tavern" it.prop) p.items)
 
-                                                                else
-                                                                    4
-                                                          , code = MapParams.toCode m ++ " " ++ String.fromInt p.index
-                                                          }
-                                                        ]
+                                                    cottages =
+                                                        List.length (List.filter (\it -> String.startsWith "dec:house:cottage" it.prop) p.items)
+
+                                                    plotItems =
+                                                        List.length (List.filter (\it -> it.prop == "dec:plot") p.items)
+
+                                                    plotCount =
+                                                        List.length p.plots
+
+                                                    ok =
+                                                        halls
+                                                            == 0
+                                                            && taverns
+                                                            == 0
+                                                            && plotItems
+                                                            == plotCount
+                                                            && (case p.island.role of
+                                                                    Hub ->
+                                                                        cottages >= 1 && plotCount >= 2 && plotCount <= 3
+
+                                                                    HarbourIsle ->
+                                                                        cottages >= 1 && plotCount >= 2 && plotCount <= 3
+
+                                                                    TreasureIsle ->
+                                                                        cottages == 0 && plotCount >= 0 && plotCount <= 1
+
+                                                                    Skerry ->
+                                                                        cottages == 0 && plotCount == 0
+                                                               )
+                                                in
+                                                if ok then
+                                                    Nothing
+
+                                                else
+                                                    Just (MapParams.toCode m ++ " island " ++ String.fromInt p.index ++ " cottages=" ++ String.fromInt cottages ++ " plots=" ++ String.fromInt plotCount)
                                             )
                                 )
-
-                    bad =
-                        List.filter (\t -> t.towns /= 1 || t.halls /= 1 || t.taverns /= 1 || t.houses < t.least || t.houses > 6) towns
                 in
-                Expect.equal [] (List.take 5 bad)
+                Expect.equal [] (List.take 10 bad)
+        , test "plots sit on flat Studded cells and do not overlap trees, rocks, or each other" <|
+            \_ ->
+                let
+                    bad =
+                        maps
+                            |> List.concatMap (\m -> Dressing.plans (Archipelago.generate m))
+                            |> List.concatMap
+                                (\plan ->
+                                    let
+                                        isl =
+                                            plan.island
+
+                                        grid =
+                                            IslandTemplates.gridFor isl
+                                                |> IslandGrid.toBrickGrid isl
+
+                                        halfSize =
+                                            ( 40 * Scenery.metersPerLdu, 40 * Scenery.metersPerLdu )
+
+                                        plotCheck pl =
+                                            let
+                                                s =
+                                                    pl.spot
+
+                                                flat =
+                                                    IslandGrid.isFlatFootprint isl grid halfSize s.bearing ( s.x, s.z )
+                                                        && (IslandGrid.surfaceAtWorld isl grid s.x s.z == Just IslandGrid.Studded)
+
+                                                treeHit =
+                                                    List.any (\( ts, _ ) -> dist ( s.x, s.z ) ( ts.x, ts.z ) < 2.5) plan.trees
+
+                                                rockHit =
+                                                    plan.items
+                                                        |> List.filter (\it -> it.prop == "rock")
+                                                        |> List.any (\it -> dist ( s.x, s.z ) ( it.spot.x, it.spot.z ) < 2.5)
+
+                                                otherHit =
+                                                    plan.plots
+                                                        |> List.filter (\o -> o.id /= pl.id)
+                                                        |> List.any (\o -> dist ( s.x, s.z ) ( o.spot.x, o.spot.z ) < 3.0)
+                                            in
+                                            if not flat then
+                                                Just (pl.id ++ " not on flat Studded cells")
+
+                                            else if treeHit then
+                                                Just (pl.id ++ " overlaps tree")
+
+                                            else if rockHit then
+                                                Just (pl.id ++ " overlaps rock")
+
+                                            else if otherHit then
+                                                Just (pl.id ++ " overlaps another plot")
+
+                                            else
+                                                Nothing
+                                    in
+                                    List.filterMap plotCheck plan.plots
+                                )
+                in
+                Expect.equal [] (List.take 10 bad)
         , test "the decor models use only parts in the catalog" <|
             \_ ->
                 let

@@ -24,6 +24,7 @@ module Sails.Structures exposing
     , npcTarget
     , pierAims
     , recordHits
+    , registerBuiltPlot
     , rivalBuildings
     , rubble
     , standing
@@ -65,8 +66,9 @@ nearest building in reach on a rival faction's island (`npcTarget`).
 -}
 
 import Dict exposing (Dict)
+import Game.BrickProps as BrickProps
 import Math.Vector3 as Vec3 exposing (Vec3, vec3)
-import Sails.IslandDressing exposing (Item)
+import Sails.IslandDressing exposing (Item, PlotPlan)
 import Sails.IslandGrid as IslandGrid
 import Sails.IslandMesh as IslandMesh exposing (CourseMesh, IslandMeshes)
 import Sails.IslandTemplates as IslandTemplates
@@ -98,13 +100,14 @@ type Kind
     | Cairn
     | TownPier
     | HarbourPier
+    | BuiltPlot
 
 
 {-| Every kind, for tables and tests.
 -}
 kinds : List Kind
 kinds =
-    [ Cottage, TownHouse, LongHouse, Warehouse, Tavern, StoneHouse, TownHall, Barn, Fort, Lighthouse, Cairn, TownPier, HarbourPier ]
+    [ Cottage, TownHouse, LongHouse, Warehouse, Tavern, StoneHouse, TownHall, Barn, Fort, Lighthouse, Cairn, TownPier, HarbourPier, BuiltPlot ]
 
 
 {-| Cannon ball hits a structure of a kind takes before it falls: the
@@ -153,6 +156,9 @@ durability kind =
         HarbourPier ->
             4
 
+        BuiltPlot ->
+            3
+
 
 {-| A short name of a kind (for keys and tests).
 -}
@@ -198,6 +204,9 @@ kindName kind =
         HarbourPier ->
             "harbourPier"
 
+        BuiltPlot ->
+            "builtPlot"
+
 
 {-| The kind of structure a dressing prop (`Sails.IslandDressing.Item`'s
 `prop`) is, or Nothing for trees, rocks, fences and the other props that
@@ -237,6 +246,9 @@ kindOfProp prop =
 
     else if String.startsWith "dec:hall" prop then
         Just TownHall
+
+    else if String.startsWith "built:" prop then
+        Just BuiltPlot
 
     else
         case prop of
@@ -482,6 +494,60 @@ init course meshes =
     , fallen = []
     , islands = Dict.empty
     , farBakes = 0
+    }
+
+
+{-| Register a player-built building on a plot as a destructible `BuiltPlot`
+structure in `State` (replacing any prior structure for the same plot).
+-}
+registerBuiltPlot : Int -> PlotPlan -> BrickProps.PropModel -> State -> State
+registerBuiltPlot islandIndex plot propModel state =
+    let
+        builtItem =
+            IslandMesh.builtPlotItem plot
+
+        nextId =
+            state.structures
+                |> List.map .id
+                |> List.maximum
+                |> Maybe.withDefault -1
+                |> (+) 1
+
+        faction =
+            state.structures
+                |> List.filter (\s -> s.island == islandIndex)
+                |> List.filterMap .faction
+                |> List.head
+
+        newStructure =
+            { id = nextId
+            , kind = BuiltPlot
+            , x = plot.spot.x
+            , z = plot.spot.z
+            , base = plot.spot.y
+            , height = builtItem.height
+            , shape = Round (max 1.5 (0.7 * builtItem.reach))
+            , island = islandIndex
+            , item = Just builtItem
+            , town = Nothing
+            , faction = faction
+            }
+
+        isSamePlot s =
+            s.item == Just builtItem
+
+        islands =
+            case Dict.get islandIndex state.islands of
+                Just entry ->
+                    Dict.insert islandIndex (IslandMesh.applyBuiltPlot plot.id propModel entry) state.islands
+
+                Nothing ->
+                    state.islands
+    in
+    { state
+        | structures = List.filter (not << isSamePlot) state.structures ++ [ newStructure ]
+        , fallen = List.filter (not << isSamePlot) state.fallen
+        , islands = islands
     }
 
 

@@ -11,6 +11,7 @@ import I18n exposing (Language(..))
 import Main exposing (Flags, Model, Msg(..))
 import Sails.Difficulty exposing (Difficulty(..))
 import Sails.I18n as SailsI18n
+import Sails.Trading as Trading
 import Sails.VoyageSnapshot as VoyageSnapshot exposing (VoyageSnapshot)
 import Test exposing (Test, describe, test)
 
@@ -63,6 +64,8 @@ snapshotOf course =
     , shipsSunk = 0
     , coins = 2
     , difficulty = Hostile
+    , builtPlots = []
+    , trading = Trading.empty
     }
 
 

@@ -77,6 +77,7 @@ import Json.Decode as Decode
 import LDraw.Document as Document exposing (Document)
 import LDraw.Parser as Parser
 import LDraw.Resolve as Resolve exposing (PartCache, ResolverConfig)
+import LDraw.Writer as Writer
 import Pages.Build as Build
 import Pages.Sail as Sail
 import Pages.Shipyard as Shipyard
@@ -603,7 +604,20 @@ update : Msg -> Model -> ( Model, Cmd Msg )
 update msg model =
     case msg of
         PartFetched name result ->
-            requestParts { model | partCache = Resolve.updateCache name result Parser.parseFile model.partCache }
+            let
+                ( requested, reqCmd ) =
+                    requestParts { model | partCache = Resolve.updateCache name result Parser.parseFile model.partCache }
+            in
+            case requested.sailModel of
+                Just sModel ->
+                    let
+                        ( nextModel, nextSail, plotCmd ) =
+                            compileBuiltPlots requested sModel
+                    in
+                    ( { nextModel | sailModel = Just nextSail }, Cmd.batch [ reqCmd, plotCmd ] )
+
+                Nothing ->
+                    ( requested, reqCmd )
 
         HashChanged hash ->
             -- While the ship editor is open it owns the build: a hash the QR
@@ -749,16 +763,17 @@ update msg model =
                     -- The next save comes a full interval later, from the
                     -- resumed clock.
                     let
-                        restored =
+                        ( nextModel, restored, plotCmd ) =
                             Sail.restoreSnapshot snapshot (newSail Nothing model)
+                                |> compileBuiltPlots model
                     in
-                    ( { model
+                    ( { nextModel
                         | viewMode = ViewSailing
                         , sailModel = Just { restored | toast = Just ( SailsI18n.resumedVoyageToast model.language, 4 ) }
                         , pendingSnapshot = Nothing
                         , voyageSavedAt = Just restored.simTime
                       }
-                    , Cmd.batch [ GamePorts.calibrateTilt (), Ports.clearVoyageSnapshot () ]
+                    , Cmd.batch [ GamePorts.calibrateTilt (), Ports.clearVoyageSnapshot (), plotCmd ]
                     )
 
                 Nothing ->
@@ -913,15 +928,16 @@ update msg model =
                                 , seedText = MapParams.toCode (MapParams.resolve selection)
                             }
 
-                        restored =
+                        ( nextModel, restored, plotCmd ) =
                             Sail.restoreSnapshot snapshot (newSail Nothing onMap)
+                                |> compileBuiltPlots onMap
                     in
-                    ( { onMap
+                    ( { nextModel
                         | viewMode = ViewSailing
                         , sailModel = Just { restored | toast = Just ( SailsI18n.resumedVoyageToast model.language, 4 ) }
                         , voyageSavedAt = Just restored.simTime
                       }
-                    , GamePorts.calibrateTilt ()
+                    , Cmd.batch [ GamePorts.calibrateTilt (), plotCmd ]
                     )
 
                 Nothing ->
@@ -1038,19 +1054,108 @@ update msg model =
                             ( refreshDraft { withHistory | builder = Nothing }, Cmd.map BuildMsg buildCmd )
 
                         Build.Finished doc ->
-                            let
-                                ( next, cmd ) =
-                                    useShip (Ingest.validateShip doc |> Result.map (\spec -> ( { document = doc, title = hullName model.language nextBuild.base }, spec ))) withHistory
-                            in
-                            case next.loadError of
-                                Nothing ->
-                                    ( refreshDraft { next | builder = Nothing, linkedShip = Nothing }
-                                    , Cmd.batch [ cmd, Cmd.map BuildMsg buildCmd, GamePorts.setUrlHash (Ingest.encodeMapHash next.course.map (Just doc)) ]
-                                    )
+                            case nextBuild.mode of
+                                Build.ShipMode _ ->
+                                    let
+                                        ( next, cmd ) =
+                                            useShip (Ingest.validateShip doc |> Result.map (\spec -> ( { document = doc, title = hullName model.language nextBuild.base }, spec ))) withHistory
+                                    in
+                                    case next.loadError of
+                                        Nothing ->
+                                            ( refreshDraft { next | builder = Nothing, linkedShip = Nothing }
+                                            , Cmd.batch [ cmd, Cmd.map BuildMsg buildCmd, GamePorts.setUrlHash (Ingest.encodeMapHash next.course.map (Just doc)) ]
+                                            )
 
-                                Just _ ->
-                                    -- Not a boat (cannot happen with a whole hull): stay in the editor.
-                                    ( { withHistory | builder = Just nextBuild }, Cmd.map BuildMsg buildCmd )
+                                        Just _ ->
+                                            -- Not a boat (cannot happen with a whole hull): stay in the editor.
+                                            ( { withHistory | builder = Just nextBuild }, Cmd.map BuildMsg buildCmd )
+
+                                Build.PlotMode plotCfg ->
+                                    case model.sailModel of
+                                        Just sModel ->
+                                            let
+                                                maybePlot =
+                                                    sModel.islandMeshes
+                                                        |> List.concatMap .plots
+                                                        |> List.filter (\p -> p.id == plotCfg.plotId)
+                                                        |> List.head
+                                            in
+                                            case maybePlot of
+                                                Just plot ->
+                                                    let
+                                                        brickCount =
+                                                            Editor.brickCount doc
+
+                                                        deltaCost =
+                                                            brickCount - plotCfg.existingBricks
+
+                                                        ldraw =
+                                                            Writer.writeDocument doc
+
+                                                        built =
+                                                            { doc = doc
+                                                            , ldraw = ldraw
+                                                            , brickCount = brickCount
+                                                            }
+
+                                                        propModel =
+                                                            BrickProps.buildWith (Render.propDetailOptions "dec:house:cottage") ldraw model.partCache
+
+                                                        progress =
+                                                            sModel.progress
+
+                                                        updatedSail =
+                                                            { sModel | progress = { progress | coins = max 0 (progress.coins - deltaCost) } }
+                                                                |> Sail.applyBuiltPlot plot built propModel
+
+                                                        needed =
+                                                            (BrickProps.progress ldraw model.partCache).needed
+                                                    in
+                                                    ( { model
+                                                        | sailModel = Just updatedSail
+                                                        , builder = Nothing
+                                                        , viewMode = ViewSailing
+                                                        , partCache = Resolve.markLoading needed model.partCache
+                                                      }
+                                                    , Cmd.batch
+                                                        [ Cmd.map BuildMsg buildCmd
+                                                        , PartLoading.fetchParts model.resolver PartFetched needed
+                                                        ]
+                                                    )
+
+                                                Nothing ->
+                                                    ( { model | builder = Nothing, viewMode = ViewSailing }, Cmd.map BuildMsg buildCmd )
+
+                                        Nothing ->
+                                            ( { model | builder = Nothing }, Cmd.map BuildMsg buildCmd )
+
+                Nothing ->
+                    ( model, Cmd.none )
+
+        SailMessage (Sail.OpenPlotBuilder req) ->
+            case model.sailModel of
+                Just sModel ->
+                    let
+                        ( build, buildCmd ) =
+                            Build.initPlot
+                                { ldrawBase = model.ldrawBase
+                                , ldrawFallbackBase = model.ldrawFallbackBase
+                                , supportsPointerEvents = model.supportsPointerEvents
+                                , language = model.language
+                                , width = model.viewportWidth
+                                , height = model.viewportHeight
+                                }
+                                { plotId = req.plot.id
+                                , budgetCoins = sModel.progress.coins
+                                , existingBricks = req.existingBricks
+                                , footprintStuds = ( req.plot.widthStuds, req.plot.depthStuds )
+                                , maxHeightPlates = 24
+                                }
+                                req.existingDoc
+                    in
+                    ( { model | builder = Just (Build.setShareBase model.baseUrl build), loadError = Nothing }
+                    , Cmd.map BuildMsg buildCmd
+                    )
 
                 Nothing ->
                     ( model, Cmd.none )
@@ -1409,6 +1514,47 @@ requestParts model =
       }
     , PartLoading.fetchParts model.resolver PartFetched (needed ++ scenery.fetch)
     )
+
+
+compileBuiltPlots : Model -> Sail.SailModel -> ( Model, Sail.SailModel, Cmd Msg )
+compileBuiltPlots model sail =
+    if Dict.isEmpty sail.builtPlots then
+        ( model, sail, Cmd.none )
+
+    else
+        let
+            allPlots =
+                List.concatMap .plots sail.islandMeshes
+
+            ( nextSail, needed ) =
+                Dict.foldl
+                    (\plotId built ( accSail, accNeeded ) ->
+                        case List.filter (\p -> p.id == plotId) allPlots |> List.head of
+                            Just plot ->
+                                let
+                                    propModel =
+                                        BrickProps.buildWith (Render.propDetailOptions "dec:house:cottage") built.ldraw model.partCache
+
+                                    plotNeeded =
+                                        (BrickProps.progress built.ldraw model.partCache).needed
+                                in
+                                ( Sail.applyBuiltPlot plot built propModel accSail
+                                , accNeeded ++ plotNeeded
+                                )
+
+                            Nothing ->
+                                ( accSail, accNeeded )
+                    )
+                    ( sail, [] )
+                    sail.builtPlots
+
+            uniqueNeeded =
+                PartLoading.uniqueNames needed
+        in
+        ( { model | partCache = Resolve.markLoading uniqueNeeded model.partCache }
+        , nextSail
+        , PartLoading.fetchParts model.resolver PartFetched uniqueNeeded
+        )
 
 
 {-| Geometry of a boat or a piece of island scenery.

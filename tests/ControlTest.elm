@@ -98,6 +98,9 @@ hudConfig =
     , ashore = False
     , showHelp = False
     , room = Nothing
+    , canTrade = False
+    , tradeModal = Nothing
+    , canBuildPlot = Nothing
     , actions =
         { onSteer = \_ _ -> ()
         , onRaiseSail = ()
@@ -112,6 +115,12 @@ hudConfig =
         , onLandParty = ()
         , onReturnToShip = ()
         , onWalk = \_ -> ()
+        , onOpenTrade = ()
+        , onCloseTrade = ()
+        , onConfirmDefaultTrade = ()
+        , onBuyGood = \_ -> ()
+        , onSellGood = \_ -> ()
+        , onBuildPlot = ()
         }
     }
 

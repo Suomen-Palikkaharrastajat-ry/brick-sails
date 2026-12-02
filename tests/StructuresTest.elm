@@ -11,12 +11,14 @@ nearest rival building in their reach).
 
 import Dict
 import Expect
+import Game.BrickProps as BrickProps
 import I18n exposing (Language(..))
 import Math.Vector3 as Vec3 exposing (Vec3, vec3)
 import Pages.Sail as Sail exposing (SailModel, SailMsg(..))
 import Sails.Archipelago as Archipelago
 import Sails.Boats as Boats
 import Sails.Harbours as Harbours
+import Sails.IslandMesh as IslandMesh
 import Sails.Physics as Physics
 import Sails.Pirates as Pirates exposing (ShipKind(..))
 import Sails.ShipMesh exposing (Muzzle)
@@ -101,8 +103,8 @@ suite =
             , test "dressing props map to their kinds, trees and rocks to none" <|
                 \_ ->
                     Expect.equal
-                        [ Just Cottage, Just StoneHouse, Just TownHall, Just TownHall, Just Fort, Just Lighthouse, Just Cairn, Just Barn, Nothing, Nothing, Nothing ]
-                        (List.map Structures.kindOfProp [ "dec:house:cottage", "dec:house:stoneHouse:snow", "dec:hall", "dec:hall:snow", "fort", "dec:lighthouse", "dec:cairn", "barn", "rock", "dec:fence", "dec:lamp" ])
+                        [ Just Cottage, Just StoneHouse, Just TownHall, Just TownHall, Just Fort, Just Lighthouse, Just Cairn, Just Barn, Just BuiltPlot, Nothing, Nothing, Nothing, Nothing ]
+                        (List.map Structures.kindOfProp [ "dec:house:cottage", "dec:house:stoneHouse:snow", "dec:hall", "dec:hall:snow", "fort", "dec:lighthouse", "dec:cairn", "barn", "built:plot:0:0", "dec:plot", "rock", "dec:fence", "dec:lamp" ])
             ]
         , describe "the voyage's structures"
             [ test "the islands' buildings and one pier per town, each with its own id" <|
@@ -113,24 +115,24 @@ suite =
                     in
                     Expect.all
                         [ \_ -> Expect.equal (List.length fresh.course.towns) (List.length (List.filter (\s -> s.kind == TownPier) all))
-                        , \_ -> Expect.atLeast (List.length fresh.course.towns) (List.length (List.filter (\s -> s.kind == TownHall) all))
+                        , \_ -> Expect.atLeast (List.length fresh.course.towns) (List.length (List.filter (\s -> s.kind == Cottage) all))
                         , \_ -> Expect.equal (List.range 0 (List.length all - 1)) (List.map .id all)
                         , \_ -> Expect.equal True (List.all (\s -> Structures.contains s (Vec3.add (Structures.aimPoint s) (vec3 0 0.6 0))) all)
                         ]
                         ()
             , test "a ball well clear of a building misses it" <|
                 \_ ->
-                    case firstOf TownHall fresh of
+                    case firstOf Cottage fresh of
                         Just s ->
                             Expect.equal False (Structures.contains s (vec3 s.x (s.base + s.height + 3) s.z) || Structures.contains s (vec3 (s.x + 12) (s.base + 1) s.z))
 
                         Nothing ->
-                            Expect.fail "no town hall"
+                            Expect.fail "no dockhouse"
             ]
         , describe "damage and destruction"
             [ test "a hit counts and shows the structure's durability bar" <|
                 \_ ->
-                    case firstOf TownHall fresh of
+                    case firstOf Cottage fresh of
                         Just s ->
                             let
                                 after =
@@ -138,20 +140,20 @@ suite =
                             in
                             Expect.all
                                 [ \m -> Expect.equal 1 (hitsTaken m s)
-                                , \m -> Expect.equal [ ( "structure:" ++ String.fromInt s.id, Structures.durability TownHall - 1, Structures.durability TownHall ) ] (List.map (\k -> ( k.key, k.left, k.total )) m.damageMarks)
+                                , \m -> Expect.equal [ ( "structure:" ++ String.fromInt s.id, Structures.durability Cottage - 1, Structures.durability Cottage ) ] (List.map (\k -> ( k.key, k.left, k.total )) m.damageMarks)
                                 , \m -> Expect.equal [] (List.filter (\b -> b.id > 900) m.cannonballs)
                                 ]
                                 after
 
                         Nothing ->
-                            Expect.fail "no town hall"
+                            Expect.fail "no dockhouse"
             , test "at its durability a building falls: out of the dressing, rubble in its place" <|
                 \_ ->
-                    case firstOf TownHall fresh of
+                    case firstOf Cottage fresh of
                         Just s ->
                             let
                                 n =
-                                    Structures.durability TownHall
+                                    Structures.durability Cottage
 
                                 almost =
                                     shell 1 (n - 1) s fresh
@@ -277,16 +279,16 @@ suite =
                             Expect.fail "no town pier"
             , test "the patrol ships' balls hit buildings but not piers" <|
                 \_ ->
-                    case ( firstOf TownHall fresh, firstOf TownPier fresh ) of
-                        ( Just hall, Just pier ) ->
+                    case ( firstOf Cottage fresh, firstOf TownPier fresh ) of
+                        ( Just cottage, Just pier ) ->
                             let
                                 after =
-                                    step { fresh | cannonballs = [ ballIn (Pirates.shipSlot 0) 901 hall, ballIn (Pirates.shipSlot 0) 902 pier ] }
+                                    step { fresh | cannonballs = [ ballIn (Pirates.shipSlot 0) 901 cottage, ballIn (Pirates.shipSlot 0) 902 pier ] }
                             in
-                            Expect.equal ( 1, 0 ) ( hitsTaken after hall, hitsTaken after pier )
+                            Expect.equal ( 1, 0 ) ( hitsTaken after cottage, hitsTaken after pier )
 
                         _ ->
-                            Expect.fail "no hall or pier"
+                            Expect.fail "no cottage or pier"
             , test "sailing the course again stands everything up again" <|
                 \_ ->
                     case firstOf Cottage fresh of
@@ -396,14 +398,14 @@ suite =
                                 , harbourDamage = List.foldl (\( i, _ ) d -> Harbours.wreck i d) Dict.empty (Harbours.footprints fresh.course)
                             }
                     in
-                    case firstOf TownHall cleared of
-                        Just hall ->
+                    case firstOf Cottage cleared of
+                        Just cottage ->
                             let
                                 isl =
-                                    List.drop hall.island cleared.course.islands |> List.head |> Maybe.withDefault { x = 0, z = 0, radius = 1, height = 1, role = Sails.Types.Hub }
+                                    List.drop cottage.island cleared.course.islands |> List.head |> Maybe.withDefault { x = 0, z = 0, radius = 1, height = 1, role = Sails.Types.Hub }
 
                                 bearing =
-                                    atan2 (hall.x - isl.x) (hall.z - isl.z)
+                                    atan2 (cottage.x - isl.x) (cottage.z - isl.z)
 
                                 at =
                                     vec3 (isl.x + sin bearing * (isl.radius + 3)) 0 (isl.z + cos bearing * (isl.radius + 3))
@@ -412,7 +414,7 @@ suite =
                                     Structures.standing cleared.structures
                                         |> List.sortBy (\s -> Physics.horizontalDistance at (Structures.aimPoint s))
                                         |> List.head
-                                        |> Maybe.withDefault hall
+                                        |> Maybe.withDefault cottage
 
                                 aim =
                                     Vec3.toRecord (Vec3.sub (Structures.aimPoint nearest) at)
@@ -480,5 +482,74 @@ suite =
 
                         Nothing ->
                             Expect.fail "no rival building"
+            ]
+        , describe "player-built plots"
+            [ test "applyBuiltPlot, removePlotMarker, restorePlotMarker, and registerBuiltPlot work and collapse" <|
+                \_ ->
+                    let
+                        maybeFirstPlot =
+                            fresh.islandMeshes
+                                |> List.indexedMap (\i e -> List.head e.plots |> Maybe.map (Tuple.pair i))
+                                |> List.filterMap identity
+                                |> List.head
+                    in
+                    case maybeFirstPlot of
+                        Just ( islIdx, plot ) ->
+                            let
+                                dummyProp =
+                                    BrickProps.buildWith BrickProps.defaultDetailOptions "" Dict.empty
+
+                                entry0 =
+                                    List.drop islIdx fresh.islandMeshes |> List.head
+
+                                removed =
+                                    Maybe.map (IslandMesh.removePlotMarker plot.id) entry0
+
+                                restored =
+                                    Maybe.map (IslandMesh.restorePlotMarker plot.id) removed
+
+                                applied =
+                                    Maybe.map (IslandMesh.applyBuiltPlot plot.id dummyProp) entry0
+
+                                updatedMeshes =
+                                    List.indexedMap
+                                        (\i e ->
+                                            if i == islIdx then
+                                                IslandMesh.applyBuiltPlot plot.id dummyProp e
+
+                                            else
+                                                e
+                                        )
+                                        fresh.islandMeshes
+
+                                st1 =
+                                    Structures.registerBuiltPlot islIdx plot dummyProp fresh.structures
+
+                                modelWithPlot =
+                                    { fresh | islandMeshes = updatedMeshes, structures = st1 }
+                            in
+                            case firstOf BuiltPlot modelWithPlot of
+                                Just builtStruct ->
+                                    let
+                                        down =
+                                            shell 1 (Structures.durability BuiltPlot) builtStruct modelWithPlot
+
+                                        islAfter =
+                                            Structures.islandsFor down.structures down.islandMeshes |> List.drop islIdx |> List.head
+                                    in
+                                    Expect.all
+                                        [ \_ -> Expect.equal (Just False) (Maybe.map (\e -> List.any (\it -> it.prop == "dec:plot" && it.spot == plot.spot) e.items) removed)
+                                        , \_ -> Expect.equal (Just True) (Maybe.map (\e -> List.any (\it -> it.prop == "dec:plot" && it.spot == plot.spot) e.items) restored)
+                                        , \_ -> Expect.equal (Just True) (Maybe.map (\e -> List.any (\p -> p.item.prop == "built:" ++ plot.id && p.customProp /= Nothing) e.placed) applied)
+                                        , \_ -> Expect.equal True (Structures.isDestroyed down.structures builtStruct)
+                                        , \_ -> Expect.equal (Just False) (Maybe.map (\e -> List.any (\it -> it.prop == "built:" ++ plot.id) e.items) islAfter)
+                                        ]
+                                        ()
+
+                                Nothing ->
+                                    Expect.fail "no BuiltPlot structure registered"
+
+                        Nothing ->
+                            Expect.fail "no plot on any island"
             ]
         ]
