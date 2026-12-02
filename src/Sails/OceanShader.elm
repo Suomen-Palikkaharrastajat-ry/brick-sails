@@ -517,9 +517,9 @@ waterFragmentShader =
             // Stud coordinates at 1:1 brick pitch (0.70 m). Fade out before
             // sub-pixel aliasing (~1.5-2 px) and at grazing view angles.
             vec2 uv = v_worldPos.xz / u_studPitch;
-            float angleFade = smoothstep(0.08, 0.25, abs(viewDir.y));
-            float studFade = (1.0 - smoothstep(u_studPitch * 10.0, u_studPitch * 28.0, dist)) * angleFade;
-            float tileFade = (1.0 - smoothstep(u_studPitch * 14.0, u_studPitch * 40.0, dist)) * angleFade;
+            float angleFade = smoothstep(0.06, 0.19, abs(viewDir.y));
+            float studFade = (1.0 - smoothstep(u_studPitch * 18.0, u_studPitch * 49.0, dist)) * angleFade;
+            float tileFade = (1.0 - smoothstep(u_studPitch * 26.0, u_studPitch * 73.0, dist)) * angleFade;
 
             // 1. Underlying blue studded plates (seen softly through the tiles).
             vec3 plateCol = v_color;
