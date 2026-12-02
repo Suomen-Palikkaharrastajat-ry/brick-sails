@@ -47,6 +47,7 @@ the rendered brick tops.
 -}
 
 import Array exposing (Array)
+import Bitwise
 import Game.BrickLook as BrickLook
 import Math.Vector3 as Vec3 exposing (Vec3, vec3)
 import Sails.Physics as Physics
@@ -487,6 +488,29 @@ snapToWorldStud { evenX, evenZ } isl grid ( worldX, worldZ ) =
             )
 
 
+surfaceHash : Island -> Int -> Int -> Int
+surfaceHash isl bx bz =
+    let
+        seed =
+            Bitwise.and
+                (round (isl.x * 13) * 738560 + round (isl.z * 17) * 193496 + round (isl.radius * 7) * 834927)
+                0x00FFFFFF
+
+        h0 =
+            Bitwise.xor (bx * 374761 + bz * 668265) seed
+
+        h1 =
+            Bitwise.xor h0 (Bitwise.shiftRightZfBy 13 h0)
+
+        h2 =
+            Bitwise.and h1 0xFFFF * 265443 + Bitwise.shiftRightZfBy 16 h1 * 159733
+
+        h3 =
+            Bitwise.xor h2 (Bitwise.shiftRightZfBy 11 h2)
+    in
+    modBy 16 (Bitwise.and h3 0x7FFFFFFF)
+
+
 surfaceAtCell : Set ( Int, Int ) -> Island -> Grid -> Int -> Int -> Maybe SurfaceKind
 surfaceAtCell pierAnchors isl grid rx rz =
     case cellAt rx rz grid of
@@ -523,26 +547,40 @@ surfaceAtCell pierAnchors isl grid rx rz =
                     hasLowerNeighbor =
                         not (List.isEmpty lowerDirs)
 
-                    accentHash =
-                        modBy 7 (abs ((rx // 2) * 31 + (rz // 2) * 17))
+                    patchHash =
+                        surfaceHash isl (rx // 2) (rz // 2)
+
+                    tileHash =
+                        surfaceHash isl ((rx + modBy 2 rz) // 2) rz
+
+                    accentScore =
+                        if patchHash == 8 || patchHash == 3 || patchHash == 6 then
+                            if modBy 2 tileHash == 0 then
+                                patchHash - 1
+
+                            else
+                                patchHash + 1
+
+                        else
+                            patchHash
 
                     flatSurface =
                         if cell.tier == Beach then
-                            if hasEmptyNeighbor || accentHash < 4 then
+                            if hasEmptyNeighbor || accentScore < 9 then
                                 Just Tiled
 
                             else
                                 Just Studded
 
                         else if cell.tier == Shore then
-                            if hasLowerNeighbor || accentHash == 0 then
+                            if hasLowerNeighbor || accentScore < 3 then
                                 Just Tiled
 
                             else
                                 Just Studded
 
                         else if cell.tier == Hill && isl.role /= Hub then
-                            if cell.plates >= 10 || (cell.plates >= 8 && accentHash < 3) then
+                            if cell.plates >= 10 || (cell.plates >= 8 && accentScore < 7) then
                                 Just Tiled
 
                             else

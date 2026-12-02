@@ -803,20 +803,21 @@ sideWalls kind w d layers =
             )
 
 
-{-| The tiles of path 90 LDU (3.15 m) in front of a `w`-stud front.
+{-| The tiles of path 80 LDU (2.80 m) in front of a `w`-stud front, aligned
+to the 20 LDU stud seams (`z = -80` spans `-100..-60`).
 -}
 frontage : Int -> List Brick
 frontage w =
     let
         tile x file =
-            put 16 ( x, -8, -90 ) file
+            put 16 ( x, -8, -80 ) file
     in
     case w of
         8 ->
             [ tile -40 "87079.dat", tile 40 "87079.dat" ]
 
         6 ->
-            [ tile -20 "87079.dat", tile 60 "3068b.dat" ]
+            [ tile -20 "87079.dat", tile 40 "3068b.dat" ]
 
         _ ->
             [ tile 0 "87079.dat" ]

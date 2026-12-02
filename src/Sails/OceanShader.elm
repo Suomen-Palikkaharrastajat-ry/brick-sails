@@ -32,6 +32,7 @@ import Game.BrickLook as BrickLook
 import Game.BrickProps as BrickProps
 import Game.MapParams exposing (MapParams)
 import Math.Matrix4 as Mat4 exposing (Mat4)
+import Math.Vector2 exposing (Vec2)
 import Math.Vector3 as Vec3 exposing (Vec3, vec3)
 import Math.Vector4 exposing (Vec4, vec4)
 import Sails.IslandMesh exposing (IslandVertex)
@@ -619,7 +620,16 @@ islandEntity ctx isl mesh =
         }
 
 
-islandFragmentShader : WebGL.Shader {} IslandUniforms BrickLook.SurfaceVaryings
+type alias IslandVaryings =
+    { v_worldPos : Vec3
+    , v_localXZ : Vec2
+    , v_normal : Vec3
+    , v_color : Vec3
+    , v_studs : Float
+    }
+
+
+islandFragmentShader : WebGL.Shader {} IslandUniforms IslandVaryings
 islandFragmentShader =
     [glsl|
         precision mediump float;
@@ -632,9 +642,11 @@ islandFragmentShader =
         uniform float u_fogMax;
         uniform vec3 u_skyAmbient;
         uniform vec3 u_groundAmbient;
+        uniform float u_studPitch;
         uniform float u_gloss;
 
         varying vec3 v_worldPos;
+        varying vec2 v_localXZ;
         varying vec3 v_normal;
         varying vec3 v_color;
         varying float v_studs;
@@ -657,8 +669,7 @@ islandFragmentShader =
             }
 
             if (upward > 0.5 && v_studs < 0.5 && dist < 180.0) {
-                float pitch = 0.70;
-                vec2 studCoord = v_worldPos.xz / pitch;
+                vec2 studCoord = v_localXZ / u_studPitch;
                 float row = floor(studCoord.y);
                 float offsetX = mod(row, 2.0);
                 vec2 tileCoord = vec2((studCoord.x + offsetX) * 0.5, studCoord.y);
@@ -699,7 +710,7 @@ islandFragmentShader =
     |]
 
 
-islandVertexShader : WebGL.Shader IslandVertex IslandUniforms BrickLook.SurfaceVaryings
+islandVertexShader : WebGL.Shader IslandVertex IslandUniforms IslandVaryings
 islandVertexShader =
     [glsl|
         precision mediump float;
@@ -712,6 +723,7 @@ islandVertexShader =
         uniform mat4 u_perspective;
         uniform vec3 u_tint;
         varying vec3 v_worldPos;
+        varying vec2 v_localXZ;
         varying vec3 v_normal;
         varying vec3 v_color;
         varying float v_studs;
@@ -719,6 +731,7 @@ islandVertexShader =
         void main () {
             vec4 world = u_model * vec4(position, 1.0);
             v_worldPos = world.xyz;
+            v_localXZ = position.xz;
             v_normal = normal;
             v_color = color * u_tint;
             v_studs = studs;

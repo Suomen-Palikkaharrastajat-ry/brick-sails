@@ -726,4 +726,53 @@ suite =
                             |> List.take 10
                 in
                 Expect.equal [] allCourseGaps
+        , test "surfaceAt mixes Studded and Tiled deterministically without rigid diagonal stripes and varies across islands" <|
+            \_ ->
+                let
+                    beachGrid =
+                        IslandGrid.fromRows 2.0
+                            (List.repeat 16 (String.repeat 16 "b"))
+
+                    otherIsland =
+                        { sampleIsland | x = 112.3, z = 77.9 }
+
+                    interiorCoords =
+                        List.concatMap
+                            (\z -> List.map (\x -> ( x, z )) (List.range 2 13))
+                            (List.range 2 13)
+
+                    surfacesFor isl =
+                        List.map (\( x, z ) -> IslandGrid.surfaceAt isl beachGrid x z) interiorCoords
+
+                    s1 =
+                        surfacesFor sampleIsland
+
+                    s2 =
+                        surfacesFor otherIsland
+
+                    studdedCount =
+                        List.length (List.filter ((==) (Just Studded)) s1)
+
+                    tiledCount =
+                        List.length (List.filter ((==) (Just Tiled)) s1)
+
+                    hasMixedDiagonal =
+                        List.any
+                            (\d ->
+                                let
+                                    ds =
+                                        List.filter (\( x, z ) -> (x // 2) + (z // 2) == d) interiorCoords
+                                            |> List.map (\( x, z ) -> IslandGrid.surfaceAt sampleIsland beachGrid x z)
+                                in
+                                List.member (Just Studded) ds && List.member (Just Tiled) ds
+                            )
+                            (List.range 2 10)
+                in
+                Expect.all
+                    [ \_ -> Expect.greaterThan 15 studdedCount
+                    , \_ -> Expect.greaterThan 15 tiledCount
+                    , \_ -> Expect.notEqual s1 s2
+                    , \_ -> Expect.equal True hasMixedDiagonal
+                    ]
+                    ()
         ]
