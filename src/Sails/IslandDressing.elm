@@ -47,6 +47,7 @@ import Sails.IslandTemplates as IslandTemplates
 import Sails.Scenery as Scenery
 import Sails.Types exposing (Island, IslandRole(..), Town)
 import Sails.World as World exposing (HubLandmark(..))
+import Set exposing (Set)
 
 
 
@@ -901,6 +902,64 @@ placeUndergrowth look isl grid obstacles trees seed0 =
 -- TOWNS
 
 
+type alias StudRect =
+    { x0 : Int
+    , x1 : Int
+    , z0 : Int
+    , z1 : Int
+    }
+
+
+rotateStudRect : Float -> StudRect -> StudRect
+rotateStudRect bearing r =
+    case modBy 4 (round (bearing / 90)) of
+        1 ->
+            { x0 = r.z0, x1 = r.z1, z0 = negate r.x1, z1 = negate r.x0 }
+
+        2 ->
+            { x0 = negate r.x1, x1 = negate r.x0, z0 = negate r.z1, z1 = negate r.z0 }
+
+        3 ->
+            { x0 = negate r.z1, x1 = negate r.z0, z0 = r.x0, z1 = r.x1 }
+
+        _ ->
+            r
+
+
+rectStudCells : Island -> Spot -> StudRect -> List ( Int, Int )
+rectStudCells isl spot rect =
+    let
+        cx =
+            round ((spot.x - isl.x) / IslandGrid.studPitch)
+
+        cz =
+            round ((spot.z - isl.z) / IslandGrid.studPitch)
+
+        r =
+            rotateStudRect spot.bearing rect
+    in
+    List.range r.x0 (r.x1 - 1)
+        |> List.concatMap (\ix -> List.map (\iz -> ( cx + ix, cz + iz )) (List.range r.z0 (r.z1 - 1)))
+
+
+buildingStudCells : Island -> Int -> Int -> Spot -> List ( Int, Int )
+buildingStudCells isl w d spot =
+    let
+        hw =
+            w // 2
+
+        hd =
+            d // 2
+    in
+    rectStudCells isl spot { x0 = negate hw, x1 = hw, z0 = negate hd, z1 = hd }
+        ++ rectStudCells isl spot { x0 = negate hw, x1 = hw, z0 = 3, z1 = 5 }
+
+
+tileStudCells : Island -> Spot -> List ( Int, Int )
+tileStudCells isl spot =
+    rectStudCells isl spot { x0 = -2, x1 = 2, z0 = -1, z1 = 1 }
+
+
 type alias TownPart =
     { items : List Item
     , obstacles : List Obstacle
@@ -922,10 +981,11 @@ townCluster look isl grid blocked town seed0 =
             rOut - rIn >= 11
 
         -- Radii of the path and of the rows of buildings: each row's doors
-        -- are 3.15 m from the path, where its frontage tiles lie.
+        -- are 3.5 m (5 studs) from the path, so inner and outer frontage tiles
+        -- (at 2.8 m +/- 0.7 m) meet along the path without overlapping.
         ( pathR, innerR, outerR ) =
             if twoRows then
-                ( 0.5 * (rIn + rOut), 0.5 * (rIn + rOut) - 3.15, 0.5 * (rIn + rOut) + 3.15 )
+                ( 0.5 * (rIn + rOut), 0.5 * (rIn + rOut) - 3.5, 0.5 * (rIn + rOut) + 3.5 )
 
             else
                 ( rIn + 5.55, rIn + 2.4, rIn + 2.4 )
@@ -1016,16 +1076,32 @@ townCluster look isl grid blocked town seed0 =
         spotOf prop ( r, u ) facingOut jitter =
             snapSpotFor prop isl grid (rawSpotOf ( r, u ) facingOut jitter)
 
-        pack styleLeft open placed =
+        hallPropName =
+            Decor.hallProp look.snow
+
+        ( hallItems, hallOccupied ) =
+            case tryFindFlatSpot hallPropName Decor.hallHalfSize isl grid (rawSpotOf ( innerR, 0 ) True 0) of
+                Just hallSpot ->
+                    ( [ item hallPropName 15 5 9 hallSpot ]
+                    , Set.fromList (buildingStudCells isl 8 6 hallSpot)
+                    )
+
+                Nothing ->
+                    ( [], Set.empty )
+
+        pack styleLeft open occupied placed =
             case ( styleLeft, List.sortBy .extent open ) of
                 ( style :: rest, lane :: others ) ->
                     if List.length placed >= count then
-                        placed
+                        ( placed, occupied )
 
                     else
                         let
                             ( hw, hd ) =
                                 Decor.houseHalfSize style
+
+                            ( w, d ) =
+                                ( round (2 * hw / IslandGrid.studPitch), round (2 * hd / IslandGrid.studPitch) )
 
                             u =
                                 lane.dir * (lane.extent + 0.6 + hw)
@@ -1041,33 +1117,38 @@ townCluster look isl grid blocked town seed0 =
 
                             houseSpot =
                                 spotOf prop ( lane.r, u ) facingOut jitter
+
+                            cells =
+                                buildingStudCells isl w d houseSpot
+
+                            cellsFree =
+                                not (List.any (\c -> Set.member c occupied) cells)
+
+                            fitsTerrain =
+                                footprintClear ( lane.r, u ) hw hd && IslandGrid.isFlatFootprint isl grid ( hw, hd ) houseSpot.bearing ( houseSpot.x, houseSpot.z )
                         in
-                        if footprintClear ( lane.r, u ) hw hd && IslandGrid.isFlatFootprint isl grid ( hw, hd ) houseSpot.bearing ( houseSpot.x, houseSpot.z ) then
-                            pack rest ({ lane | extent = lane.extent + 0.6 + 2 * hw } :: others) (placed ++ [ { style = style, slot = ( lane.r, u ), wallPick = wallPick, spot = houseSpot } ])
+                        if fitsTerrain && cellsFree then
+                            let
+                                nextOccupied =
+                                    List.foldl Set.insert occupied cells
+                            in
+                            pack rest ({ lane | extent = lane.extent + 0.6 + 2 * hw } :: others) nextOccupied (placed ++ [ { style = style, slot = ( lane.r, u ), wallPick = wallPick, spot = houseSpot } ])
+
+                        else if fitsTerrain && not cellsFree && lane.extent + IslandGrid.studPitch < pi * lane.r then
+                            pack styleLeft ({ lane | extent = lane.extent + IslandGrid.studPitch } :: others) occupied placed
 
                         else if style /= Cottage && style /= Tavern then
                             -- A narrow cottage may still fit where this did not.
-                            pack (Cottage :: rest) open placed
+                            pack (Cottage :: rest) open occupied placed
 
                         else
-                            pack styleLeft others placed
+                            pack styleLeft others occupied placed
 
                 _ ->
-                    placed
+                    ( placed, occupied )
 
-        placeHouses =
-            pack houseStyles lanes []
-
-        hallPropName =
-            Decor.hallProp look.snow
-
-        hallItems =
-            case tryFindFlatSpot hallPropName Decor.hallHalfSize isl grid (rawSpotOf ( innerR, 0 ) True 0) of
-                Just hallSpot ->
-                    [ item hallPropName 15 5 9 hallSpot ]
-
-                Nothing ->
-                    []
+        ( placeHouses, housesOccupied ) =
+            pack houseStyles lanes hallOccupied []
 
         houses =
             List.map
@@ -1083,16 +1164,63 @@ townCluster look isl grid blocked town seed0 =
                 )
                 placeHouses
 
+        spurStart =
+            if twoRows then
+                pathR + 1.4
+
+            else
+                pathR + 0.7
+
         spurTiles =
-            List.range 1 (floor ((rOut - 0.6 - pathR) / 2.8))
-                |> List.map
-                    (\k ->
+            List.range 1 (floor ((rOut - 0.6 - spurStart) / 2.8))
+                |> List.foldl
+                    (\k ( occ, acc ) ->
                         let
-                            ( x, z ) =
-                                polar isl b0 (pathR + 0.7 + 2.8 * (toFloat k - 0.5))
+                            baseR =
+                                spurStart + 2.8 * (toFloat k - 0.5)
+
+                            tryR offsets =
+                                case offsets of
+                                    [] ->
+                                        Nothing
+
+                                    dr :: rest ->
+                                        let
+                                            r =
+                                                baseR + dr
+                                        in
+                                        if r > rOut - 0.6 then
+                                            Nothing
+
+                                        else
+                                            let
+                                                ( x, z ) =
+                                                    polar isl b0 r
+
+                                                spot =
+                                                    snapSpotFor "dec:tile" isl grid { x = x, y = 0, z = z, bearing = b0 + 90 }
+
+                                                cells =
+                                                    tileStudCells isl spot
+                                            in
+                                            if List.any (\c -> Set.member c occ) cells then
+                                                tryR rest
+
+                                            else
+                                                Just ( spot, cells )
                         in
-                        item "dec:tile" look.path 1.6 0.3 (snapSpotFor "dec:tile" isl grid { x = x, y = 0, z = z, bearing = b0 + 90 })
+                        case tryR [ 0, 0.7, 1.4 ] of
+                            Just ( spot, cells ) ->
+                                ( List.foldl Set.insert occ cells
+                                , item "dec:tile" look.path 1.6 0.3 spot :: acc
+                                )
+
+                            Nothing ->
+                                ( occ, acc )
                     )
+                    ( housesOccupied, [] )
+                |> Tuple.second
+                |> List.reverse
 
         lamps =
             [ smallItem "dec:lamp" 16 (spotOf "dec:lamp" ( pathR + 1.2, -1.4 ) True 0)

@@ -5,9 +5,12 @@ landmark, stay within the caps and the grass band, are 3 m apart, and the
 same on every seat; the decor models use only parts in the catalog.
 -}
 
+import Dict
 import Expect
 import Game.MapParams as MapParams exposing (Biome(..), MapParams, Season(..), WeatherKind(..))
 import LDraw.Document as Document
+import Math.Matrix4 as Mat4
+import Math.Vector3 as Vec3 exposing (vec3)
 import Sails.Archipelago as Archipelago
 import Sails.IslandDecor as Decor
 import Sails.IslandDressing as Dressing exposing (IslandPlan)
@@ -391,6 +394,131 @@ suite =
                                                         Nothing
                                         )
                                         plan.items
+                                )
+                in
+                Expect.equal [] (List.take 10 bad)
+        , test "no two tiles on an island overlap in stud footprint" <|
+            \_ ->
+                let
+                    tileHalfLdu part =
+                        case part of
+                            "87079.dat" ->
+                                Just ( 40, 20 )
+
+                            "3068b.dat" ->
+                                Just ( 20, 20 )
+
+                            _ ->
+                                Nothing
+
+                    propTiles =
+                        (Decor.propSources False ++ Decor.propSources True)
+                            |> List.map
+                                (\( name, ldraw ) ->
+                                    let
+                                        tiles =
+                                            Document.flattenedPlacements (Document.parse ldraw)
+                                                |> List.filterMap
+                                                    (\pl ->
+                                                        tileHalfLdu pl.part
+                                                            |> Maybe.map (\half -> { matrix = pl.matrix, half = half })
+                                                    )
+                                    in
+                                    ( name, tiles )
+                                )
+                            |> Dict.fromList
+
+                    worldStudCells isl item =
+                        let
+                            s =
+                                item.spot
+
+                            itemMat =
+                                Mat4.makeTranslate3 s.x s.y s.z
+                                    |> Mat4.rotate (degrees s.bearing) (vec3 0 1 0)
+                                    |> Mat4.scale3 Scenery.metersPerLdu Scenery.metersPerLdu Scenery.metersPerLdu
+                        in
+                        Dict.get item.prop propTiles
+                            |> Maybe.withDefault []
+                            |> List.concatMap
+                                (\t ->
+                                    let
+                                        ( hx, hz ) =
+                                            t.half
+
+                                        studOffsets =
+                                            let
+                                                nx =
+                                                    round (hx / 10)
+
+                                                nz =
+                                                    round (hz / 10)
+                                            in
+                                            List.range 0 (nx - 1)
+                                                |> List.concatMap
+                                                    (\ix ->
+                                                        List.map
+                                                            (\iz ->
+                                                                ( -hx + 10 + 20 * toFloat ix
+                                                                , -hz + 10 + 20 * toFloat iz
+                                                                )
+                                                            )
+                                                            (List.range 0 (nz - 1))
+                                                    )
+                                    in
+                                    List.map
+                                        (\( lx, lz ) ->
+                                            let
+                                                p =
+                                                    Mat4.transform t.matrix (vec3 lx 0 lz)
+
+                                                r =
+                                                    Vec3.toRecord p
+
+                                                -- flipYZ negates Y and Z before itemMat
+                                                w =
+                                                    Mat4.transform itemMat (vec3 r.x -r.y -r.z)
+                                                        |> Vec3.toRecord
+
+                                                cx =
+                                                    floor ((w.x - isl.x) / IslandGrid.studPitch)
+
+                                                cz =
+                                                    floor ((w.z - isl.z) / IslandGrid.studPitch)
+                                            in
+                                            ( cx, cz )
+                                        )
+                                        studOffsets
+                                )
+
+                    overlapsFor plan =
+                        let
+                            isl =
+                                plan.island
+
+                            allCells =
+                                List.concatMap (\it -> List.map (\c -> ( c, it.prop )) (worldStudCells isl it)) plan.items
+                        in
+                        allCells
+                            |> List.foldl
+                                (\( cell, prop ) ( seen, dups ) ->
+                                    case Dict.get cell seen of
+                                        Just prev ->
+                                            ( seen, (prop ++ " vs " ++ prev) :: dups )
+
+                                        Nothing ->
+                                            ( Dict.insert cell prop seen, dups )
+                                )
+                                ( Dict.empty, [] )
+                            |> Tuple.second
+
+                    bad =
+                        maps
+                            |> List.concatMap (\m -> Dressing.plans (Archipelago.generate m))
+                            |> List.concatMap
+                                (\plan ->
+                                    overlapsFor plan
+                                        |> List.map (\msg -> "island " ++ String.fromInt plan.index ++ ": " ++ msg)
                                 )
                 in
                 Expect.equal [] (List.take 10 bad)
