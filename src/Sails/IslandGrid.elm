@@ -512,33 +512,81 @@ surfaceAtCell pierAnchors isl grid rx rz =
                     hasEmptyNeighbor =
                         List.any (\( _, maybeNb ) -> maybeNb == Nothing) nbs
 
+                    hasLowerNeighbor =
+                        not (List.isEmpty lowerDirs)
+
+                    accentHash =
+                        modBy 7 (abs ((rx // 2) * 31 + (rz // 2) * 17))
+
                     flatSurface =
-                        if (cell.tier == Beach && hasEmptyNeighbor) || (cell.tier == Hill && cell.plates >= 10 && isl.role /= Hub) then
-                            Just Tiled
+                        if cell.tier == Beach then
+                            if hasEmptyNeighbor || accentHash < 4 then
+                                Just Tiled
+
+                            else
+                                Just Studded
+
+                        else if cell.tier == Shore then
+                            if hasLowerNeighbor || accentHash == 0 then
+                                Just Tiled
+
+                            else
+                                Just Studded
+
+                        else if cell.tier == Hill && isl.role /= Hub then
+                            if cell.plates >= 10 || (cell.plates >= 8 && accentHash < 3) then
+                                Just Tiled
+
+                            else
+                                Just Studded
 
                         else
                             Just Studded
+
+                    slopeDrop maybeNb =
+                        case maybeNb of
+                            Nothing ->
+                                cell.plates
+
+                            Just nb ->
+                                cell.plates - nb.plates
+
+                    canSlope singleOrCorner maybeNb =
+                        let
+                            drop =
+                                slopeDrop maybeNb
+                        in
+                        case cell.tier of
+                            Beach ->
+                                if singleOrCorner then
+                                    drop <= 3
+
+                                else
+                                    maybeNb /= Nothing && drop <= 3
+
+                            Shore ->
+                                drop <= 4
+
+                            Hill ->
+                                maybeNb /= Nothing && drop <= 4
+
+                            Grass ->
+                                singleOrCorner && maybeNb /= Nothing && drop <= 3
                 in
                 case lowerDirs of
                     [ ( dir, maybeNb ) ] ->
-                        if cell.tier == Grass then
-                            flatSurface
+                        if canSlope True maybeNb then
+                            Just (Sloped dir)
 
                         else
-                            case maybeNb of
-                                Nothing ->
-                                    if cell.tier == Beach then
-                                        Just (Sloped dir)
+                            flatSurface
 
-                                    else
-                                        flatSurface
+                    [ ( dir1, nb1 ), ( _, nb2 ) ] ->
+                        if slopeDrop nb1 == slopeDrop nb2 && canSlope False nb1 then
+                            Just (Sloped dir1)
 
-                                Just nb ->
-                                    if cell.plates - nb.plates <= 3 then
-                                        Just (Sloped dir)
-
-                                    else
-                                        flatSurface
+                        else
+                            flatSurface
 
                     _ ->
                         flatSurface
@@ -729,8 +777,8 @@ pierAnchorSet isl grid bearings =
 
 {-| Whether a building footprint `(halfW, halfD)` (unrotated, in metres) at
 world `(x, z)` with 90°-snapped `bearing` rests on a single flat studded
-terrace: the centre and all four corner-stud centres are `Studded` and share
-the exact same plate height.
+terrace: every stud cell inside the footprint is `Studded` and shares the exact
+same plate height.
 -}
 isFlatFootprint : Island -> Grid -> ( Float, Float ) -> Float -> ( Float, Float ) -> Bool
 isFlatFootprint isl grid ( halfW, halfD ) bearing ( x, z ) =
@@ -745,32 +793,45 @@ isFlatFootprint isl grid ( halfW, halfD ) bearing ( x, z ) =
             else
                 ( halfW, halfD )
 
-        insetX =
-            max 0 (halfX - 0.5 * studPitch)
+        studsX =
+            max 1 (round (2 * halfX / studPitch))
 
-        insetZ =
-            max 0 (halfZ - 0.5 * studPitch)
-    in
-    case ( cellAtWorld isl grid x z, surfaceAtWorld isl grid x z ) of
-        ( Just centreCell, Just Studded ) ->
-            let
-                sameFlatStudded ( px, pz ) =
+        studsZ =
+            max 1 (round (2 * halfZ / studPitch))
+
+        offset i count =
+            (toFloat i - 0.5 * toFloat (count - 1)) * studPitch
+
+        samplePoints =
+            List.range 0 (studsX - 1)
+                |> List.concatMap
+                    (\ix ->
+                        let
+                            px =
+                                x + offset ix studsX
+                        in
+                        List.map (\iz -> ( px, z + offset iz studsZ )) (List.range 0 (studsZ - 1))
+                    )
+
+        checkAll refPlates pts =
+            case pts of
+                [] ->
+                    True
+
+                ( px, pz ) :: rest ->
                     case ( cellAtWorld isl grid px pz, surfaceAtWorld isl grid px pz ) of
                         ( Just c, Just Studded ) ->
-                            c.plates == centreCell.plates
+                            case refPlates of
+                                Nothing ->
+                                    checkAll (Just c.plates) rest
+
+                                Just p ->
+                                    c.plates == p && checkAll refPlates rest
 
                         _ ->
                             False
-            in
-            List.all sameFlatStudded
-                [ ( x + insetX, z + insetZ )
-                , ( x + insetX, z - insetZ )
-                , ( x - insetX, z + insetZ )
-                , ( x - insetX, z - insetZ )
-                ]
-
-        _ ->
-            False
+    in
+    checkAll Nothing samplePoints
 
 
 {-| Snap world `(x, z)` to the nearest occupied stud centre on `isl`, returning

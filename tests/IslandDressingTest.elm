@@ -334,7 +334,6 @@ suite =
 
                     bad =
                         maps
-                            |> List.take 8
                             |> List.concatMap (\m -> Dressing.plans (Archipelago.generate m))
                             |> List.concatMap
                                 (\plan ->

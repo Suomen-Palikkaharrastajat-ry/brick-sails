@@ -346,6 +346,23 @@ suite =
                     , \_ -> Expect.equal False (IslandGrid.isFlatFootprint sampleIsland brickGrid ( 0.3, 0.3 ) 0 ( cornerX, cornerZ ))
                     ]
                     ()
+        , test "isFlatFootprint checks every interior stud cell, not only corners" <|
+            \_ ->
+                let
+                    pittedGrid =
+                        IslandGrid.fromRows 1.4
+                            [ "gggggg"
+                            , "gggggg"
+                            , "ggssgg"
+                            , "gggggg"
+                            , "gggggg"
+                            , "gggggg"
+                            ]
+
+                    half6x6 =
+                        ( 3 * IslandGrid.studPitch, 3 * IslandGrid.studPitch )
+                in
+                Expect.equal False (IslandGrid.isFlatFootprint sampleIsland pittedGrid half6x6 0 ( sampleIsland.x, sampleIsland.z ))
         , test "pierPlacement snaps bearing to 90 degrees and aligns deck underside flush with shoreY" <|
             \_ ->
                 let

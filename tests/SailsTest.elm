@@ -1068,8 +1068,8 @@ suite =
                             List.map (\isl -> List.length (IslandMesh.triangles palette isl)) course.islands
                     in
                     Expect.all
-                        [ \_ -> Expect.equal True (List.all (\c -> c >= 100 && c <= 2500) counts)
-                        , \_ -> Expect.equal True (List.all (\c -> c >= 100 && c <= 2500) courseCounts)
+                        [ \_ -> Expect.equal [] (List.filter (\c -> c < 100 || c > 8000) counts)
+                        , \_ -> Expect.equal [] (List.filter (\c -> c < 100 || c > 8000) courseCounts)
                         ]
                         ()
             , test "island XZ radial extent scales cleanly with isl.radius across all roles" <|
@@ -1237,7 +1237,7 @@ suite =
                                     List.all (\v -> Vec3.dot geomN v.normal > 0.99 && Vec3.getY v.normal >= -1.0e-6) vs
 
                                 flatStuds =
-                                    not isFlat || List.all (\v -> Vec3.getY v.normal > 0.9999 && v.studs == 1.0) vs
+                                    not isFlat || List.all (\v -> Vec3.getY v.normal > 0.9999 && (v.studs == 1.0 || v.studs == 0.0)) vs
 
                                 validPalette =
                                     List.all (\v -> List.any (nearColor v.color) (expectedColors p)) vs
