@@ -1750,7 +1750,7 @@ row (without the full catalog).
 -}
 dockHeight : Int
 dockHeight =
-    126
+    144
 
 
 {-| Compact height of the full catalog drawer.
@@ -2562,7 +2562,6 @@ paletteRow model =
             , Attr.style "min-width" "0"
             , Attr.style "overflow-x" "auto"
             , Attr.style "overflow-y" "hidden"
-            , Attr.style "scrollbar-width" "thin"
             , Attr.style "-webkit-overflow-scrolling" "touch"
             , Attr.style "padding-bottom" "2px"
             ]
