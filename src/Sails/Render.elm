@@ -298,10 +298,27 @@ renderWorld canvasAttributes cam scene width height =
                 + radius
                 && Instanced.sphereInFrustum frustum center radius
 
+        curveModel model =
+            if ctx.curvature == 0 then
+                model
+
+            else
+                let
+                    pos =
+                        Mat4.transform model (vec3 0 0 0)
+
+                    dx =
+                        Vec3.getX pos - Vec3.getX ctx.eye
+
+                    dz =
+                        Vec3.getZ pos - Vec3.getZ ctx.eye
+                in
+                Mat4.mul (Mat4.makeTranslate3 0 ((dx * dx + dz * dz) * ctx.curvature) 0) model
+
         drawProp name model tint =
             case Dict.get name scene.props of
                 Just prop ->
-                    BrickProps.draw pv model tint (edgeWidthAt ctx (Mat4.transform model (vec3 0 0 0))) prop
+                    BrickProps.draw pv (curveModel model) tint (edgeWidthAt ctx (Mat4.transform model (vec3 0 0 0))) prop
 
                 Nothing ->
                     []
@@ -309,7 +326,7 @@ renderWorld canvasAttributes cam scene width height =
         withFit name fit at tint =
             case Dict.get name scene.props of
                 Just prop ->
-                    BrickProps.draw pv (Mat4.mul at (fit prop)) tint (edgeWidthAt ctx (Mat4.transform at (vec3 0 0 0))) prop
+                    BrickProps.draw pv (curveModel (Mat4.mul at (fit prop))) tint (edgeWidthAt ctx (Mat4.transform at (vec3 0 0 0))) prop
 
                 Nothing ->
                     []
@@ -368,7 +385,7 @@ renderWorld canvasAttributes cam scene width height =
                 ++ List.concatMap (standardAtSeaEntities ctx draw scene.time) (List.filter standardInView scene.standards)
                 ++ List.concatMap (debrisEntities inView ctx width height draw scene.shipMeshOf) scene.debris
                 ++ List.concatMap (ballEntity draw) (List.filter (\b -> inView b.position 1.5) scene.balls)
-                ++ List.concatMap (impactEntity pv plateRound05) (List.filter (\imp -> inView imp.position 3.0) scene.impacts)
+                ++ List.concatMap (impactEntity ctx pv plateRound05) (List.filter (\imp -> inView imp.position 3.0) scene.impacts)
                 ++ DamageMarks.entities inView ctx scene.damageMarks
                 ++ List.concatMap (coinEntity draw) (List.filter (\c -> inView c.position 0.8) scene.coins)
                 ++ List.concatMap (sprayEntities ctx draw scene.time) (List.filter (wakeInView inView ctx) (List.take 1 scene.boats))
@@ -989,6 +1006,25 @@ ghostVertexShader =
     |]
 
 
+curveModelMat : Ctx -> Mat4 -> Mat4
+curveModelMat ctx model =
+    if ctx.curvature == 0 then
+        model
+
+    else
+        let
+            pos =
+                Mat4.transform model (vec3 0 0 0)
+
+            dx =
+                Vec3.getX pos - Vec3.getX ctx.eye
+
+            dz =
+                Vec3.getZ pos - Vec3.getZ ctx.eye
+        in
+        Mat4.mul (Mat4.makeTranslate3 0 ((dx * dx + dz * dz) * ctx.curvature) 0) model
+
+
 {-| Draw one brick scene: the plastic surface pass, then the brick edges
 while it is near enough for them to read as edges rather than a dark smear.
 Storm gloom dims the light and lightning flashes it.
@@ -1509,7 +1545,7 @@ islandEntities inView ctx pv draw props _ islandMeshes =
                                         liftedModel =
                                             Mat4.mul placed.model (Mat4.makeTranslate3 0 -(Vec3.getY custom.boundsMin) 0)
                                     in
-                                    BrickProps.draw pv liftedModel placed.tint (edgeWidthAt ctx (Mat4.transform liftedModel (vec3 0 0 0))) custom
+                                    BrickProps.draw pv (curveModelMat ctx liftedModel) placed.tint (edgeWidthAt ctx (Mat4.transform liftedModel (vec3 0 0 0))) custom
 
                                 Nothing ->
                                     draw.prop placed.item.prop placed.model placed.tint
@@ -2248,8 +2284,8 @@ ballEntity draw ball =
     ballEntities ++ smokeEntities
 
 
-impactEntity : BrickProps.View -> Maybe ( PropModel, Mat4 ) -> CombatImpact -> List WebGL.Entity
-impactEntity pv plateRound imp =
+impactEntity : Ctx -> BrickProps.View -> Maybe ( PropModel, Mat4 ) -> CombatImpact -> List WebGL.Entity
+impactEntity ctx pv plateRound imp =
     case plateRound of
         Nothing ->
             []
@@ -2289,7 +2325,7 @@ impactEntity pv plateRound imp =
                         pz =
                             p.z + sin angle * splashR
                     in
-                    BrickProps.draw pv (Mat4.mul (Mat4.makeTranslate3 px (p.y + splashH) pz) fitMat) tint 0 prop
+                    BrickProps.draw pv (curveModelMat ctx (Mat4.mul (Mat4.makeTranslate3 px (p.y + splashH) pz) fitMat)) tint 0 prop
             in
             List.concatMap puff (List.range 0 5)
 
@@ -2561,7 +2597,7 @@ wakeEntities ctx pv wakeProps time rb =
                                     wz =
                                         p.z - cos rad * dist - side * sin rad * spread
                                 in
-                                BrickProps.draw pv (Mat4.mul (Mat4.makeTranslate3 wx 0.03 wz) fitMat) tint 0 prop
+                                BrickProps.draw pv (curveModelMat ctx (Mat4.mul (Mat4.makeTranslate3 wx 0.03 wz) fitMat)) tint 0 prop
                         in
                         wakePuff 1 ++ wakePuff -1
         in
