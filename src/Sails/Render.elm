@@ -78,6 +78,7 @@ import Sails.IslandMesh as IslandMesh
 import Sails.LandParty as LandParty
 import Sails.OceanShader as Ocean exposing (Ctx, PropVertex)
 import Sails.Physics as Physics
+import Sails.Quality as Quality exposing (QualityTier(..))
 import Sails.Scenery as Scenery
 import Sails.ShipMesh exposing (ShipMesh)
 import Sails.Structures as Structures
@@ -113,27 +114,14 @@ import WebGL.Settings.DepthTest as DepthTest
 (metres). Farther off a 0.42 m foam plate is under about two pixels high, but
 each still costs a draw call (eight per moving boat).
 -}
-wakeDrawRange : Float
-wakeDrawRange =
-    100
-
-
 wakeDrawRangeFor : Ctx -> Float
 wakeDrawRangeFor ctx =
-    if ctx.mobile then
-        45
-
-    else
-        wakeDrawRange
+    (Quality.settings ctx.quality).wakeDist
 
 
 smallPropRangeFor : Ctx -> Float
 smallPropRangeFor ctx =
-    if ctx.mobile then
-        45
-
-    else
-        IslandDressing.smallPropRange
+    (Quality.settings ctx.quality).smallPropDist
 
 
 {-| Extra metres added to a boat's cull sphere (beyond its size) so its
@@ -281,7 +269,7 @@ renderWorld :
         , remoteCrews : List LandParty.Shore
         , band : Maybe LandParty.Band
         , landTreasures : List LandParty.LandTreasure
-        , mobile : Bool
+        , quality : QualityTier
         , renderScale : Float
         }
     -> Int
@@ -291,7 +279,7 @@ renderWorld canvasAttributes cam scene width height =
     let
         ctx =
             Ocean.makeCtx cam scene.time width height
-                |> Ocean.withMobile scene.mobile
+                |> Ocean.withQuality scene.quality
                 |> Ocean.withCourse scene.course
                 |> Ocean.withWeather scene.weather
 
@@ -388,7 +376,7 @@ renderWorld canvasAttributes cam scene width height =
                 ++ boltEntities ctx scene.weather
                 ++ rainEntities ctx scene.time scene.weather
     in
-    canvasWith (not (ctx.mobile || scene.renderScale < 1.0)) canvasAttributes width height entities
+    canvasWith ((Quality.settings ctx.quality).edgeShader && scene.renderScale >= 1.0) canvasAttributes width height entities
 
 
 {-| Size of a boat as drawn (metres): its longer side, at its drawn scale.
@@ -932,7 +920,7 @@ ghostBrickPasses ctx width height distance tint model scene =
                 }
 
         edgeWidth =
-            if ctx.mobile then
+            if not (Quality.settings ctx.quality).edgeShader then
                 0
 
             else
@@ -1027,7 +1015,7 @@ brickPasses ctx width height distance tint model scene =
                 }
 
         edgeWidth =
-            if ctx.mobile then
+            if not (Quality.settings ctx.quality).edgeShader then
                 0
 
             else
@@ -1248,7 +1236,7 @@ type alias Draw =
 -}
 edgeWidthAt : Ctx -> Vec3 -> Float
 edgeWidthAt ctx at =
-    if ctx.mobile then
+    if not (Quality.settings ctx.quality).edgeShader then
         0
 
     else
@@ -1382,19 +1370,14 @@ islandEntities :
     -> List WebGL.Entity
 islandEntities inView ctx pv draw props _ islandMeshes =
     let
-        nearDressingDist =
-            if ctx.mobile then
-                75
+        qualitySettings =
+            Quality.settings ctx.quality
 
-            else
-                nearDressing
+        nearDressingDist =
+            qualitySettings.nearDressingDist
 
         studRangeDist =
-            if ctx.mobile then
-                0
-
-            else
-                studRange
+            qualitySettings.studRange
 
         smallPropDist =
             smallPropRangeFor ctx
@@ -1484,22 +1467,6 @@ islandEntities inView ctx pv draw props _ islandMeshes =
                     List.map (Ocean.islandEntity ctx isl) (IslandMesh.farMeshes entry) ++ List.concatMap drawItem entry.landmarks
         )
         islandMeshes
-
-
-{-| Islands whose shore is this near the camera (metres) show real 3D studs;
-beyond this distance `entry.studs` is culled.
--}
-studRange : Float
-studRange =
-    55
-
-
-{-| Islands whose shore is this near the camera (metres) are dressed in real
-bricks; the rest show their baked far mesh.
--}
-nearDressing : Float
-nearDressing =
-    110
 
 
 {-| The hub island of a course, where the landmark, its beam and the

@@ -17,6 +17,7 @@ module Sails.Editor exposing
     , parts
     , plotBase
     , plotBoundsCheck
+    , plotPalette
     , plotPartCategories
     , standsOnSomething
     )
@@ -73,6 +74,15 @@ palette =
     , { code = 1, nameEn = "Blue", nameFi = "Sininen" }
     , { code = 0, nameEn = "Black", nameFi = "Musta" }
     ]
+
+
+{-| Colour palette for island plot building: the ship editor colours plus green
+for foliage, gardens, and roofs.
+-}
+plotPalette : List Swatch
+plotPalette =
+    palette
+        ++ [ { code = 2, nameEn = "Green", nameFi = "Vihreä" } ]
 
 
 {-| The colour new parts get until the player picks another: wood.
@@ -575,28 +585,43 @@ dropMatrix doc selection partFile =
                     |> List.filterMap worldBox
                     |> List.filter (\b -> isBar (Just b))
                     |> List.head
+
+        everythingBoxes =
+            List.filterMap worldBox everything
+
+        clipClear =
+            if newPart.clips && barBox /= Nothing then
+                let
+                    m =
+                        hangOn barBox newPart
+
+                    pos =
+                        Mat4.transform m (vec3 0 0 0)
+                in
+                if not (List.any (overlaps (shiftBox pos newPart.box)) everythingBoxes) then
+                    Just m
+
+                else
+                    Nothing
+
+            else
+                Nothing
     in
-    if newPart.clips && barBox /= Nothing then
-        hangOn barBox newPart
+    case clipClear of
+        Just m ->
+            m
 
-    else if List.isEmpty newPart.antiStuds then
-        restOn
-            (if List.isEmpty selected then
-                everything
-
-             else
-                selected
-            )
-            newPart
-            target
-
-    else
-        case studSpot everything newPart target of
-            Just translation ->
-                Mat4.makeTranslate translation
-
-            Nothing ->
+        Nothing ->
+            if List.isEmpty newPart.antiStuds then
                 restOn everything newPart target
+
+            else
+                case studSpot everything newPart target of
+                    Just translation ->
+                        Mat4.makeTranslate translation
+
+                    Nothing ->
+                        restOn everything newPart target
 
 
 {-| Whether the selection is a thin upright bar (a mast), at most one stud
@@ -662,8 +687,35 @@ restOn below info target =
                 |> List.map (.min >> Vec3.getY)
                 |> List.minimum
                 |> Maybe.withDefault 0
+
+        initialY =
+            topY + studHeight - Vec3.getY info.box.max
+
+        liftUntilClear remaining y =
+            let
+                candidate =
+                    shiftBox (vec3 x y z) info.box
+
+                colliding =
+                    List.filter (overlaps candidate) belowBoxes
+            in
+            if remaining <= 0 || List.isEmpty colliding then
+                y
+
+            else
+                let
+                    highestBlockerY =
+                        colliding
+                            |> List.map (.min >> Vec3.getY)
+                            |> List.minimum
+                            |> Maybe.withDefault y
+                in
+                liftUntilClear (remaining - 1) (min (y - 24) (highestBlockerY - Vec3.getY info.box.max))
+
+        clearY =
+            liftUntilClear 16 initialY
     in
-    Mat4.makeTranslate3 x (topY + studHeight - Vec3.getY info.box.max) z
+    Mat4.makeTranslate3 x clearY z
 
 
 snap20 : Float -> Float

@@ -92,6 +92,7 @@ hudConfig =
     , hull = Hull.fresh
     , hazards = { rocks = False, pounding = False }
     , language = En
+    , isMobile = False
     , canAnchor = False
     , isAnchored = False
     , canLand = False

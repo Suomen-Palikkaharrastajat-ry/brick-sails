@@ -121,6 +121,7 @@ type alias HudConfig msg =
     , hull : Hull
     , hazards : { rocks : Bool, pounding : Bool }
     , language : Language
+    , isMobile : Bool
     , canAnchor : Bool
     , isAnchored : Bool
     , canLand : Bool
@@ -227,7 +228,7 @@ viewHud cfg =
                  in
                  anchorSlot ++ trade ++ exit ++ rest
                 )
-            , Html.Lazy.lazy3 viewHelpModal cfg.language cfg.showHelp cfg.actions.onToggleHelp
+            , Html.Lazy.lazy4 viewHelpModal cfg.language cfg.isMobile cfg.showHelp cfg.actions.onToggleHelp
             , case cfg.room of
                 Just room ->
                     viewRoomQrModal cfg.language room
@@ -903,9 +904,85 @@ on the backdrop closes the help, a tap inside the panel (`help-panel`) does
 not, as only the panel's own close button does.
 
 -}
-viewHelpModal : Language -> Bool -> msg -> Html msg
-viewHelpModal language isOpen onClose =
+viewHelpModal : Language -> Bool -> Bool -> msg -> Html msg
+viewHelpModal language isMobile isOpen onClose =
     if isOpen then
+        let
+            desktopRows =
+                if isMobile then
+                    []
+
+                else
+                    [ div [ Attr.class "grid grid-cols-2 gap-3 text-sm font-semibold" ]
+                        [ div [ Attr.class "flex items-center justify-between p-3 rounded-2xl bg-white/5 border border-white/10" ]
+                            [ span [ Attr.class "px-2 py-1 rounded-lg bg-white/15 font-mono text-xs font-bold" ] [ text "A / D" ]
+                            , FeatherIcons.navigation |> FeatherIcons.withSize 20 |> FeatherIcons.toHtml (SA.class "text-sky-300" :: iconLabel (T.steerLabel language True ++ " / " ++ T.steerLabel language False))
+                            ]
+                        , div [ Attr.class "flex items-center justify-between p-3 rounded-2xl bg-white/5 border border-white/10" ]
+                            [ span [ Attr.class "px-2 py-1 rounded-lg bg-white/15 font-mono text-xs font-bold" ] [ text "Q / E" ]
+                            , FeatherIcons.wind |> FeatherIcons.withSize 20 |> FeatherIcons.toHtml (SA.class "text-sky-300" :: iconLabel (T.sailStatusLabel language))
+                            ]
+                        , div [ Attr.class "flex items-center justify-between p-3 rounded-2xl bg-white/5 border border-white/10" ]
+                            [ span [ Attr.class "px-2 py-1 rounded-lg bg-white/15 font-mono text-xs font-bold" ] [ text "Space" ]
+                            , FeatherIcons.anchor |> FeatherIcons.withSize 20 |> FeatherIcons.toHtml (SA.class "text-amber-300" :: iconLabel (T.dropAnchor language ++ " / " ++ T.weighAnchor language))
+                            ]
+                        , div [ Attr.class "flex items-center justify-between p-3 rounded-2xl bg-white/5 border border-white/10" ]
+                            [ span [ Attr.class "px-2 py-1 rounded-lg bg-white/15 font-mono text-xs font-bold" ] [ text (T.cannonKeyBadge language) ]
+                            , FeatherIcons.crosshair |> FeatherIcons.withSize 20 |> FeatherIcons.toHtml (SA.class "text-red-400" :: iconLabel (T.fireTitle language))
+                            ]
+                        ]
+                    , div
+                        [ Attr.class "flex items-center gap-2 text-xs text-slate-300 bg-white/5 p-3 rounded-xl border border-white/10"
+                        , Attr.attribute "data-testid" "help-walk-keys"
+                        ]
+                        [ FeatherIcons.flag |> FeatherIcons.withSize 18 |> FeatherIcons.toHtml [ SA.class "text-sky-300 shrink-0", Attr.attribute "aria-hidden" "true" ]
+                        , span [] [ text (T.walkKeysHelp language) ]
+                        ]
+                    ]
+
+            mobileRows =
+                if isMobile then
+                    [ div
+                        [ Attr.class "flex items-center gap-2 text-xs text-slate-300 bg-white/5 p-3 rounded-xl border border-white/10"
+                        , Attr.attribute "data-testid" "help-tilt-sail"
+                        ]
+                        [ FeatherIcons.wind |> FeatherIcons.withSize 18 |> FeatherIcons.toHtml [ SA.class "text-sky-300 shrink-0", Attr.attribute "aria-hidden" "true" ]
+                        , span [] [ text (T.tiltSailHelp language) ]
+                        ]
+                    , div
+                        [ Attr.class "flex items-center justify-between text-xs text-slate-300 bg-white/5 p-3 rounded-xl border border-white/10"
+                        , Attr.attribute "data-testid" "help-tilt-steer"
+                        ]
+                        [ div
+                            [ Attr.class "flex items-center gap-2"
+                            , Attr.attribute "role" "img"
+                            , Attr.attribute "aria-label" (T.tiltToSteerLabel language)
+                            , Attr.title (T.tiltToSteerLabel language)
+                            ]
+                            [ FeatherIcons.smartphone |> FeatherIcons.withSize 18 |> FeatherIcons.toHtml [ SA.class "text-sky-300", Attr.attribute "aria-hidden" "true" ]
+                            , FeatherIcons.rotateCw |> FeatherIcons.withSize 16 |> FeatherIcons.toHtml [ SA.class "text-slate-400", Attr.attribute "aria-hidden" "true" ]
+                            ]
+                        , FeatherIcons.anchor |> FeatherIcons.withSize 18 |> FeatherIcons.toHtml (SA.class "text-amber-300" :: iconLabel (T.tapAnchorToMoorLabel language))
+                        ]
+                    ]
+
+                else
+                    []
+
+            extraDesktopRows =
+                if isMobile then
+                    []
+
+                else
+                    [ div
+                        [ Attr.class "flex items-center gap-2 text-xs text-slate-300 bg-white/5 p-3 rounded-xl border border-white/10"
+                        , Attr.attribute "data-testid" "help-extra-keys"
+                        ]
+                        [ FeatherIcons.sliders |> FeatherIcons.withSize 18 |> FeatherIcons.toHtml [ SA.class "text-slate-300 shrink-0", Attr.attribute "aria-hidden" "true" ]
+                        , span [] [ text (T.extraKeysHelp language) ]
+                        ]
+                    ]
+        in
         div
             [ Attr.class "absolute inset-0 z-50 flex items-center justify-center pointer-events-auto p-4"
             ]
@@ -926,7 +1003,7 @@ viewHelpModal language isOpen onClose =
                 , Attr.tabindex -1
                 , Attr.style "box-shadow" "0 25px 50px -12px rgba(0, 0, 0, 0.7)"
                 ]
-                [ div [ Attr.class "flex items-center justify-between border-b border-white/10 pb-3" ]
+                ([ div [ Attr.class "flex items-center justify-between border-b border-white/10 pb-3" ]
                     [ span [ Attr.class "text-lg font-black tracking-wide flex items-center gap-2", Attr.id "hud-help-title" ]
                         [ FeatherIcons.compass |> FeatherIcons.withSize 20 |> FeatherIcons.toHtml [ Attr.attribute "aria-hidden" "true" ]
                         , text (T.controlsTitle language)
@@ -941,72 +1018,33 @@ viewHelpModal language isOpen onClose =
                         ]
                         [ FeatherIcons.x |> FeatherIcons.withSize 18 |> FeatherIcons.toHtml [ Attr.attribute "aria-hidden" "true" ] ]
                     ]
-                , div [ Attr.class "grid grid-cols-2 gap-3 text-sm font-semibold" ]
-                    [ div [ Attr.class "flex items-center justify-between p-3 rounded-2xl bg-white/5 border border-white/10" ]
-                        [ span [ Attr.class "px-2 py-1 rounded-lg bg-white/15 font-mono text-xs font-bold" ] [ text "A / D" ]
-                        , FeatherIcons.navigation |> FeatherIcons.withSize 20 |> FeatherIcons.toHtml (SA.class "text-sky-300" :: iconLabel (T.steerLabel language True ++ " / " ++ T.steerLabel language False))
-                        ]
-                    , div [ Attr.class "flex items-center justify-between p-3 rounded-2xl bg-white/5 border border-white/10" ]
-                        [ span [ Attr.class "px-2 py-1 rounded-lg bg-white/15 font-mono text-xs font-bold" ] [ text "Q / E" ]
-                        , FeatherIcons.wind |> FeatherIcons.withSize 20 |> FeatherIcons.toHtml (SA.class "text-sky-300" :: iconLabel (T.sailStatusLabel language))
-                        ]
-                    , div [ Attr.class "flex items-center justify-between p-3 rounded-2xl bg-white/5 border border-white/10" ]
-                        [ span [ Attr.class "px-2 py-1 rounded-lg bg-white/15 font-mono text-xs font-bold" ] [ text "Space" ]
-                        , FeatherIcons.anchor |> FeatherIcons.withSize 20 |> FeatherIcons.toHtml (SA.class "text-amber-300" :: iconLabel (T.dropAnchor language ++ " / " ++ T.weighAnchor language))
-                        ]
-                    , div [ Attr.class "flex items-center justify-between p-3 rounded-2xl bg-white/5 border border-white/10" ]
-                        [ span [ Attr.class "px-2 py-1 rounded-lg bg-white/15 font-mono text-xs font-bold" ] [ text (T.cannonKeyBadge language) ]
-                        , FeatherIcons.crosshair |> FeatherIcons.withSize 20 |> FeatherIcons.toHtml (SA.class "text-red-400" :: iconLabel (T.fireTitle language))
-                        ]
-                    ]
-                , div
-                    [ Attr.class "flex items-center gap-2 text-xs text-slate-300 bg-white/5 p-3 rounded-xl border border-white/10"
-                    , Attr.attribute "data-testid" "help-walk-keys"
-                    ]
-                    [ FeatherIcons.flag |> FeatherIcons.withSize 18 |> FeatherIcons.toHtml [ SA.class "text-sky-300 shrink-0", Attr.attribute "aria-hidden" "true" ]
-                    , span [] [ text (T.walkKeysHelp language) ]
-                    ]
-                , div
-                    [ Attr.class "flex items-center gap-2 text-xs text-slate-300 bg-white/5 p-3 rounded-xl border border-white/10"
-                    , Attr.attribute "data-testid" "help-land-party"
-                    ]
-                    [ FeatherIcons.cornerDownLeft |> FeatherIcons.withSize 18 |> FeatherIcons.toHtml [ SA.class "text-amber-300 shrink-0", Attr.attribute "aria-hidden" "true" ]
-                    , span [] [ text (T.landPartyHelp language) ]
-                    ]
-                , div
-                    [ Attr.class "flex items-center gap-2 text-xs text-slate-300 bg-white/5 p-3 rounded-xl border border-white/10"
-                    , Attr.attribute "data-testid" "help-harbour-trade"
-                    ]
-                    [ FeatherIcons.shoppingBag |> FeatherIcons.withSize 18 |> FeatherIcons.toHtml [ SA.class "text-emerald-300 shrink-0", Attr.attribute "aria-hidden" "true" ]
-                    , span [] [ text (T.harbourTradeHelp language) ]
-                    ]
-                , div
-                    [ Attr.class "flex items-center gap-2 text-xs text-slate-300 bg-white/5 p-3 rounded-xl border border-white/10"
-                    , Attr.attribute "data-testid" "help-plot-build"
-                    ]
-                    [ FeatherIcons.home |> FeatherIcons.withSize 18 |> FeatherIcons.toHtml [ SA.class "text-amber-300 shrink-0", Attr.attribute "aria-hidden" "true" ]
-                    , span [] [ text (T.plotBuildHelp language) ]
-                    ]
-                , div
-                    [ Attr.class "flex items-center gap-2 text-xs text-slate-300 bg-white/5 p-3 rounded-xl border border-white/10"
-                    , Attr.attribute "data-testid" "help-tilt-sail"
-                    ]
-                    [ FeatherIcons.wind |> FeatherIcons.withSize 18 |> FeatherIcons.toHtml [ SA.class "text-sky-300 shrink-0", Attr.attribute "aria-hidden" "true" ]
-                    , span [] [ text (T.tiltSailHelp language) ]
-                    ]
-                , div [ Attr.class "flex items-center justify-between text-xs text-slate-300 bg-white/5 p-3 rounded-xl border border-white/10" ]
-                    [ div
-                        [ Attr.class "flex items-center gap-2"
-                        , Attr.attribute "role" "img"
-                        , Attr.attribute "aria-label" (T.tiltToSteerLabel language)
-                        , Attr.title (T.tiltToSteerLabel language)
-                        ]
-                        [ FeatherIcons.smartphone |> FeatherIcons.withSize 18 |> FeatherIcons.toHtml [ SA.class "text-sky-300", Attr.attribute "aria-hidden" "true" ]
-                        , FeatherIcons.rotateCw |> FeatherIcons.withSize 16 |> FeatherIcons.toHtml [ SA.class "text-slate-400", Attr.attribute "aria-hidden" "true" ]
-                        ]
-                    , FeatherIcons.anchor |> FeatherIcons.withSize 18 |> FeatherIcons.toHtml (SA.class "text-amber-300" :: iconLabel (T.tapAnchorToMoorLabel language))
-                    ]
-                ]
+                 ]
+                    ++ desktopRows
+                    ++ mobileRows
+                    ++ [ div
+                            [ Attr.class "flex items-center gap-2 text-xs text-slate-300 bg-white/5 p-3 rounded-xl border border-white/10"
+                            , Attr.attribute "data-testid" "help-land-party"
+                            ]
+                            [ FeatherIcons.cornerDownLeft |> FeatherIcons.withSize 18 |> FeatherIcons.toHtml [ SA.class "text-amber-300 shrink-0", Attr.attribute "aria-hidden" "true" ]
+                            , span [] [ text (T.landPartyHelp language) ]
+                            ]
+                       , div
+                            [ Attr.class "flex items-center gap-2 text-xs text-slate-300 bg-white/5 p-3 rounded-xl border border-white/10"
+                            , Attr.attribute "data-testid" "help-harbour-trade"
+                            ]
+                            [ FeatherIcons.shoppingBag |> FeatherIcons.withSize 18 |> FeatherIcons.toHtml [ SA.class "text-emerald-300 shrink-0", Attr.attribute "aria-hidden" "true" ]
+                            , span [] [ text (T.harbourTradeHelp language) ]
+                            ]
+                       , div
+                            [ Attr.class "flex items-center gap-2 text-xs text-slate-300 bg-white/5 p-3 rounded-xl border border-white/10"
+                            , Attr.attribute "data-testid" "help-plot-build"
+                            ]
+                            [ FeatherIcons.home |> FeatherIcons.withSize 18 |> FeatherIcons.toHtml [ SA.class "text-amber-300 shrink-0", Attr.attribute "aria-hidden" "true" ]
+                            , span [] [ text (T.plotBuildHelp language) ]
+                            ]
+                       ]
+                    ++ extraDesktopRows
+                )
             ]
 
     else

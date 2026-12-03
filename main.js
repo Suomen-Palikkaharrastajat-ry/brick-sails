@@ -7,6 +7,7 @@ import { initVoyageFlag } from './voyage-flag.js'
 import { initWebglRelease } from './vendor/packages/brick-frame-viewport/runtime/webgl-release.js'
 import { installBufferCache } from './vendor/packages/brick-frame-viewport/runtime/webgl-buffer-cache.js'
 import { initCrashGuard } from './vendor/packages/brick-frame-game/runtime/crash-guard.js'
+import { bufferCacheOptionsFor, detectInitialQuality, initQualityMonitor } from './quality-monitor.js'
 import { createVoyageSnapshotStore } from './vendor/packages/brick-frame-game/runtime/snapshot-store.js'
 import { setupBuilderShare } from './vendor/packages/brick-frame-game/runtime/builder-share.js'
 import { initFocusTrap } from './vendor/packages/brick-frame-game/runtime/focus-trap.js'
@@ -31,6 +32,7 @@ const crashGuard = await initCrashGuard({
   logPrefix: '[brick-sails]',
 })
 const safeMode = crashGuard.safeMode
+const initialQuality = detectInitialQuality({ safeMode })
 const notice = createNotice()
 
 // Phones play in landscape. On the first touch, ask for fullscreen and lock the
@@ -62,7 +64,7 @@ if (window.matchMedia?.('(pointer: coarse)').matches) {
 // and the game keeps its meshes for the whole voyage. The build swaps in a
 // cache that frees the buffers of meshes left undrawn (webgl-buffer-cache.js,
 // webgl-kernel-patch.mjs); it has to be in place before the first canvas.
-installBufferCache(globalThis, safeMode ? { idleSweeps: 2 } : {})
+installBufferCache(globalThis, bufferCacheOptionsFor(initialQuality))
 
 // The music's mute (the HUD's music button), saved per viewer like the
 // effects mute (the shared runtime's `audioMuted` key). Blocked storage means
@@ -86,7 +88,7 @@ const { ports, qrScanner } = bootGame({
   env: import.meta.env,
   storagePrefix: 'sails',
   createAudioEngine: (muted) => {
-    audioEngine = createAudioEngine(muted, { lowMemory: safeMode, musicMuted: savedMusicMuted })
+    audioEngine = createAudioEngine(muted, { lowMemory: safeMode || initialQuality === 'low', musicMuted: savedMusicMuted })
     return audioEngine
   },
   playerPrefix: 'Sailor ',
@@ -99,6 +101,11 @@ const { ports, qrScanner } = bootGame({
 // A voyage in progress is flagged in sessionStorage (`Ports.voyageInProgress`),
 // so a load after the browser killed the tab mid-voyage is logged once.
 initVoyageFlag(ports)
+initQualityMonitor(ports, {
+  safeMode,
+  initialTier: initialQuality,
+  getAudioEngine: () => audioEngine,
+})
 
 // Elm's WebGL never frees the context of a canvas it drops (the shipyard
 // preview when a voyage starts, the sail view when it ends): release them,

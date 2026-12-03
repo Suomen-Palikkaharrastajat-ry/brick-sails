@@ -93,6 +93,7 @@ import Sails.I18n as SailsI18n
 import Sails.Ingest as Ingest
 import Sails.NpcShips as NpcShips
 import Sails.QrShare as QrShare
+import Sails.Quality as Quality exposing (QualityTier(..))
 import Sails.Render as Render
 import Sails.Room as SailsRoom
 import Sails.SavedGame as SavedGame exposing (SavedGame)
@@ -167,6 +168,7 @@ type alias Model =
     , draft : Maybe ( Editor.Base, Document )
     , awaitingLastBuild : Bool
     , safeMode : Bool
+    , quality : Maybe QualityTier
     , -- The voyage snapshot the browser kept before a crash (`main.js`). It is
       -- not resumed by itself: the next start of the same course resumes it
       -- (`StartSailing`), and then it is dropped.
@@ -218,6 +220,8 @@ type Msg
     | CopyMapLink
     | BuildHistoryLoaded String
     | SafeModeChanged Bool
+    | QualityLoaded String
+    | QualityStepDown String
     | VoyageSnapshotFound String
     | NoOp
 
@@ -292,6 +296,7 @@ init flags =
             -- for its last build.
             , awaitingLastBuild = not hasPayload && not (String.contains "room=" flags.initialHash)
             , safeMode = False
+            , quality = Nothing
             , pendingSnapshot = Nothing
             , voyageSavedAt = Nothing
             , savedGame = Nothing
@@ -450,11 +455,20 @@ nextRandomSeed seed =
 
 newSail : Maybe Multiplayer.RoomState -> Model -> Sail.SailModel
 newSail room model =
-    Sail.initSail model.language model.boat model.course model.audioMuted room model.tilt model.viewportWidth model.viewportHeight
-        |> Sail.setMusicMuted model.musicMuted
-        |> Sail.setShareBase model.baseUrl
-        |> Sail.setDifficulty model.difficulty
-        |> Sail.setSafeMode model.safeMode
+    let
+        sail0 =
+            Sail.initSail model.language model.boat model.course model.audioMuted room model.tilt model.viewportWidth model.viewportHeight
+                |> Sail.setMusicMuted model.musicMuted
+                |> Sail.setShareBase model.baseUrl
+                |> Sail.setDifficulty model.difficulty
+                |> Sail.setSafeMode model.safeMode
+    in
+    case ( model.safeMode, model.quality ) of
+        ( False, Just tier ) ->
+            Sail.setQuality tier sail0
+
+        _ ->
+            sail0
 
 
 silenceAudio : Cmd msg
@@ -760,7 +774,69 @@ update msg model =
                 ( loaded, Cmd.none )
 
         SafeModeChanged on ->
-            ( { model | safeMode = on, sailModel = Maybe.map (Sail.setSafeMode on) model.sailModel }, Cmd.none )
+            ( { model
+                | safeMode = on
+                , quality =
+                    if on then
+                        Just Low
+
+                    else
+                        model.quality
+                , sailModel = Maybe.map (Sail.setSafeMode on) model.sailModel
+              }
+            , Cmd.none
+            )
+
+        QualityLoaded raw ->
+            case Quality.fromString raw of
+                Just tier ->
+                    let
+                        effectiveTier =
+                            if model.safeMode then
+                                Low
+
+                            else
+                                tier
+                    in
+                    ( { model
+                        | quality = Just effectiveTier
+                        , sailModel = Maybe.map (Sail.setQuality effectiveTier) model.sailModel
+                      }
+                    , Cmd.none
+                    )
+
+                Nothing ->
+                    ( model, Cmd.none )
+
+        QualityStepDown _ ->
+            case model.sailModel of
+                Just sModel ->
+                    let
+                        ( nextSail, cmd ) =
+                            Sail.stepDownQuality sModel
+                    in
+                    ( { model
+                        | quality = Just nextSail.quality
+                        , sailModel = Just nextSail
+                      }
+                    , cmd
+                    )
+
+                Nothing ->
+                    let
+                        currentTier =
+                            Maybe.withDefault High model.quality
+
+                        nextTier =
+                            Quality.stepDown currentTier
+                    in
+                    if nextTier /= currentTier then
+                        ( { model | quality = Just nextTier }
+                        , Ports.qualityTierChanged (Quality.toString nextTier)
+                        )
+
+                    else
+                        ( model, Cmd.none )
 
         VoyageSnapshotFound json ->
             case VoyageSnapshot.fromJsonString json of
@@ -857,7 +933,7 @@ update msg model =
                                 ( nextSail, sCmd ) =
                                     Sail.update (Sail.UpdateMultiplayerRoom room) sModel
                             in
-                            ( { model | sailModel = Just nextSail }, Cmd.map SailMessage sCmd )
+                            ( { model | sailModel = Just nextSail, quality = Just nextSail.quality }, Cmd.map SailMessage sCmd )
 
                         ( Nothing, _ ) ->
                             let
@@ -1222,7 +1298,7 @@ update msg model =
                                 _ ->
                                     steppedSail
                     in
-                    ( { model | sailModel = Just nextSail }, Cmd.map SailMessage sCmd )
+                    ( { model | sailModel = Just nextSail, quality = Just nextSail.quality }, Cmd.map SailMessage sCmd )
 
                 Nothing ->
                     ( model, Cmd.none )
@@ -1656,6 +1732,8 @@ subscriptions model =
         , Ports.difficultyLoaded DifficultyLoaded
         , Ports.musicMutedLoaded MusicMutedLoaded
         , Ports.safeModeChanged SafeModeChanged
+        , Ports.qualityLoaded QualityLoaded
+        , Ports.qualityStepDown QualityStepDown
         , Ports.voyageSnapshotFound VoyageSnapshotFound
         , Ports.savedGameLoaded SavedGameLoaded
         , case ( model.builder, model.viewMode, model.sailModel ) of

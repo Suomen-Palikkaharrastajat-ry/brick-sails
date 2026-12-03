@@ -48,6 +48,7 @@ module Sails.I18n exposing
     , dropAnchor
     , editSeed
     , editShipButton
+    , extraKeysHelp
     , factionBoardingToast
     , factionName
     , factionSunkToast
@@ -741,8 +742,8 @@ them): "Land party" at anchor beside an island, "Return to ship" ashore.
 landPartyHelp : Language -> String
 landPartyHelp lang =
     pick lang
-        ("Ankkurissa saaren vieressä ”" ++ landPartyButton lang ++ "” vie miehistön maihin ja ”" ++ returnToShipButton lang ++ "” palauttaa sen laivaan")
-        ("At anchor beside an island: " ++ landPartyButton lang ++ " sends the crew ashore, " ++ returnToShipButton lang ++ " brings it back")
+        ("Ankkurissa saaren vieressä: L tai ”" ++ landPartyButton lang ++ "” vie miehistön maihin ja ”" ++ returnToShipButton lang ++ "” palauttaa sen laivaan")
+        ("At anchor beside an island: press L or " ++ landPartyButton lang ++ " to send the crew ashore, or " ++ returnToShipButton lang ++ " to return")
 
 
 {-| The button that calls the land party back on board.
@@ -966,7 +967,7 @@ factionSunkToast faction lang =
             pick lang "Sinitakki upposi!" "BlueCoat sunk!"
 
         RedCoats ->
-            pick lang "Punitakki upposi!" "RedCoat sunk!"
+            pick lang "Punatakki upposi!" "RedCoat sunk!"
 
 
 {-| A player seized an enemy faction's regalia standard from their harbor.
@@ -1399,6 +1400,7 @@ allPhrases =
     , ( "playPreviewLabel", playPreviewLabel )
     , ( "bricksReadyLabel", bricksReadyLabel )
     , ( "helpLabel", helpLabel )
+    , ( "extraKeysHelp", extraKeysHelp )
     , ( "harbourTradeHelp", harbourTradeHelp )
     , ( "plotBuildHelp", plotBuildHelp )
     , ( "tiltSailHelp", tiltSailHelp )
@@ -1944,8 +1946,8 @@ helpLabel lang =
 harbourTradeHelp : Language -> String
 harbourTradeHelp lang =
     pick lang
-        "Satamassa ankkurissa: ”Käy kauppaa” avaa kaupan, ”OK” vahvistaa ehdotetun kaupan"
-        "Anchored at a harbour: tap Trade to open the market, OK for the suggested trade"
+        "Satamassa ankkurissa: T tai ”Käy kauppaa” avaa kaupan, ”OK” vahvistaa ehdotetun kaupan"
+        "Anchored at a harbour: press T or tap Trade to open the market, OK for the suggested trade"
 
 
 {-| Sailing HUD help row on ashore plot building.
@@ -1953,8 +1955,17 @@ harbourTradeHelp lang =
 plotBuildHelp : Language -> String
 plotBuildHelp lang =
     pick lang
-        "Maissa tontilla: kävele tontin luo rakentaaksesi (1 kolikko = 1 palikka)"
-        "Ashore at a plot: walk to the plot to build (1 coin = 1 brick)"
+        "Maissa tontilla: kävele tontin luo ja paina P rakentaaksesi (1 kolikko = 1 palikka)"
+        "Ashore at a plot: walk to the plot and press P to build (1 coin = 1 brick)"
+
+
+{-| Sailing HUD help row on desktop audio, restart, help, and close keys.
+-}
+extraKeysHelp : Language -> String
+extraKeysHelp lang =
+    pick lang
+        "Muut näppäimet: M äänet, N musiikki, R uusi matka, ? / H ohje, Esc sulje"
+        "More keys: M sound, N music, R restart, ? / H help, Esc close"
 
 
 {-| Sailing HUD help row on mobile forward/backward tilt to raise/lower sails.

@@ -140,6 +140,41 @@ riggingTest base =
                         Expect.fail "no mast"
         , test "the bar with round plate is a cannon" <|
             \_ -> Expect.equal (plain.cannonCount + 1) (spec "32828.dat").cannonCount
+        , test "dropping a part with a lower brick selected never hides or overlaps existing bricks" <|
+            \_ ->
+                let
+                    firstId =
+                        Document.mainPlacements base.document
+                            |> List.head
+                            |> Maybe.map .id
+                            |> Maybe.map Set.singleton
+                            |> Maybe.withDefault Set.empty
+
+                    -- Add a tile (no anti-studs) while a base brick is selected, then add a 2x4 brick on top.
+                    withTile =
+                        Document.addPlacement
+                            "main"
+                            { part = "3069b.dat"
+                            , color = 15
+                            , matrix = Editor.dropMatrix base.document firstId "3069b.dat"
+                            }
+                            base.document
+                            |> Tuple.first
+
+                    tileMatrix =
+                        Document.mainPlacements withTile |> List.reverse |> List.head |> Maybe.map .matrix
+
+                    nextMatrix =
+                        Editor.dropMatrix withTile firstId "3001.dat"
+
+                    tileY =
+                        tileMatrix |> Maybe.map (\m -> Vec3.getY (Mat4.transform m (vec3 0 0 0))) |> Maybe.withDefault 0
+
+                    nextY =
+                        Vec3.getY (Mat4.transform nextMatrix (vec3 0 0 0))
+                in
+                -- LDraw -Y is up: the newly added brick must not be below (higher Y than) the tile.
+                Expect.atMost tileY nextY
         ]
 
 

@@ -2458,7 +2458,14 @@ colourRow model =
         , Attr.style "gap" "4px"
         , Attr.style "flex-shrink" "0"
         ]
-        (List.map (swatchView model) Editor.palette)
+        (List.map (swatchView model)
+            (if isPlotMode model then
+                Editor.plotPalette
+
+             else
+                Editor.palette
+            )
+        )
 
 
 swatchView : Model -> Editor.Swatch -> Html Msg

@@ -76,7 +76,7 @@ test('no feather icon in src/ is given Html.Attributes.class', () => {
 
 test('the help modal icons use Svg.Attributes.class', () => {
   const hud = fs.readFileSync(path.join(SRC, 'Sails', 'HUD.elm'), 'utf8')
-  const start = hud.indexOf('viewHelpModal language isOpen onClose =')
+  const start = hud.indexOf('viewHelpModal language isMobile isOpen onClose =')
   const end = hud.indexOf('\n\n\n', start)
   assert.ok(start > 0 && end > start, 'viewHelpModal found in HUD.elm')
   const modal = hud.slice(start, end)

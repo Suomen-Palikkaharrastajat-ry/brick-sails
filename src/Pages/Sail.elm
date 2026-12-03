@@ -12,8 +12,10 @@ module Pages.Sail exposing
     , restoreSnapshot
     , setDifficulty
     , setMusicMuted
+    , setQuality
     , setSafeMode
     , setShareBase
+    , stepDownQuality
     , subscriptions
     , update
     , viewSail
@@ -93,6 +95,7 @@ import Sails.NpcShips as NpcShips
 import Sails.Physics as Physics
 import Sails.Pirates as Pirates exposing (Pirate)
 import Sails.QrShare as QrShare
+import Sails.Quality as Quality exposing (QualityTier(..))
 import Sails.Render as Render exposing (RenderBoat)
 import Sails.Scenery as Scenery
 import Sails.ShipMesh exposing (Muzzle, ShipMesh)
@@ -227,6 +230,8 @@ type alias SailModel =
     , trading : Trading.TradingState
     , tradeOpen : Bool
     , builtPlots : Dict String BuiltPlot
+    , quality : QualityTier
+    , frameMonitor : Quality.FrameMonitor
     }
 
 
@@ -565,10 +570,15 @@ initSailWith cachedIslands language boat baseCourse audioMuted maybeMulti tilt w
     , structures = Structures.init course islandMeshes
     , damageMarks = DamageMarks.empty
     , frameGuard =
-        if isMobileViewport tilt width then
-            FrameGuard.limit 0.75 FrameGuard.init
-
-        else
+        FrameGuard.limit
+            (Quality.settings
+                (Quality.initialTier
+                    { safeMode = False
+                    , isMobile = isMobileViewport tilt width
+                    , detected = Nothing
+                    }
+                )
+            ).renderScaleCeiling
             FrameGuard.init
     , graphics = GraphicsLoss.init
     , landParty = LandParty.aboard
@@ -578,6 +588,13 @@ initSailWith cachedIslands language boat baseCourse audioMuted maybeMulti tilt w
     , trading = Trading.empty
     , tradeOpen = False
     , builtPlots = Dict.empty
+    , quality =
+        Quality.initialTier
+            { safeMode = False
+            , isMobile = isMobileViewport tilt width
+            , detected = Nothing
+            }
+    , frameMonitor = Quality.initMonitor
     }
 
 
@@ -710,10 +727,43 @@ the whole voyage and its restarts. `False` leaves the voyage as it is.
 setSafeMode : Bool -> SailModel -> SailModel
 setSafeMode on model =
     if on then
-        { model | frameGuard = FrameGuard.limit FrameGuard.safeModeScale model.frameGuard }
+        setQuality Low model
 
     else
         model
+
+
+{-| Apply an explicit quality tier (`High`, `Balanced`, `Low`) and clamp the
+canvas scale ceiling to match.
+-}
+setQuality : QualityTier -> SailModel -> SailModel
+setQuality tier model =
+    let
+        ceiling =
+            (Quality.settings tier).renderScaleCeiling
+    in
+    { model
+        | quality = tier
+        , frameGuard = FrameGuard.limit ceiling model.frameGuard
+    }
+
+
+{-| Step graphics quality down one tier (e.g. from JS heap/mesh pressure or
+frame hitches) and notify `main.js` if the tier changed.
+-}
+stepDownQuality : SailModel -> ( SailModel, Cmd msg )
+stepDownQuality model =
+    let
+        nextTier =
+            Quality.stepDown model.quality
+    in
+    if nextTier /= model.quality then
+        ( setQuality nextTier model
+        , Ports.qualityTierChanged (Quality.toString nextTier)
+        )
+
+    else
+        ( model, Cmd.none )
 
 
 {-| The music's mute, handed in from the page (`Main`, saved per viewer). It
@@ -1279,15 +1329,8 @@ ensureRenderMeshes model =
         eye =
             (CameraRig.followView model.follow).eye
 
-        mobile =
-            isMobileViewport model.tilt model.viewportWidth
-
         studRange =
-            if mobile then
-                0
-
-            else
-                55
+            (Quality.settings model.quality).studRange
     in
     { model
         | islandMeshes =
@@ -1306,12 +1349,46 @@ updateVoyage msg model =
                 ( { model | graphics = GraphicsLoss.tick dtMs model.graphics }, Cmd.none )
 
             else
-                tick (clamp 0.001 0.05 (dtMs / 1000)) { model | frameGuard = FrameGuard.record dtMs model.frameGuard }
+                let
+                    nextGuard =
+                        FrameGuard.record dtMs model.frameGuard
+
+                    renderScale =
+                        toFloat (FrameGuard.scaled nextGuard 1000) / 1000
+
+                    ( nextMonitor, shouldStepDown ) =
+                        Quality.recordFrame dtMs renderScale model.frameMonitor
+
+                    nextModel0 =
+                        { model | frameGuard = nextGuard, frameMonitor = nextMonitor }
+
+                    ( nextModel, qualityCmd ) =
+                        if shouldStepDown then
+                            stepDownQuality nextModel0
+
+                        else
+                            ( nextModel0, Cmd.none )
+
+                    ( tickedModel, tickCmd ) =
+                        tick (clamp 0.001 0.05 (dtMs / 1000)) nextModel
+                in
+                ( tickedModel, Cmd.batch [ qualityCmd, tickCmd ] )
 
         GraphicsLost ->
-            ( { model | graphics = GraphicsLoss.lost model.graphics }
-                |> releaseControls
-            , silenceAudio
+            let
+                lostModel0 =
+                    { model | graphics = GraphicsLoss.lost model.graphics }
+                        |> releaseControls
+
+                ( lostModel, qualityCmd ) =
+                    if lostModel0.quality /= Low then
+                        ( setQuality Low lostModel0, Ports.qualityTierChanged (Quality.toString Low) )
+
+                    else
+                        ( lostModel0, Cmd.none )
+            in
+            ( lostModel
+            , Cmd.batch [ silenceAudio, qualityCmd ]
             )
 
         GraphicsRestored ->
@@ -1600,13 +1677,16 @@ updateVoyage msg model =
                 "KeyH" ->
                     update ToggleHelp model
 
-                -- Escape closes an open dialog (the help or the room QR).
+                -- Escape closes an open dialog (help, room QR, or harbour trade).
                 "Escape" ->
                     if model.showHelp then
                         update ToggleHelp model
 
                     else if model.showRoomQr then
                         update ToggleRoomQr model
+
+                    else if model.tradeOpen then
+                        update CloseTrade model
 
                     else
                         ( model, Cmd.none )
@@ -1659,6 +1739,43 @@ updateVoyage msg model =
 
                 "KeyM" ->
                     update ToggleMute model
+
+                "KeyN" ->
+                    update ToggleMusic model
+
+                "KeyL" ->
+                    update LandParty model
+
+                "KeyT" ->
+                    if model.tradeOpen then
+                        update CloseTrade model
+
+                    else
+                        update OpenTrade model
+
+                "KeyP" ->
+                    case model.landParty of
+                        Ashore shore ->
+                            case LandParty.nearbyPlot (List.concatMap .plots model.islandMeshes) shore of
+                                Just plot ->
+                                    let
+                                        existing =
+                                            Dict.get plot.id model.builtPlots
+                                    in
+                                    update
+                                        (OpenPlotBuilder
+                                            { plot = plot
+                                            , existingDoc = Maybe.map .doc existing
+                                            , existingBricks = Maybe.map .brickCount existing |> Maybe.withDefault 0
+                                            }
+                                        )
+                                        model
+
+                                Nothing ->
+                                    ( model, Cmd.none )
+
+                        Aboard ->
+                            ( model, Cmd.none )
 
                 "KeyR" ->
                     update RestartCourse model
@@ -3520,7 +3637,7 @@ viewRace model callbacks maybeRoom =
                 else
                     Dict.values model.remoteCrews
             , band = model.band
-            , mobile = isMobileViewport model.tilt model.viewportWidth
+            , quality = model.quality
             , renderScale = toFloat (FrameGuard.scaled model.frameGuard 1000) / 1000
             }
     in
@@ -3638,6 +3755,7 @@ viewRace model callbacks maybeRoom =
                 , hull = model.hull
                 , hazards = { rocks = model.rockTimer > 0, pounding = model.seaStrain > poundingStrain }
                 , language = model.language
+                , isMobile = isMobileViewport model.tilt model.viewportWidth
                 , canAnchor = Physics.canDropAnchor (intactWaypoints model) model.progress model.state
                 , isAnchored = model.anchored
                 , canLand = partyCanLand model

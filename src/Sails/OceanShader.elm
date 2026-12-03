@@ -16,6 +16,7 @@ module Sails.OceanShader exposing
     , withCourse
     , withMap
     , withMobile
+    , withQuality
     , withWeather
     )
 
@@ -40,6 +41,7 @@ import Math.Vector2 exposing (Vec2)
 import Math.Vector3 as Vec3 exposing (Vec3, vec3)
 import Math.Vector4 exposing (Vec4, vec4)
 import Sails.IslandMesh exposing (IslandVertex)
+import Sails.Quality as Quality exposing (QualityTier(..))
 import Sails.Scenery as Scenery
 import Sails.Types exposing (Course, Island)
 import Sails.World as World exposing (SeaPalette)
@@ -63,6 +65,7 @@ type alias Ctx =
     , centre : ( Float, Float )
     , isles : List Vec4
     , mobile : Bool
+    , quality : QualityTier
     }
 
 
@@ -109,7 +112,22 @@ smaller water mesh snapped to the camera, and simplified water shading).
 -}
 withMobile : Bool -> Ctx -> Ctx
 withMobile mobile ctx =
-    { ctx | mobile = mobile }
+    { ctx
+        | mobile = mobile
+        , quality =
+            if mobile then
+                Balanced
+
+            else
+                High
+    }
+
+
+{-| Set the 3-tier rendering quality (`High`, `Balanced`, `Low`).
+-}
+withQuality : QualityTier -> Ctx -> Ctx
+withQuality quality ctx =
+    { ctx | quality = quality, mobile = quality /= High }
 
 
 islandVec : Island -> Vec4
@@ -161,6 +179,7 @@ makeCtx cam time width height =
     , centre = ( 0, 95 )
     , isles = []
     , mobile = False
+    , quality = High
     }
 
 
@@ -261,20 +280,20 @@ edge of the world. Storm clouds pull it in, and so does a foggy map (`fog`).
 -}
 fogNear : Ctx -> Float
 fogNear ctx =
-    if ctx.mobile then
-        (60 - 30 * ctx.gloom) * ctx.fog
-
-    else
-        (90 - 45 * ctx.gloom) * ctx.fog
+    let
+        s =
+            Quality.settings ctx.quality
+    in
+    (s.fogNearScale - s.fogNearGloom * ctx.gloom) * ctx.fog
 
 
 fogFar : Ctx -> Float
 fogFar ctx =
-    if ctx.mobile then
-        (220 - 100 * ctx.gloom) * ctx.fog
-
-    else
-        (340 - 150 * ctx.gloom) * ctx.fog
+    let
+        s =
+            Quality.settings ctx.quality
+    in
+    (s.fogFarScale - s.fogFarGloom * ctx.gloom) * ctx.fog
 
 
 {-| How far one can see, in metres: where the fog has turned everything to
@@ -343,6 +362,13 @@ mobileWaterMesh =
     buildWaterMesh 36
 
 
+{-| Minimal 24 x 24 grid for low-quality / low-memory devices.
+-}
+lowWaterMesh : WebGL.Mesh WaterVertex
+lowWaterMesh =
+    buildWaterMesh 24
+
+
 {-| The sea: bright translucent 1 x 2 LEGO tiles layered over blue studded
 baseplates (`waterFragmentShader`), dark azure in the troughs and light
 turquoise on the crests, with white caps on the highest crests, rising and
@@ -352,6 +378,9 @@ the sea loses its sheen.
 oceanEntity : Ctx -> WebGL.Entity
 oceanEntity ctx =
     let
+        s =
+            Quality.settings ctx.quality
+
         eye =
             Vec3.toRecord ctx.eye
 
@@ -359,21 +388,27 @@ oceanEntity ctx =
             toFloat (floor (v / 12.0)) * 12.0
 
         centre =
-            if ctx.mobile then
+            if s.snapWater then
                 vec3 (snap eye.x) 0 (snap eye.z)
 
             else
                 vec3 (Tuple.first ctx.centre) 0 (Tuple.second ctx.centre)
+
+        mesh =
+            case ctx.quality of
+                High ->
+                    waterMesh
+
+                Balanced ->
+                    mobileWaterMesh
+
+                Low ->
+                    lowWaterMesh
     in
     WebGL.entityWith [ DepthTest.default ]
         waterVertexShader
         waterFragmentShader
-        (if ctx.mobile then
-            mobileWaterMesh
-
-         else
-            waterMesh
-        )
+        mesh
         { u_view = ctx.view
         , u_perspective = ctx.perspective
         , u_time = ctx.time
@@ -392,12 +427,7 @@ oceanEntity ctx =
         , u_studPitch = 20 * Scenery.metersPerLdu
         , u_plateStuds = 16
         , u_gloss = 0.7 * (1 - 0.6 * ctx.gloom)
-        , u_mobile =
-            if ctx.mobile then
-                1
-
-            else
-                0
+        , u_mobile = (Quality.settings ctx.quality).shaderQuality
         , u_centre = centre
         , u_lagoon = mixV ctx.palette.lagoon (vec3 0.16 0.3 0.38) ctx.gloom
         , u_isl0 = isleAt 0 ctx.isles
@@ -578,8 +608,8 @@ waterFragmentShader =
             float studStart = u_mobile > 0.5 ? 9.0 : u_studPitch * 18.0;
             float tileEnd = u_mobile > 0.5 ? 28.0 : u_studPitch * 73.0;
             float tileStart = u_mobile > 0.5 ? 14.0 : u_studPitch * 26.0;
-            float studFade = (1.0 - smoothstep(studStart, studEnd, dist)) * angleFade;
-            float tileFade = (1.0 - smoothstep(tileStart, tileEnd, dist)) * angleFade;
+            float studFade = u_mobile > 1.5 ? 0.0 : (1.0 - smoothstep(studStart, studEnd, dist)) * angleFade;
+            float tileFade = u_mobile > 1.5 ? 0.0 : (1.0 - smoothstep(tileStart, tileEnd, dist)) * angleFade;
 
             // 1. Underlying blue studded plates (seen softly through the tiles).
             vec3 plateCol = v_color;
@@ -709,12 +739,7 @@ islandEntity ctx isl mesh =
         , u_studPitch = 20 * Scenery.metersPerLdu
         , u_plateStuds = 16
         , u_gloss = 0.05
-        , u_mobile =
-            if ctx.mobile then
-                1
-
-            else
-                0
+        , u_mobile = (Quality.settings ctx.quality).shaderQuality
         }
 
 
@@ -776,7 +801,7 @@ islandFragmentShader =
             }
 
             float studHighlight = 0.0;
-            if (u_mobile > 0.5 && n.y > 0.7 && v_studs > 0.5) {
+            if (u_mobile > 0.5 && u_mobile < 1.5 && n.y > 0.7 && v_studs > 0.5) {
                 float studFade = 1.0 - smoothstep(10.0, 24.0, dist);
                 if (studFade > 0.001) {
                     vec2 c = fract(v_localXZ / u_studPitch) - 0.5;

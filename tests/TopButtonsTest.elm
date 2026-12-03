@@ -60,6 +60,7 @@ hudConfig showHelp =
     , hull = Hull.fresh
     , hazards = { rocks = False, pounding = False }
     , language = En
+    , isMobile = False
     , canAnchor = False
     , isAnchored = False
     , canLand = False
@@ -184,17 +185,24 @@ suite =
             , test "the help lists the land party's buttons" <|
                 \_ ->
                     helpPart "help-land-party"
-                        |> Query.has [ Selector.text "At anchor beside an island: Land party sends the crew ashore, Return to ship brings it back" ]
+                        |> Query.has [ Selector.text "At anchor beside an island: press L or Land party to send the crew ashore, or Return to ship to return" ]
             , test "the Finnish help quotes the land party's button labels" <|
                 \_ ->
                     T.landPartyHelp Fi
-                        |> Expect.equal "Ankkurissa saaren vieressä ”Maihinnousu” vie miehistön maihin ja ”Takaisin laivaan” palauttaa sen laivaan"
+                        |> Expect.equal "Ankkurissa saaren vieressä: L tai ”Maihinnousu” vie miehistön maihin ja ”Takaisin laivaan” palauttaa sen laivaan"
             , test "the help lists the walk keys ashore" <|
                 \_ ->
                     helpPart "help-walk-keys"
                         |> Query.has [ Selector.text "Ashore: W / S or Up / Down to walk, A / D or Left / Right to turn" ]
-            , test "the help lists harbour trading, plot building and mobile tilt sail control" <|
+            , test "desktop help lists harbour trading, plot building and extra keys, hiding mobile tilt" <|
                 \_ ->
+                    let
+                        baseCfg =
+                            hudConfig True
+
+                        desktopPanel =
+                            Query.fromHtml (HUD.viewHud { baseCfg | isMobile = False })
+                    in
                     Expect.all
                         [ \_ ->
                             helpPart "help-harbour-trade"
@@ -203,8 +211,36 @@ suite =
                             helpPart "help-plot-build"
                                 |> Query.has [ Selector.text (T.plotBuildHelp En) ]
                         , \_ ->
-                            helpPart "help-tilt-sail"
+                            helpPart "help-extra-keys"
+                                |> Query.has [ Selector.text (T.extraKeysHelp En) ]
+                        , \_ ->
+                            desktopPanel
+                                |> Query.findAll [ Selector.attribute (Attr.attribute "data-testid" "help-tilt-sail") ]
+                                |> Query.count (Expect.equal 0)
+                        ]
+                        ()
+            , test "mobile help shows tilt sail control and hides desktop key rows" <|
+                \_ ->
+                    let
+                        baseCfg =
+                            hudConfig True
+
+                        mobilePanel =
+                            Query.fromHtml (HUD.viewHud { baseCfg | isMobile = True })
+                    in
+                    Expect.all
+                        [ \_ ->
+                            mobilePanel
+                                |> Query.find [ Selector.attribute (Attr.attribute "data-testid" "help-tilt-sail") ]
                                 |> Query.has [ Selector.text (T.tiltSailHelp En) ]
+                        , \_ ->
+                            mobilePanel
+                                |> Query.findAll [ Selector.attribute (Attr.attribute "data-testid" "help-walk-keys") ]
+                                |> Query.count (Expect.equal 0)
+                        , \_ ->
+                            mobilePanel
+                                |> Query.findAll [ Selector.attribute (Attr.attribute "data-testid" "help-extra-keys") ]
+                                |> Query.count (Expect.equal 0)
                         ]
                         ()
             ]

@@ -437,7 +437,7 @@ suite =
                 \_ -> (apply [ Steer Left True, ReturnToShip ] onFoot).touchLeft |> Expect.equal False
             , test "the help lists the walk keys" <|
                 \_ ->
-                    view { onFoot | showHelp = True }
+                    view { onFoot | showHelp = True, viewportWidth = 1280 }
                         |> Query.find [ testId "help-walk-keys" ]
                         |> Query.has [ Selector.text "W / S or Up / Down to walk, A / D or Left / Right to turn" ]
             ]
