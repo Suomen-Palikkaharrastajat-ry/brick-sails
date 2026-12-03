@@ -58,6 +58,7 @@ module Sails.Physics exposing
     , sailLevel
     , sailLevels
     , sailLoad
+    , sailingArena
     , seaElevation
     , shipVelocity
     , shorePoint
@@ -745,11 +746,38 @@ pushOutOfIsland island ( x, z, bumped ) =
         ( x, z, bumped )
 
 
-{-| Keep the boat inside the course's circle of sea (`Course.arena`): a
-boat that reaches its edge stops there, as if bumped.
+{-| The navigable sea circle for a course: at least `arena.radius`, and
+expanded if needed so every island has 35 m of open water outside its outer
+shore before reaching the border.
 -}
-keepInArena : { x : Float, z : Float, radius : Float } -> SailingState -> SailingState
-keepInArena arena state =
+sailingArena : { x : Float, z : Float, radius : Float } -> List Island -> { x : Float, z : Float, radius : Float }
+sailingArena arena islands =
+    let
+        maxEdge =
+            List.foldl
+                (\isl acc ->
+                    let
+                        dx =
+                            isl.x - arena.x
+
+                        dz =
+                            isl.z - arena.z
+                    in
+                    max acc (sqrt (dx * dx + dz * dz) + isl.radius)
+                )
+                0
+                islands
+    in
+    { x = arena.x, z = arena.z, radius = max arena.radius (maxEdge + 35) }
+
+
+{-| Keep the boat inside the course's circle of sea (`Course.arena`): within
+the outer 25 m margin it softly turns the bow back toward open water so the
+border guides the ship around naturally; if anything still crosses the outer
+edge it clamps there.
+-}
+keepInArena : Float -> { x : Float, z : Float, radius : Float } -> SailingState -> SailingState
+keepInArena dt arena state =
     let
         p =
             Vec3.toRecord state.position
@@ -762,15 +790,57 @@ keepInArena arena state =
 
         d =
             sqrt (dx * dx + dz * dz)
+
+        softMargin =
+            25.0
+
+        softStart =
+            arena.radius - softMargin
     in
-    if d > arena.radius then
-        { state
-            | position = vec3 (arena.x + dx / d * arena.radius) p.y (arena.z + dz / d * arena.radius)
-            , bumped = True
-        }
+    if d <= softStart || d <= 0.001 then
+        state
 
     else
-        state
+        let
+            depth =
+                clamp 0 1 ((d - softStart) / softMargin)
+
+            rad =
+                degrees state.heading
+
+            outwardDot =
+                (dx * sin rad + dz * cos rad) / d
+
+            outwardFactor =
+                clamp 0 1 ((outwardDot + 0.2) / 0.5)
+
+            inwardHeading =
+                atan2 -dx -dz * 180 / pi
+
+            diff =
+                angleDiff inwardHeading state.heading
+
+            maxTurn =
+                95 * depth * depth * outwardFactor * max 0 dt
+
+            nextHeading =
+                normalize (state.heading + clamp -maxTurn maxTurn diff)
+
+            clampedPosition =
+                if d > arena.radius then
+                    vec3 (arena.x + dx / d * arena.radius) p.y (arena.z + dz / d * arena.radius)
+
+                else
+                    state.position
+
+            bumped =
+                state.bumped || d > arena.radius
+        in
+        { state
+            | position = clampedPosition
+            , heading = nextHeading
+            , bumped = bumped
+        }
 
 
 

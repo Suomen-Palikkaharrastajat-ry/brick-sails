@@ -985,4 +985,76 @@ suite =
                         ]
                         ()
             ]
+        , describe "Arena border"
+            [ test "sailing into the outer 25 m margin softly turns the bow inward without bumping" <|
+                \_ ->
+                    let
+                        arena =
+                            { x = 0, z = 0, radius = 300 }
+
+                        base =
+                            Physics.initSailingState course
+
+                        start =
+                            { base | heading = 45, position = Vec3.vec3 210 0 210 }
+
+                        -- Distance sqrt(210^2 + 210^2) ~= 296.98 m (inside 275..300 m margin),
+                        -- heading 45 deg (straight outward).
+                        after =
+                            Physics.keepInArena 0.25 arena start
+                    in
+                    Expect.all
+                        [ \_ -> Expect.equal False after.bumped
+                        , \_ -> Expect.greaterThan 0 (abs (Physics.angleDiff after.heading start.heading))
+                        , \_ ->
+                            -- Heading should move closer to inward (-135 / 225 deg) than 45 deg.
+                            Expect.lessThan
+                                (abs (Physics.angleDiff 225 start.heading))
+                                (abs (Physics.angleDiff 225 after.heading))
+                        ]
+                        ()
+            , test "heading inward inside the border margin leaves the course undisturbed" <|
+                \_ ->
+                    let
+                        arena =
+                            { x = 0, z = 0, radius = 300 }
+
+                        base =
+                            Physics.initSailingState course
+
+                        start =
+                            { base | heading = 225, position = Vec3.vec3 210 0 210 }
+
+                        after =
+                            Physics.keepInArena 0.25 arena start
+                    in
+                    Expect.all
+                        [ \_ -> Expect.equal False after.bumped
+                        , \_ -> Expect.within (Expect.Absolute 1.0e-6) start.heading after.heading
+                        ]
+                        ()
+            , test "crossing beyond the arena radius still clamps position to the edge" <|
+                \_ ->
+                    let
+                        arena =
+                            { x = 0, z = 0, radius = 300 }
+
+                        base =
+                            Physics.initSailingState course
+
+                        start =
+                            { base | heading = 90, position = Vec3.vec3 320 0 0 }
+
+                        after =
+                            Physics.keepInArena 0.1 arena start
+
+                        p =
+                            Vec3.toRecord after.position
+                    in
+                    Expect.all
+                        [ \_ -> Expect.equal True after.bumped
+                        , \_ -> Expect.within (Expect.Absolute 1.0e-3) 300 (sqrt (p.x * p.x + p.z * p.z))
+                        ]
+                        ()
+            ]
         ]

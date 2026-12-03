@@ -492,6 +492,20 @@ suite =
                                 (\c -> List.all (\p -> dist p ( c.arena.x, c.arena.z ) <= c.arena.radius - 40) (routeOf c))
                                 courses
                         )
+            , test "every island lies inside the sailing arena with navigable water around it" <|
+                \_ ->
+                    everyMap
+                        (\_ courses ->
+                            List.all
+                                (\c ->
+                                    let
+                                        border =
+                                            Physics.sailingArena c.arena c.islands
+                                    in
+                                    List.all (\isl -> dist ( isl.x, isl.z ) ( border.x, border.z ) + isl.radius <= border.radius - 35 + 1.0e-6) c.islands
+                                )
+                                courses
+                        )
             , test "one to three treasure chests with distinct ids, each within reach of every route" <|
                 \_ ->
                     everyMap

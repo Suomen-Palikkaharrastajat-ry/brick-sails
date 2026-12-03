@@ -2180,7 +2180,7 @@ tick dt model =
 
         bumpedShips =
             Physics.bumpShips otherShips drifted
-                |> Physics.keepInArena model.course.arena
+                |> Physics.keepInArena dt (Physics.sailingArena model.course.arena model.course.islands)
 
         -- The harbours' piers are solid (`Sails.Harbours`): slow, the boat
         -- stops against one; at ramming speed it smashes it.
