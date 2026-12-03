@@ -687,6 +687,26 @@ suite =
                         , \_ -> Expect.lessThan 240 lowest
                         ]
                         ()
+            , test "Ocean.withMobile True tightens clear-day visibility to ~220 m" <|
+                \_ ->
+                    let
+                        ctx =
+                            Ocean.makeCtx { eye = Vec3.vec3 0 10 20, target = Vec3.vec3 0 0 0 } 0 800 600
+                                |> Ocean.withMobile True
+
+                        clearVis =
+                            Ocean.visibility (Ocean.withWeather { sea = 1, gloom = 0, flash = 0, fog = 1 } ctx)
+
+                        clearNear =
+                            Ocean.fogNear (Ocean.withWeather { sea = 1, gloom = 0, flash = 0, fog = 1 } ctx)
+                    in
+                    Expect.all
+                        [ \_ -> Expect.atLeast 200 clearVis
+                        , \_ -> Expect.atMost 225 clearVis
+                        , \_ -> Expect.atLeast 55 clearNear
+                        , \_ -> Expect.atMost 65 clearNear
+                        ]
+                        ()
             , test "fog pulls the fog in and overcast greys the sky" <|
                 \_ ->
                     let

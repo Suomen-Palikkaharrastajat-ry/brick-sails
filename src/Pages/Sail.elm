@@ -472,6 +472,11 @@ initSail =
     initSailWith Nothing
 
 
+isMobileViewport : { a | available : Bool } -> Int -> Bool
+isMobileViewport tilt width =
+    tilt.available || width <= 900
+
+
 initSailWith :
     Maybe IslandMesh.CourseMesh
     -> Language
@@ -559,7 +564,12 @@ initSailWith cachedIslands language boat baseCourse audioMuted maybeMulti tilt w
     , harbourDamage = Dict.empty
     , structures = Structures.init course islandMeshes
     , damageMarks = DamageMarks.empty
-    , frameGuard = FrameGuard.init
+    , frameGuard =
+        if isMobileViewport tilt width then
+            FrameGuard.limit 0.85 FrameGuard.init
+
+        else
+            FrameGuard.init
     , graphics = GraphicsLoss.init
     , landParty = LandParty.aboard
     , landTreasures = LandParty.landTreasures islandMeshes
@@ -1268,12 +1278,29 @@ ensureRenderMeshes props model =
     let
         eye =
             (CameraRig.followView model.follow).eye
+
+        mobile =
+            isMobileViewport model.tilt model.viewportWidth
+
+        studRange =
+            if mobile then
+                28
+
+            else
+                55
+
+        nearDressing =
+            if mobile then
+                75
+
+            else
+                110
     in
     { model
         | islandMeshes =
             model.islandMeshes
-                |> IslandMesh.ensureNearShells (World.islandPalette model.course.map) 80 eye
-                |> IslandMesh.ensureNearProps (\name -> Structures.kindOfProp name /= Nothing) 110 eye props
+                |> IslandMesh.ensureNearShells (World.islandPalette model.course.map) studRange eye
+                |> IslandMesh.ensureNearProps (\name -> Structures.kindOfProp name /= Nothing) nearDressing eye props
     }
 
 
@@ -3501,6 +3528,8 @@ viewRace model callbacks maybeRoom =
                 else
                     Dict.values model.remoteCrews
             , band = model.band
+            , mobile = isMobileViewport model.tilt model.viewportWidth
+            , renderScale = toFloat (FrameGuard.scaled model.frameGuard 1000) / 1000
             }
     in
     div

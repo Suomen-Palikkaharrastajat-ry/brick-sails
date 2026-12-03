@@ -118,6 +118,24 @@ wakeDrawRange =
     100
 
 
+wakeDrawRangeFor : Ctx -> Float
+wakeDrawRangeFor ctx =
+    if ctx.mobile then
+        45
+
+    else
+        wakeDrawRange
+
+
+smallPropRangeFor : Ctx -> Float
+smallPropRangeFor ctx =
+    if ctx.mobile then
+        45
+
+    else
+        IslandDressing.smallPropRange
+
+
 {-| Extra metres added to a boat's cull sphere (beyond its size) so its
 hoisted standard and dropped anchor chain are never clipped at the screen edge.
 -}
@@ -264,6 +282,8 @@ renderWorld :
         , remoteCrews : List LandParty.Shore
         , band : Maybe LandParty.Band
         , landTreasures : List LandParty.LandTreasure
+        , mobile : Bool
+        , renderScale : Float
         }
     -> Int
     -> Int
@@ -272,6 +292,7 @@ renderWorld canvasAttributes cam scene width height =
     let
         ctx =
             Ocean.makeCtx cam scene.time width height
+                |> Ocean.withMobile scene.mobile
                 |> Ocean.withCourse scene.course
                 |> Ocean.withWeather scene.weather
 
@@ -326,6 +347,15 @@ renderWorld canvasAttributes cam scene width height =
             Dict.get "plateRound" scene.props
                 |> Maybe.map (\prop -> ( prop, BrickProps.fitWidth 0.5 prop ))
 
+        wakeProps =
+            { plateRound =
+                Dict.get "plateRound" scene.props
+                    |> Maybe.map (\prop -> ( prop, BrickProps.fitWidth 0.42 prop ))
+            , plateOpenRound =
+                Dict.get "plateOpenRound" scene.props
+                    |> Maybe.map (\prop -> ( prop, BrickProps.fitWidth 0.42 prop ))
+            }
+
         entities =
             [ Ocean.skyEntity ctx
             , Ocean.oceanEntity ctx
@@ -355,11 +385,11 @@ renderWorld canvasAttributes cam scene width height =
                 ++ DamageMarks.entities inView ctx scene.damageMarks
                 ++ List.concatMap (coinEntity draw) (List.filter (\c -> inView c.position 0.8) scene.coins)
                 ++ List.concatMap (sprayEntities ctx draw scene.time) (List.filter (wakeInView inView ctx) (List.take 1 scene.boats))
-                ++ List.concatMap (wakeEntities ctx pv scene.props scene.time) (List.filter (wakeInView inView ctx) visibleBoats)
+                ++ List.concatMap (wakeEntities ctx pv wakeProps scene.time) (List.filter (wakeInView inView ctx) visibleBoats)
                 ++ boltEntities ctx scene.weather
                 ++ rainEntities ctx scene.time scene.weather
     in
-    canvasWith canvasAttributes width height entities
+    canvasWith (not (ctx.mobile || scene.renderScale < 1.0)) canvasAttributes width height entities
 
 
 {-| Size of a boat as drawn (metres): its longer side, at its drawn scale.
@@ -388,7 +418,7 @@ of the camera and in view (the wake trails under 6 m behind the boat).
 wakeInView : (Vec3 -> Float -> Bool) -> Ctx -> RenderBoat -> Bool
 wakeInView inView ctx rb =
     Vec3.distance ctx.eye rb.state.position
-        <= wakeDrawRange
+        <= wakeDrawRangeFor ctx
         && inView rb.state.position (0.5 * boatSize rb + 7)
 
 
@@ -557,17 +587,28 @@ renderShipyard map mesh time width height =
 
 canvas : Int -> Int -> List WebGL.Entity -> Html msg
 canvas =
-    canvasWith []
+    canvasWith True []
 
 
-canvasWith : List (Html.Attribute msg) -> Int -> Int -> List WebGL.Entity -> Html msg
-canvasWith extra width height entities =
+canvasWith : Bool -> List (Html.Attribute msg) -> Int -> Int -> List WebGL.Entity -> Html msg
+canvasWith useAntialias extra width height entities =
+    let
+        options =
+            if useAntialias then
+                [ WebGL.alpha False
+                , WebGL.antialias
+                , WebGL.depth 1
+                , WebGL.clearColor 0.62 0.86 0.95 1
+                ]
+
+            else
+                [ WebGL.alpha False
+                , WebGL.depth 1
+                , WebGL.clearColor 0.62 0.86 0.95 1
+                ]
+    in
     WebGL.toHtmlWith
-        [ WebGL.alpha False
-        , WebGL.antialias
-        , WebGL.depth 1
-        , WebGL.clearColor 0.62 0.86 0.95 1
-        ]
+        options
         ([ Attr.width width
          , Attr.height height
          , Attr.class "w-full h-full block"
@@ -898,7 +939,11 @@ ghostBrickPasses ctx width height distance tint model scene =
                 }
 
         edgeWidth =
-            clamp 0 1.2 (1.2 * (26 - distance) / 10)
+            if ctx.mobile then
+                0
+
+            else
+                clamp 0 1.2 (1.2 * (26 - distance) / 10)
 
         edges =
             if edgeWidth > 0.3 then
@@ -989,7 +1034,11 @@ brickPasses ctx width height distance tint model scene =
                 }
 
         edgeWidth =
-            clamp 0 1.2 (1.2 * (26 - distance) / 10)
+            if ctx.mobile then
+                0
+
+            else
+                clamp 0 1.2 (1.2 * (26 - distance) / 10)
 
         edges =
             if edgeWidth > 0.3 then
@@ -1134,14 +1183,24 @@ foggedBrickFragmentShader =
                 vec3 halfDir = normalize(lightDir + viewDir);
                 float NdotH = max(dot(norm, halfDir), 0.0);
                 float VdotH = max(dot(viewDir, halfDir), 0.0);
-                float fresnel = mix(0.04 + 0.96 * pow(1.0 - VdotH, 5.0), 1.0, metallic * 0.6);
+                float omv = 1.0 - VdotH;
+                float omv2 = omv * omv;
+                float omv5 = omv2 * omv2 * omv;
+                float fresnel = mix(0.04 + 0.96 * omv5, 1.0, metallic * 0.6);
                 // Dual-lobe specular: sharp core highlight + soft glossy shoulder
-                float sharpSpec = pow(NdotH, specularPower * (1.5 + metallic * 1.5)) * 0.75;
-                float broadSpec = pow(NdotH, max(4.0, specularPower * 0.25)) * 0.25;
+                float s2 = NdotH * NdotH;
+                float s4 = s2 * s2;
+                float s8 = s4 * s4;
+                float s16 = s8 * s8;
+                float s32 = s16 * s16;
+                float sharpSpec = s32 * 0.75;
+                float broadSpec = s4 * 0.25;
                 float specBoost = 1.0 + metallic * 1.4;
                 specular = (sharpSpec + broadSpec) * specularStrength * fresnel * specBoost;
                 specTint = mix(vec3(1.0), vColor.rgb, metallic * 0.85);
             }
+
+            float oneMinusNV = 1.0 - max(dot(norm, viewDir), 0.0);
 
             // Metallic studio reflection from sky/horizon
             vec3 metalReflect = vec3(0.0);
@@ -1149,14 +1208,14 @@ foggedBrickFragmentShader =
                 vec3 refVec = reflect(-viewDir, norm);
                 float horizonRef = smoothstep(-0.2, 0.4, refVec.y);
                 vec3 reflSky = mix(vec3(0.35, 0.38, 0.45), vec3(0.95, 0.98, 1.10), horizonRef);
-                float specFacing = pow(1.0 - max(dot(norm, viewDir), 0.0), 3.0);
+                float specFacing = oneMinusNV * oneMinusNV * oneMinusNV;
                 metalReflect = vColor.rgb * reflSky * (metallic * (0.35 + 0.45 * specFacing));
             }
 
             float rim = 0.0;
             if (rimStrength > 0.0001) {
                 float facingLight = max(0.08, dot(norm, lightDir));
-                rim = pow(1.0 - max(dot(norm, viewDir), 0.0), rimPower) * rimStrength * facingLight;
+                rim = oneMinusNV * oneMinusNV * rimStrength * facingLight;
             }
 
             vec3 baseDiffuse = vColor.rgb * lightColor * (1.0 - specular * (0.6 + metallic * 0.4));
@@ -1196,7 +1255,11 @@ type alias Draw =
 -}
 edgeWidthAt : Ctx -> Vec3 -> Float
 edgeWidthAt ctx at =
-    clamp 0 1.2 (1.2 * (30 - Vec3.distance ctx.eye at) / 10)
+    if ctx.mobile then
+        0
+
+    else
+        clamp 0 1.2 (1.2 * (30 - Vec3.distance ctx.eye at) / 10)
 
 
 plain : Vec4
@@ -1326,6 +1389,23 @@ islandEntities :
     -> List WebGL.Entity
 islandEntities inView ctx pv draw props _ islandMeshes =
     let
+        nearDressingDist =
+            if ctx.mobile then
+                75
+
+            else
+                nearDressing
+
+        studRangeDist =
+            if ctx.mobile then
+                28
+
+            else
+                studRange
+
+        smallPropDist =
+            smallPropRangeFor ctx
+
         shoreDistanceOf isl =
             max 0 (Vec3.distance ctx.eye (vec3 isl.x 0 isl.z) - isl.radius)
 
@@ -1347,12 +1427,12 @@ islandEntities inView ctx pv draw props _ islandMeshes =
                         shoreDistanceOf isl
 
                     near =
-                        shoreDist < nearDressing && List.all (\name -> Dict.member name props) entry.propNames
+                        shoreDist < nearDressingDist && List.all (\name -> Dict.member name props) entry.propNames
 
                     -- Placements are worked out once per voyage
                     -- (`IslandMesh.Placed`); only the culling runs per frame.
                     drawItem placed =
-                        if placed.item.small && Vec3.distance ctx.eye placed.centre > IslandDressing.smallPropRange then
+                        if placed.item.small && Vec3.distance ctx.eye placed.centre > smallPropDist then
                             []
 
                         else if inView placed.centre placed.radius then
@@ -1381,7 +1461,7 @@ islandEntities inView ctx pv draw props _ islandMeshes =
                                     []
 
                         studEntities =
-                            case ( shoreDist < studRange, entry.studs ) of
+                            case ( shoreDist < studRangeDist, entry.studs ) of
                                 ( True, Just studMesh ) ->
                                     [ Ocean.islandEntity ctx isl studMesh ]
 
@@ -1401,7 +1481,7 @@ islandEntities inView ctx pv draw props _ islandMeshes =
                                                     []
 
                                         smallEntities =
-                                            if shoreDist < IslandDressing.smallPropRange then
+                                            if shoreDist < smallPropDist then
                                                 case baked.small of
                                                     Just p ->
                                                         BrickProps.draw pv Mat4.identity plain 0 p
@@ -2025,7 +2105,7 @@ nine tiles).
 -}
 landXEntities : (Vec3 -> Float -> Bool) -> Ctx -> Draw -> LandParty.LandTreasure -> List WebGL.Entity
 landXEntities inView ctx draw t =
-    if Vec3.distance ctx.eye t.position <= IslandDressing.smallPropRange && inView t.position 1.5 then
+    if Vec3.distance ctx.eye t.position <= smallPropRangeFor ctx && inView t.position 1.5 then
         let
             p =
                 Vec3.toRecord t.position
@@ -2385,8 +2465,14 @@ sprayEntities ctx draw time rb =
 {-| Dynamic LEGO brick foam wake trailing behind a boat when moving:
 authentic 1x1 round plates and open-stud plates floating on the water surface.
 -}
-wakeEntities : Ctx -> BrickProps.View -> Props -> Float -> RenderBoat -> List WebGL.Entity
-wakeEntities ctx pv props time rb =
+wakeEntities :
+    Ctx
+    -> BrickProps.View
+    -> { plateRound : Maybe ( PropModel, Mat4 ), plateOpenRound : Maybe ( PropModel, Mat4 ) }
+    -> Float
+    -> RenderBoat
+    -> List WebGL.Entity
+wakeEntities ctx pv wakeProps time rb =
     let
         s =
             rb.state
@@ -2402,22 +2488,14 @@ wakeEntities ctx pv props time rb =
             rad =
                 degrees s.heading
 
-            plateRound =
-                Dict.get "plateRound" props
-                    |> Maybe.map (\prop -> ( prop, BrickProps.fitWidth 0.42 prop ))
-
-            plateOpenRound =
-                Dict.get "plateOpenRound" props
-                    |> Maybe.map (\prop -> ( prop, BrickProps.fitWidth 0.42 prop ))
-
             tier i =
                 let
                     chosen =
                         if modBy 2 i == 0 then
-                            plateRound
+                            wakeProps.plateRound
 
                         else
-                            plateOpenRound
+                            wakeProps.plateOpenRound
                 in
                 case chosen of
                     Nothing ->

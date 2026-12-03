@@ -47,6 +47,7 @@ import FeatherIcons
 import Html exposing (Html, button, div, span, text)
 import Html.Attributes as Attr
 import Html.Events as Events
+import Html.Lazy
 import I18n exposing (Language)
 import Json.Decode as Decode
 import QRCode
@@ -163,7 +164,7 @@ viewHud cfg =
                 , Attr.attribute "data-testid" "hud-top-bar"
                 ]
                 [ viewTopLeftButtons cfg
-                , viewTopRightButtons cfg
+                , Html.Lazy.lazy5 viewTopRightButtons cfg.language cfg.audioMuted cfg.musicMuted cfg.room cfg.actions
                 ]
             , viewToast cfg.toast
             , div
@@ -171,10 +172,7 @@ viewHud cfg =
                 , Attr.attribute "data-testid" "hud-steer-controls"
                 ]
                 [ if showSteerButtons cfg.tilt && (cfg.ashore || not cfg.isAnchored) then
-                    div [ Attr.class "flex gap-3" ]
-                        [ steerButton cfg.language cfg.actions Left
-                        , steerButton cfg.language cfg.actions Right
-                        ]
+                    Html.Lazy.lazy2 viewSteerButtons cfg.language cfg.actions
 
                   else
                     text ""
@@ -229,7 +227,7 @@ viewHud cfg =
                  in
                  anchorSlot ++ trade ++ exit ++ rest
                 )
-            , viewHelpModal cfg.language cfg.showHelp cfg.actions.onToggleHelp
+            , Html.Lazy.lazy3 viewHelpModal cfg.language cfg.showHelp cfg.actions.onToggleHelp
             , case cfg.room of
                 Just room ->
                     viewRoomQrModal cfg.language room
@@ -539,15 +537,13 @@ it): the mute flipped back at once. `touch-action: manipulation` (in
 
 -}
 viewTopRightButtons :
-    { a
-        | audioMuted : Bool
-        , musicMuted : Bool
-        , language : Language
-        , room : Maybe (RoomShare msg)
-        , actions : HudActions msg
-    }
+    Language
+    -> Bool
+    -> Bool
+    -> Maybe (RoomShare msg)
+    -> HudActions msg
     -> Html msg
-viewTopRightButtons { audioMuted, musicMuted, language, room, actions } =
+viewTopRightButtons language audioMuted musicMuted room actions =
     div [ Attr.class "flex items-center gap-1.5 pointer-events-auto shrink-0", Attr.attribute "data-testid" "hud-top-right" ]
         [ case room of
             Just r ->
@@ -1175,8 +1171,16 @@ viewWrecked language actions =
         ]
 
 
-tradeButton : { a | language : Language, actions : HudActions msg } -> Html msg
-tradeButton { language, actions } =
+viewSteerButtons : Language -> HudActions msg -> Html msg
+viewSteerButtons language actions =
+    div [ Attr.class "flex gap-3" ]
+        [ steerButton language actions Left
+        , steerButton language actions Right
+        ]
+
+
+tradeButton : { a | language : Language, actions : HudActions msg, tradeModal : Maybe TradeModalView } -> Html msg
+tradeButton { language, actions, tradeModal } =
     button
         [ Attr.type_ "button"
         , Events.onClick actions.onOpenTrade
@@ -1188,7 +1192,24 @@ tradeButton { language, actions } =
         , Attr.style "user-select" "none"
         , Attr.class "w-16 h-16 flex items-center justify-center rounded-2xl border-2 shadow-xl transition-transform active:scale-95 pointer-events-auto cursor-pointer bg-amber-500 border-amber-300 text-slate-950"
         ]
-        [ FeatherIcons.shoppingBag |> FeatherIcons.withSize 30 |> FeatherIcons.toHtml [] ]
+        (case Maybe.map .defaultOffer tradeModal of
+            Just (Sell good _) ->
+                [ div [ Attr.class "relative flex items-center justify-center" ]
+                    [ goodIcon good |> FeatherIcons.withSize 28 |> FeatherIcons.toHtml [ Attr.attribute "aria-hidden" "true" ]
+                    , div [ Attr.class "absolute -bottom-1.5 -right-2" ] [ coinBadgeIcon ]
+                    ]
+                ]
+
+            Just (Buy good _) ->
+                [ div [ Attr.class "relative flex items-center justify-center" ]
+                    [ goodIcon good |> FeatherIcons.withSize 28 |> FeatherIcons.toHtml [ Attr.attribute "aria-hidden" "true" ]
+                    , div [ Attr.class "absolute -bottom-1.5 -right-2" ] [ coinBadgeIcon ]
+                    ]
+                ]
+
+            _ ->
+                [ FeatherIcons.shoppingBag |> FeatherIcons.withSize 30 |> FeatherIcons.toHtml [ Attr.attribute "aria-hidden" "true" ] ]
+        )
 
 
 buildPlotButton : Language -> Bool -> msg -> Html msg
@@ -1259,6 +1280,22 @@ coinBadgeIcon =
         ]
 
 
+goodColorClass : Good -> String
+goodColorClass good =
+    case good of
+        Timber ->
+            "bg-amber-500/20 text-amber-300"
+
+        Spice ->
+            "bg-rose-500/20 text-rose-300"
+
+        Fish ->
+            "bg-sky-500/20 text-sky-300"
+
+        Stone ->
+            "bg-slate-400/20 text-slate-200"
+
+
 viewTradeModal : Language -> HudActions msg -> Maybe TradeModalView -> Html msg
 viewTradeModal language actions maybeModal =
     case maybeModal of
@@ -1276,7 +1313,7 @@ viewTradeModal language actions maybeModal =
                         |> (\filled -> filled ++ List.repeat (max 0 (Trading.capacity - List.length filled)) Nothing)
             in
             div
-                [ Attr.class "absolute inset-0 z-50 flex items-center justify-center pointer-events-auto p-4"
+                [ Attr.class "absolute inset-0 z-50 flex items-center justify-center pointer-events-auto p-2 sm:p-4"
                 , Attr.attribute "data-testid" "trade-modal"
                 ]
                 [ div
@@ -1287,74 +1324,71 @@ viewTradeModal language actions maybeModal =
                     ]
                     []
                 , div
-                    [ Attr.class "relative max-w-md w-full max-h-full overflow-y-auto bg-slate-900/95 border border-white/15 rounded-3xl p-5 shadow-2xl text-white flex flex-col gap-4"
+                    [ Attr.class "relative max-w-md w-full bg-slate-900/95 border border-white/15 rounded-3xl p-3 sm:p-4 shadow-2xl text-white flex flex-col gap-2.5"
                     , Attr.attribute "data-testid" "trade-panel"
                     , Attr.attribute "role" "dialog"
                     , Attr.attribute "aria-modal" "true"
                     , Attr.attribute "aria-label" (T.tradeTitle language)
                     ]
-                    [ div [ Attr.class "flex items-center justify-between border-b border-white/10 pb-3" ]
-                        [ div [ Attr.class "flex items-center gap-2" ]
-                            [ FeatherIcons.shoppingBag |> FeatherIcons.withSize 20 |> FeatherIcons.toHtml [ SA.class "text-amber-300", Attr.attribute "aria-hidden" "true" ]
-                            , span [ Attr.class "text-lg font-black tracking-wide" ] [ text (T.tradeTitle language) ]
+                    [ div [ Attr.class "flex items-center justify-between gap-2 border-b border-white/10 pb-2" ]
+                        [ div
+                            [ Attr.class "flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-amber-500/20 border border-amber-400/30 text-amber-200 font-black text-sm shrink-0"
+                            , Attr.attribute "data-testid" "trade-coins"
                             ]
-                        , div [ Attr.class "flex items-center gap-3" ]
-                            [ div
-                                [ Attr.class "flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-amber-500/20 border border-amber-400/30 text-amber-200 font-black text-sm"
-                                , Attr.attribute "data-testid" "trade-coins"
-                                ]
-                                [ coinBadgeIcon
-                                , text (String.fromInt modal.coins)
-                                ]
-                            , button
-                                [ Attr.type_ "button"
-                                , Attr.class "w-10 h-10 rounded-full bg-white/10 flex items-center justify-center active:bg-white/20 cursor-pointer"
-                                , Attr.attribute "data-testid" "trade-close"
-                                , Attr.title (T.closeDialog language)
-                                , Attr.attribute "aria-label" (T.closeDialog language)
-                                , Events.onClick actions.onCloseTrade
-                                ]
-                                [ FeatherIcons.x |> FeatherIcons.withSize 18 |> FeatherIcons.toHtml [ Attr.attribute "aria-hidden" "true" ] ]
+                            [ coinBadgeIcon
+                            , text (String.fromInt modal.coins)
                             ]
-                        ]
-                    , div
-                        [ Attr.class "flex items-center justify-between gap-2 px-3 py-2 rounded-2xl bg-white/5 border border-white/10"
-                        , Attr.attribute "data-testid" "trade-cargo"
-                        ]
-                        [ span [ Attr.class "text-xs font-bold text-slate-300" ]
-                            [ text (T.tradeCargoLabel language ++ " " ++ String.fromInt usedSlots ++ "/" ++ String.fromInt Trading.capacity) ]
-                        , div [ Attr.class "flex items-center gap-1.5" ]
-                            (List.map
-                                (\slot ->
-                                    case slot of
-                                        Just good ->
-                                            div
-                                                [ Attr.class "w-8 h-8 rounded-lg bg-amber-500/20 border border-amber-300/40 flex items-center justify-center text-amber-200"
-                                                , Attr.title (T.goodName language good)
-                                                ]
-                                                [ goodIcon good |> FeatherIcons.withSize 18 |> FeatherIcons.toHtml [ Attr.attribute "aria-hidden" "true" ] ]
+                        , div
+                            [ Attr.class "flex items-center gap-1.5 px-2 py-1 rounded-xl bg-white/5 border border-white/10"
+                            , Attr.attribute "data-testid" "trade-cargo"
+                            , Attr.title (T.tradeCargoLabel language ++ " " ++ String.fromInt usedSlots ++ "/" ++ String.fromInt Trading.capacity)
+                            , Attr.attribute "aria-label" (T.tradeCargoLabel language ++ " " ++ String.fromInt usedSlots ++ "/" ++ String.fromInt Trading.capacity)
+                            ]
+                            [ FeatherIcons.shoppingBag |> FeatherIcons.withSize 16 |> FeatherIcons.toHtml [ SA.class "text-amber-300 shrink-0", Attr.attribute "aria-hidden" "true" ]
+                            , div [ Attr.class "flex items-center gap-1" ]
+                                (List.map
+                                    (\slot ->
+                                        case slot of
+                                            Just good ->
+                                                div
+                                                    [ Attr.class "w-6 h-6 sm:w-7 sm:h-7 rounded-md bg-amber-500/20 border border-amber-300/40 flex items-center justify-center text-amber-200"
+                                                    , Attr.title (T.goodName language good)
+                                                    ]
+                                                    [ goodIcon good |> FeatherIcons.withSize 14 |> FeatherIcons.toHtml [ Attr.attribute "aria-hidden" "true" ] ]
 
-                                        Nothing ->
-                                            div [ Attr.class "w-8 h-8 rounded-lg bg-white/5 border border-white/10" ] []
+                                            Nothing ->
+                                                div [ Attr.class "w-6 h-6 sm:w-7 sm:h-7 rounded-md bg-white/5 border border-white/10" ] []
+                                    )
+                                    cargoSlots
                                 )
-                                cargoSlots
-                            )
+                            ]
+                        , button
+                            [ Attr.type_ "button"
+                            , Attr.class "w-9 h-9 rounded-full bg-white/10 flex items-center justify-center active:bg-white/20 cursor-pointer shrink-0"
+                            , Attr.attribute "data-testid" "trade-close"
+                            , Attr.title (T.closeDialog language)
+                            , Attr.attribute "aria-label" (T.closeDialog language)
+                            , Events.onClick actions.onCloseTrade
+                            ]
+                            [ FeatherIcons.x |> FeatherIcons.withSize 18 |> FeatherIcons.toHtml [ Attr.attribute "aria-hidden" "true" ] ]
                         ]
-                    , div [ Attr.class "flex flex-col gap-2" ]
-                        (List.map (viewTradeRow language actions modal) modal.market.quotes)
+                    , div [ Attr.class "grid grid-cols-2 gap-2" ]
+                        (List.map (viewTradeTile language actions modal) modal.market.quotes)
                     , button
                         [ Attr.type_ "button"
                         , Attr.attribute "data-testid" "trade-ok"
+                        , Attr.title (T.tradeOkButton language)
+                        , Attr.attribute "aria-label" (T.tradeOkButton language)
                         , Events.onClick actions.onConfirmDefaultTrade
-                        , Attr.class "w-full h-12 rounded-2xl bg-emerald-500 active:bg-emerald-400 text-slate-950 font-black text-base flex items-center justify-center gap-2 shadow-lg cursor-pointer"
+                        , Attr.class "w-full h-11 rounded-2xl bg-emerald-500 active:bg-emerald-400 text-slate-950 font-black text-base flex items-center justify-center gap-2 shadow-lg cursor-pointer"
                         ]
-                        (viewDefaultOfferLabel language modal.defaultOffer)
+                        (viewDefaultOfferLabel modal.defaultOffer)
                     ]
                 ]
 
 
-viewTradeRow : Language -> HudActions msg -> TradeModalView -> Trading.Quote -> Html msg
-viewTradeRow language actions modal quote =
+viewTradeTile : Language -> HudActions msg -> TradeModalView -> Trading.Quote -> Html msg
+viewTradeTile language actions modal quote =
     let
         owned =
             Trading.countOf quote.good modal.trading
@@ -1373,7 +1407,7 @@ viewTradeRow language actions modal quote =
     in
     div
         [ Attr.class
-            ("flex items-center justify-between gap-2 p-2.5 rounded-2xl border "
+            ("flex flex-col gap-2 p-2 rounded-2xl border "
                 ++ (if quote.isExport then
                         "bg-amber-500/10 border-amber-400/30"
 
@@ -1383,15 +1417,16 @@ viewTradeRow language actions modal quote =
             )
         , Attr.attribute "data-testid" ("trade-row-" ++ gId)
         ]
-        [ div [ Attr.class "flex items-center gap-2.5 min-w-0" ]
-            [ div [ Attr.class "w-9 h-9 rounded-xl bg-white/10 flex items-center justify-center shrink-0 text-sky-200" ]
-                [ goodIcon quote.good |> FeatherIcons.withSize 20 |> FeatherIcons.toHtml [ Attr.attribute "aria-hidden" "true" ] ]
-            , div [ Attr.class "flex flex-col min-w-0" ]
-                [ span [ Attr.class "text-sm font-bold truncate" ] [ text gName ]
-                , span [ Attr.class "text-xs text-slate-400 font-semibold" ] [ text ("×" ++ String.fromInt owned) ]
+        [ div [ Attr.class "flex items-center justify-between gap-2" ]
+            [ div
+                [ Attr.class ("w-9 h-9 rounded-xl flex items-center justify-center shrink-0 " ++ goodColorClass quote.good)
+                , Attr.title gName
+                , Attr.attribute "aria-label" gName
                 ]
+                [ goodIcon quote.good |> FeatherIcons.withSize 22 |> FeatherIcons.toHtml [ Attr.attribute "aria-hidden" "true" ] ]
+            , span [ Attr.class "text-sm font-black text-slate-200 tabular-nums" ] [ text ("×" ++ String.fromInt owned) ]
             ]
-        , div [ Attr.class "flex items-center gap-1.5 shrink-0" ]
+        , div [ Attr.class "grid grid-cols-2 gap-1.5" ]
             [ button
                 [ Attr.type_ "button"
                 , Attr.disabled (not canSell)
@@ -1400,7 +1435,7 @@ viewTradeRow language actions modal quote =
                 , Attr.title (T.tradeSellLabel language ++ " " ++ gName)
                 , Attr.attribute "aria-label" (T.tradeSellLabel language ++ " " ++ gName)
                 , Attr.class
-                    ("px-3 h-10 rounded-xl font-bold text-xs flex items-center gap-1 border "
+                    ("h-9 rounded-xl font-bold text-xs flex items-center justify-center gap-0.5 border "
                         ++ (if canSell then
                                 "bg-sky-600/80 border-sky-400/50 text-white active:bg-sky-500 cursor-pointer"
 
@@ -1409,7 +1444,8 @@ viewTradeRow language actions modal quote =
                            )
                     )
                 ]
-                [ text ("+" ++ String.fromInt quote.sellPrice)
+                [ FeatherIcons.arrowUp |> FeatherIcons.withSize 12 |> FeatherIcons.toHtml [ Attr.attribute "aria-hidden" "true" ]
+                , text ("+" ++ String.fromInt quote.sellPrice)
                 , coinBadgeIcon
                 ]
             , button
@@ -1420,7 +1456,7 @@ viewTradeRow language actions modal quote =
                 , Attr.title (T.tradeBuyLabel language ++ " " ++ gName)
                 , Attr.attribute "aria-label" (T.tradeBuyLabel language ++ " " ++ gName)
                 , Attr.class
-                    ("px-3 h-10 rounded-xl font-bold text-xs flex items-center gap-1 border "
+                    ("h-9 rounded-xl font-bold text-xs flex items-center justify-center gap-0.5 border "
                         ++ (if canBuy then
                                 "bg-amber-500 border-amber-300 text-slate-950 active:bg-amber-400 cursor-pointer"
 
@@ -1429,31 +1465,33 @@ viewTradeRow language actions modal quote =
                            )
                     )
                 ]
-                [ text ("-" ++ String.fromInt quote.buyPrice)
+                [ FeatherIcons.arrowDown |> FeatherIcons.withSize 12 |> FeatherIcons.toHtml [ Attr.attribute "aria-hidden" "true" ]
+                , text ("-" ++ String.fromInt quote.buyPrice)
                 , coinBadgeIcon
                 ]
             ]
         ]
 
 
-viewDefaultOfferLabel : Language -> Trading.Offer -> List (Html msg)
-viewDefaultOfferLabel language offer =
+viewDefaultOfferLabel : Trading.Offer -> List (Html msg)
+viewDefaultOfferLabel offer =
     case offer of
         Buy good price ->
-            [ goodIcon good |> FeatherIcons.withSize 20 |> FeatherIcons.toHtml [ Attr.attribute "aria-hidden" "true" ]
-            , text (T.tradeBuyLabel language ++ " -" ++ String.fromInt price)
+            [ text (String.fromInt price)
             , coinBadgeIcon
-            , text ("· " ++ T.tradeOkButton language)
+            , FeatherIcons.arrowRight |> FeatherIcons.withSize 16 |> FeatherIcons.toHtml [ Attr.attribute "aria-hidden" "true" ]
+            , goodIcon good |> FeatherIcons.withSize 20 |> FeatherIcons.toHtml [ Attr.attribute "aria-hidden" "true" ]
+            , FeatherIcons.check |> FeatherIcons.withSize 20 |> FeatherIcons.toHtml [ Attr.attribute "aria-hidden" "true" ]
             ]
 
         Sell good price ->
             [ goodIcon good |> FeatherIcons.withSize 20 |> FeatherIcons.toHtml [ Attr.attribute "aria-hidden" "true" ]
-            , text (T.tradeSellLabel language ++ " +" ++ String.fromInt price)
+            , FeatherIcons.arrowRight |> FeatherIcons.withSize 16 |> FeatherIcons.toHtml [ Attr.attribute "aria-hidden" "true" ]
+            , text ("+" ++ String.fromInt price)
             , coinBadgeIcon
-            , text ("· " ++ T.tradeOkButton language)
+            , FeatherIcons.check |> FeatherIcons.withSize 20 |> FeatherIcons.toHtml [ Attr.attribute "aria-hidden" "true" ]
             ]
 
         Close ->
-            [ FeatherIcons.check |> FeatherIcons.withSize 20 |> FeatherIcons.toHtml [ Attr.attribute "aria-hidden" "true" ]
-            , text (T.tradeOkButton language)
+            [ FeatherIcons.check |> FeatherIcons.withSize 24 |> FeatherIcons.toHtml [ Attr.attribute "aria-hidden" "true" ]
             ]

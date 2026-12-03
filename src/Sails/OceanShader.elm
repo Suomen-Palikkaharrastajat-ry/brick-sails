@@ -15,6 +15,7 @@ module Sails.OceanShader exposing
     , visibility
     , withCourse
     , withMap
+    , withMobile
     , withWeather
     )
 
@@ -61,6 +62,7 @@ type alias Ctx =
     , palette : SeaPalette
     , centre : ( Float, Float )
     , isles : List Vec4
+    , mobile : Bool
     }
 
 
@@ -100,6 +102,14 @@ nothing else of its course: the shipyard preview's open water.
 withMap : MapParams -> Ctx -> Ctx
 withMap map ctx =
     { ctx | palette = World.seaPalette map }
+
+
+{-| Enable or disable mobile performance mode for the shaders (tighter fog,
+smaller water mesh snapped to the camera, and simplified water shading).
+-}
+withMobile : Bool -> Ctx -> Ctx
+withMobile mobile ctx =
+    { ctx | mobile = mobile }
 
 
 islandVec : Island -> Vec4
@@ -150,6 +160,7 @@ makeCtx cam time width height =
     , palette = World.seaPalette { biome = Game.MapParams.Desert, season = Game.MapParams.Summer, weather = Game.MapParams.Clear, seed = 1 }
     , centre = ( 0, 95 )
     , isles = []
+    , mobile = False
     }
 
 
@@ -192,6 +203,7 @@ type alias WaterUniforms =
     , u_studPitch : Float
     , u_plateStuds : Float
     , u_gloss : Float
+    , u_mobile : Float
     , u_centre : Vec3
     , u_lagoon : Vec3
     , u_isl0 : Vec4
@@ -249,12 +261,20 @@ edge of the world. Storm clouds pull it in, and so does a foggy map (`fog`).
 -}
 fogNear : Ctx -> Float
 fogNear ctx =
-    (90 - 45 * ctx.gloom) * ctx.fog
+    if ctx.mobile then
+        (60 - 30 * ctx.gloom) * ctx.fog
+
+    else
+        (90 - 45 * ctx.gloom) * ctx.fog
 
 
 fogFar : Ctx -> Float
 fogFar ctx =
-    (340 - 150 * ctx.gloom) * ctx.fog
+    if ctx.mobile then
+        (220 - 100 * ctx.gloom) * ctx.fog
+
+    else
+        (340 - 150 * ctx.gloom) * ctx.fog
 
 
 {-| How far one can see, in metres: where the fog has turned everything to
@@ -281,12 +301,9 @@ triangles round it, so the heavy wave vertex shader runs 4,225 times a frame
 instead of once per triangle corner (24,576). The triangles are the same.
 
 -}
-waterMesh : WebGL.Mesh WaterVertex
-waterMesh =
+buildWaterMesh : Int -> WebGL.Mesh WaterVertex
+buildWaterMesh n =
     let
-        n =
-            64
-
         step =
             12.0
 
@@ -313,6 +330,19 @@ waterMesh =
         |> WebGL.indexedTriangles vertices
 
 
+waterMesh : WebGL.Mesh WaterVertex
+waterMesh =
+    buildWaterMesh 64
+
+
+{-| Smaller 36 x 36 grid at 12 m step for mobile devices, snapped to the
+camera's 12 m cell.
+-}
+mobileWaterMesh : WebGL.Mesh WaterVertex
+mobileWaterMesh =
+    buildWaterMesh 36
+
+
 {-| The sea: bright translucent 1 x 2 LEGO tiles layered over blue studded
 baseplates (`waterFragmentShader`), dark azure in the troughs and light
 turquoise on the crests, with white caps on the highest crests, rising and
@@ -321,10 +351,29 @@ the sea loses its sheen.
 -}
 oceanEntity : Ctx -> WebGL.Entity
 oceanEntity ctx =
+    let
+        eye =
+            Vec3.toRecord ctx.eye
+
+        snap v =
+            toFloat (floor (v / 12.0)) * 12.0
+
+        centre =
+            if ctx.mobile then
+                vec3 (snap eye.x) 0 (snap eye.z)
+
+            else
+                vec3 (Tuple.first ctx.centre) 0 (Tuple.second ctx.centre)
+    in
     WebGL.entityWith [ DepthTest.default ]
         waterVertexShader
         waterFragmentShader
-        waterMesh
+        (if ctx.mobile then
+            mobileWaterMesh
+
+         else
+            waterMesh
+        )
         { u_view = ctx.view
         , u_perspective = ctx.perspective
         , u_time = ctx.time
@@ -343,7 +392,13 @@ oceanEntity ctx =
         , u_studPitch = 20 * Scenery.metersPerLdu
         , u_plateStuds = 16
         , u_gloss = 0.7 * (1 - 0.6 * ctx.gloom)
-        , u_centre = vec3 (Tuple.first ctx.centre) 0 (Tuple.second ctx.centre)
+        , u_mobile =
+            if ctx.mobile then
+                1
+
+            else
+                0
+        , u_centre = centre
         , u_lagoon = mixV ctx.palette.lagoon (vec3 0.16 0.3 0.38) ctx.gloom
         , u_isl0 = isleAt 0 ctx.isles
         , u_isl1 = isleAt 1 ctx.isles
@@ -490,6 +545,7 @@ waterFragmentShader =
         uniform float u_studPitch;
         uniform float u_plateStuds;
         uniform float u_gloss;
+        uniform float u_mobile;
 
         varying vec3 v_worldPos;
         varying vec3 v_normal;
@@ -518,8 +574,12 @@ waterFragmentShader =
             // sub-pixel aliasing (~1.5-2 px) and at grazing view angles.
             vec2 uv = v_worldPos.xz / u_studPitch;
             float angleFade = smoothstep(0.06, 0.19, abs(viewDir.y));
-            float studFade = (1.0 - smoothstep(u_studPitch * 18.0, u_studPitch * 49.0, dist)) * angleFade;
-            float tileFade = (1.0 - smoothstep(u_studPitch * 26.0, u_studPitch * 73.0, dist)) * angleFade;
+            float studEnd = u_mobile > 0.5 ? 18.0 : u_studPitch * 49.0;
+            float studStart = u_mobile > 0.5 ? 9.0 : u_studPitch * 18.0;
+            float tileEnd = u_mobile > 0.5 ? 28.0 : u_studPitch * 73.0;
+            float tileStart = u_mobile > 0.5 ? 14.0 : u_studPitch * 26.0;
+            float studFade = (1.0 - smoothstep(studStart, studEnd, dist)) * angleFade;
+            float tileFade = (1.0 - smoothstep(tileStart, tileEnd, dist)) * angleFade;
 
             // 1. Underlying blue studded plates (seen softly through the tiles).
             vec3 plateCol = v_color;
@@ -572,11 +632,16 @@ waterFragmentShader =
             float n8 = n4 * n4;
             float n12 = n8 * n4;
             float n16 = n8 * n8;
-            float n18 = n16 * n2;
-            float n32 = n16 * n16;
-            float n64 = n32 * n32;
-            float n110 = n64 * n32 * n12 * n2;
-            float spec = n110 * 0.52 + n18 * 0.16;
+            float spec;
+            if (u_mobile > 0.5) {
+                spec = n16 * 0.45;
+            } else {
+                float n18 = n16 * n2;
+                float n32 = n16 * n16;
+                float n64 = n32 * n32;
+                float n110 = n64 * n32 * n12 * n2;
+                spec = n110 * 0.52 + n18 * 0.16;
+            }
             float bevelGlint = bevel * (0.1 + 0.18 * n12) * tileFade * tileFade;
             vec3 lit = col * (amb + vec3(0.34 + diff)) * light + vec3(underHighlight * 0.65 + spec + bevelGlint);
 

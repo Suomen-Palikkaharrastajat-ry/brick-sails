@@ -326,8 +326,20 @@ ensureNearShells palette nearRange eyePos meshes =
 
         needsWork i entry =
             shouldBuildShell i entry || needsStuds entry || evictStuds entry
+
+        hasPendingWork i remaining =
+            case remaining of
+                [] ->
+                    False
+
+                entry :: rest ->
+                    if needsWork i entry then
+                        True
+
+                    else
+                        hasPendingWork (i + 1) rest
     in
-    if List.any identity (List.indexedMap needsWork meshes) then
+    if hasPendingWork 0 meshes then
         List.indexedMap
             (\i entry ->
                 if needsWork i entry then

@@ -606,6 +606,57 @@ suite =
 
                             [] ->
                                 Expect.fail "expected non-empty islandMeshes"
+                , test "ensureNearShells supports 55 m desktop and 28 m mobile stud ranges with 25 m hysteresis" <|
+                    \_ ->
+                        let
+                            palette =
+                                World.islandPalette fresh.course.map
+
+                            meshes0 =
+                                fresh.islandMeshes
+
+                            hasStuds ms =
+                                List.head ms |> Maybe.andThen .studs |> (/=) Nothing
+                        in
+                        case meshes0 of
+                            entry0 :: _ ->
+                                let
+                                    isl0 =
+                                        entry0.island
+
+                                    eyeAt dist =
+                                        vec3 (isl0.x + isl0.radius + dist) 10 isl0.z
+
+                                    dNear =
+                                        IslandMesh.ensureNearShells palette 55 (eyeAt 45) meshes0
+
+                                    dHyst =
+                                        IslandMesh.ensureNearShells palette 55 (eyeAt 70) dNear
+
+                                    dEvict =
+                                        IslandMesh.ensureNearShells palette 55 (eyeAt 85) dHyst
+
+                                    mNear =
+                                        IslandMesh.ensureNearShells palette 28 (eyeAt 20) meshes0
+
+                                    mHyst =
+                                        IslandMesh.ensureNearShells palette 28 (eyeAt 45) mNear
+
+                                    mEvict =
+                                        IslandMesh.ensureNearShells palette 28 (eyeAt 58) mHyst
+                                in
+                                Expect.all
+                                    [ \_ -> Expect.equal True (hasStuds dNear)
+                                    , \_ -> Expect.equal True (hasStuds dHyst)
+                                    , \_ -> Expect.equal False (hasStuds dEvict)
+                                    , \_ -> Expect.equal True (hasStuds mNear)
+                                    , \_ -> Expect.equal True (hasStuds mHyst)
+                                    , \_ -> Expect.equal False (hasStuds mEvict)
+                                    ]
+                                    ()
+
+                            [] ->
+                                Expect.fail "expected non-empty islandMeshes"
                 , test "ensureNearProps bakes within 110 m, keeps up to 135 m, and evicts beyond 135 m" <|
                     \_ ->
                         let
