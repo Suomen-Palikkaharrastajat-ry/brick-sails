@@ -1236,15 +1236,30 @@ toTrianglesWithPiers pierBearings palette isl grid =
                 _ ->
                     Nothing
 
+        splitAxis start len maxLen =
+            if len <= maxLen then
+                [ ( start, len ) ]
+
+            else
+                ( start, maxLen ) :: splitAxis (start + maxLen) (len - maxLen) maxLen
+
+        splitFlatRect ( rect, isTiled ) =
+            splitAxis rect.x0 rect.w 8
+                |> List.concatMap
+                    (\( sx, sw ) ->
+                        splitAxis rect.z0 rect.d 8
+                            |> List.map (\( sz, sd ) -> ( { rect | x0 = sx, z0 = sz, w = sw, d = sd }, isTiled ))
+                    )
+
         mergeFlatRects =
             greedyMerge rw rd flatTarget
-                |> List.map
+                |> List.concatMap
                     (\r ->
                         let
                             ( plates, tier, isTiled ) =
                                 r.value
                         in
-                        ( { x0 = r.x0, z0 = r.z0, w = r.w, d = r.d, plates = plates, tier = tier }, isTiled )
+                        splitFlatRect ( { x0 = r.x0, z0 = r.z0, w = r.w, d = r.d, plates = plates, tier = tier }, isTiled )
                     )
 
         topTris ( rect, isTiled ) =

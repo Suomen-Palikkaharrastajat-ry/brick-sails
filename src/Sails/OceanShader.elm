@@ -342,10 +342,12 @@ instead of once per triangle corner (24,576). The triangles are the same.
 -}
 buildWaterMesh : Int -> WebGL.Mesh WaterVertex
 buildWaterMesh n =
-    let
-        step =
-            12.0
+    buildWaterMeshWithStep 12.0 n
 
+
+buildWaterMeshWithStep : Float -> Int -> WebGL.Mesh WaterVertex
+buildWaterMeshWithStep step n =
+    let
         half =
             toFloat n * step / 2
 
@@ -386,7 +388,7 @@ mobileWaterMesh =
 -}
 lowWaterMesh : WebGL.Mesh WaterVertex
 lowWaterMesh =
-    buildWaterMesh 24
+    buildWaterMeshWithStep 18.0 24
 
 
 {-| The sea: bright translucent 1 x 2 LEGO tiles layered over blue studded
@@ -907,8 +909,7 @@ islandVertexShader =
 
         void main () {
             vec4 world = u_model * vec4(position, 1.0);
-            vec4 origin = u_model * vec4(0.0, 0.0, 0.0, 1.0);
-            vec2 d = origin.xz - u_eyePos.xz;
+            vec2 d = world.xz - u_eyePos.xz;
             world.y += dot(d, d) * u_curvature;
             v_worldPos = world.xyz;
             v_localXZ = position.xz;
@@ -1028,8 +1029,7 @@ propVertexShader =
 
         void main () {
             vec4 world = u_model * vec4(position, 1.0);
-            vec4 origin = u_model * vec4(0.0, 0.0, 0.0, 1.0);
-            vec2 d = origin.xz - u_eyePos.xz;
+            vec2 d = world.xz - u_eyePos.xz;
             world.y += dot(d, d) * u_curvature;
             v_worldPos = world.xyz;
             v_normal = (u_model * vec4(normal, 0.0)).xyz;
