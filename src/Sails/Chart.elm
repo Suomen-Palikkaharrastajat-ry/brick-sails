@@ -3,6 +3,7 @@ module Sails.Chart exposing
     , Chart
     , IslandShape
     , PierTick
+    , PlotTick
     , fromArchipelago
     , fromMap
     , view
@@ -27,6 +28,7 @@ import Html exposing (Html)
 import Html.Attributes as Attr
 import Math.Vector3 as Vec3 exposing (Vec3)
 import Sails.Archipelago as Archipelago exposing (Archipelago)
+import Sails.IslandDressing as Dressing
 import Sails.IslandGrid as IslandGrid exposing (Rect, Tier(..))
 import Sails.IslandTemplates as IslandTemplates
 import Sails.Types exposing (Island, IslandRole(..))
@@ -56,7 +58,15 @@ type alias PierTick =
     }
 
 
-{-| Pre-merged brick silhouette and pier ticks for one island on the chart.
+{-| World-space centre of an inland buildable plot on an island.
+-}
+type alias PlotTick =
+    { x : Float
+    , z : Float
+    }
+
+
+{-| Pre-merged brick silhouette, pier ticks, and plot markers for one island on the chart.
 -}
 type alias IslandShape =
     { island : Island
@@ -65,6 +75,7 @@ type alias IslandShape =
     , gridDepth : Int
     , rects : List Rect
     , piers : List PierTick
+    , plots : List PlotTick
     }
 
 
@@ -89,6 +100,17 @@ fromMap map =
 fromArchipelago : Archipelago -> Chart
 fromArchipelago arch =
     let
+        plans =
+            Dressing.plans arch
+
+        plotsFor isl =
+            plans
+                |> List.filter (\p -> p.island == isl)
+                |> List.head
+                |> Maybe.map .plots
+                |> Maybe.withDefault []
+                |> List.map (\plot -> { x = plot.spot.x, z = plot.spot.z })
+
         firstRoute =
             List.head arch.routes
 
@@ -158,6 +180,7 @@ fromArchipelago arch =
             , gridDepth = rd
             , rects = IslandGrid.mergeRects templateGrid
             , piers = List.map toTick (bearingsFor isl)
+            , plots = plotsFor isl
             }
 
         islands =
@@ -360,8 +383,28 @@ viewIsland palette projectX projectZ scale shape =
                 , SvgA.strokeLinecap "round"
                 ]
                 []
+
+        plotNode p =
+            let
+                size =
+                    4.0
+
+                half =
+                    size / 2
+            in
+            Svg.rect
+                [ SvgA.x (String.fromFloat (projectX p.x - half))
+                , SvgA.y (String.fromFloat (projectZ p.z - half))
+                , SvgA.width (String.fromFloat size)
+                , SvgA.height (String.fromFloat size)
+                , SvgA.rx "0.6"
+                , SvgA.fill "#2ec46b"
+                , SvgA.stroke "#0f3d22"
+                , SvgA.strokeWidth "0.8"
+                ]
+                []
     in
-    List.map rectNode shape.rects ++ List.map pierNode shape.piers
+    List.map rectNode shape.rects ++ List.map pierNode shape.piers ++ List.map plotNode shape.plots
 
 
 viewTreasure : (Island -> Float) -> (Island -> Float) -> Island -> List (Svg msg)

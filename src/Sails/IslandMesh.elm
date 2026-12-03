@@ -285,28 +285,52 @@ forCourse course =
 
 
 {-| Populate `entry.bareShell`, `entry.far`, and (for any island whose shore is
-within `nearRange` metres of `eyePos`) `entry.studs`. Returns the list
-unchanged without allocating when all required meshes are already built.
+within `nearRange` metres of `eyePos`) `entry.studs`. Evicts `entry.studs` once
+the camera moves beyond `nearRange + 25` metres (hysteresis) and staggers
+distant (`shoreDist > 140`) shell builds to at most 2 islands per frame.
+Returns the list unchanged without allocating when no island needs updating.
 -}
 ensureNearShells : IslandPalette -> Float -> Vec3 -> CourseMesh -> CourseMesh
 ensureNearShells palette nearRange eyePos meshes =
     let
-        isNear entry =
+        studEvictRange =
+            nearRange + 25
+
+        farStaggerRange =
+            140
+
+        shoreDist entry =
             Vec3.distance eyePos (vec3 entry.island.x 0 entry.island.z)
                 - entry.island.radius
-                < nearRange
 
-        needsWork entry =
-            entry.bareShell
-                == Nothing
-                || entry.far
-                == Nothing
-                || (isNear entry && entry.studs == Nothing)
+        needsShell entry =
+            entry.bareShell == Nothing || entry.far == Nothing
+
+        needsStuds entry =
+            shoreDist entry < nearRange && entry.studs == Nothing
+
+        evictStuds entry =
+            shoreDist entry > studEvictRange && entry.studs /= Nothing
+
+        distantBuildIndices =
+            meshes
+                |> List.indexedMap (\i entry -> ( i, shoreDist entry, entry ))
+                |> List.filter (\( _, d, entry ) -> d > farStaggerRange && needsShell entry)
+                |> List.sortBy (\( _, d, _ ) -> d)
+                |> List.take 2
+                |> List.map (\( i, _, _ ) -> i)
+
+        shouldBuildShell i entry =
+            needsShell entry
+                && (shoreDist entry <= farStaggerRange || List.member i distantBuildIndices)
+
+        needsWork i entry =
+            shouldBuildShell i entry || needsStuds entry || evictStuds entry
     in
-    if List.any needsWork meshes then
-        List.map
-            (\entry ->
-                if needsWork entry then
+    if List.any identity (List.indexedMap needsWork meshes) then
+        List.indexedMap
+            (\i entry ->
+                if needsWork i entry then
                     let
                         isl =
                             entry.island
@@ -315,7 +339,7 @@ ensureNearShells palette nearRange eyePos meshes =
                             gridFor isl
 
                         shellTris =
-                            if entry.bareShell == Nothing || entry.far == Nothing then
+                            if shouldBuildShell i entry then
                                 IslandGrid.toTrianglesWithPiers entry.pierBearings palette isl brickGrid
 
                             else
@@ -324,27 +348,38 @@ ensureNearShells palette nearRange eyePos meshes =
                         bareShell =
                             case entry.bareShell of
                                 Just m ->
-                                    m
+                                    Just m
 
                                 Nothing ->
-                                    WebGL.triangles shellTris
+                                    if shouldBuildShell i entry then
+                                        Just (WebGL.triangles shellTris)
+
+                                    else
+                                        Nothing
 
                         far =
                             case entry.far of
                                 Just m ->
-                                    m
+                                    Just m
 
                                 Nothing ->
-                                    WebGL.triangles (shellTris ++ proxyTriangles isl entry.items)
+                                    if shouldBuildShell i entry then
+                                        Just (WebGL.triangles (shellTris ++ proxyTriangles isl entry.items))
+
+                                    else
+                                        Nothing
 
                         studs =
-                            if isNear entry && entry.studs == Nothing then
+                            if evictStuds entry then
+                                Nothing
+
+                            else if needsStuds entry then
                                 Just (WebGL.triangles (IslandGrid.studTrianglesWithPiers entry.pierBearings palette isl brickGrid))
 
                             else
                                 entry.studs
                     in
-                    { entry | bareShell = Just bareShell, studs = studs, far = Just far }
+                    { entry | bareShell = bareShell, studs = studs, far = far }
 
                 else
                     entry
@@ -395,28 +430,42 @@ pierFor meshes isl rawBearing =
 
 {-| Bake static non-destructible dressing props (`nearProps`) for any island
 whose shore is within `nearRange` metres of `eyePos` and whose `propNames` are
-all loaded in `props`. Destructible props (`isDestructible`) are excluded so
-fallen buildings can still be dropped individually without re-merging.
-Returns the list unchanged without allocating when no island needs baking.
+all loaded in `props`, and evict `nearProps` once the camera moves beyond
+`nearRange + 25` metres (hysteresis). Destructible props (`isDestructible`) are
+excluded so fallen buildings can still be dropped individually without
+re-merging. Returns the list unchanged without allocating when no island needs
+updating.
 -}
 ensureNearProps : (String -> Bool) -> Float -> Vec3 -> Dict String BrickProps.PropModel -> CourseMesh -> CourseMesh
 ensureNearProps isDestructible nearRange eyePos props meshes =
     let
-        isNear entry =
+        evictRange =
+            nearRange + 25
+
+        shoreDist entry =
             Vec3.distance eyePos (vec3 entry.island.x 0 entry.island.z)
                 - entry.island.radius
-                < nearRange
 
-        needsWork entry =
+        needsBake entry =
             entry.nearProps
                 == Nothing
-                && isNear entry
+                && shoreDist entry
+                < nearRange
                 && List.all (\name -> Dict.member name props) entry.propNames
+
+        needsEvict entry =
+            entry.nearProps /= Nothing && shoreDist entry > evictRange
+
+        needsWork entry =
+            needsBake entry || needsEvict entry
     in
     if List.any needsWork meshes then
         List.map
             (\entry ->
-                if needsWork entry then
+                if needsEvict entry then
+                    { entry | nearProps = Nothing }
+
+                else if needsBake entry then
                     let
                         toMerge =
                             List.filterMap

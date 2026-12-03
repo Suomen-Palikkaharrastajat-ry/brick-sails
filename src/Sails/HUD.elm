@@ -909,7 +909,7 @@ viewHelpModal language isOpen onClose =
             [ Attr.class "absolute inset-0 z-50 flex items-center justify-center pointer-events-auto p-4"
             ]
             [ div
-                [ Attr.class "absolute inset-0 bg-black/60 backdrop-blur-sm"
+                [ Attr.class "absolute inset-0 bg-black/75"
                 , Attr.attribute "data-testid" "help-backdrop"
                 , Attr.attribute "aria-hidden" "true"
                 , Events.onClick onClose
@@ -1011,7 +1011,7 @@ viewRoomQrModal language room =
             , Attr.attribute "data-testid" "room-qr-modal"
             ]
             [ div
-                [ Attr.class "absolute inset-0 bg-black/60 backdrop-blur-sm"
+                [ Attr.class "absolute inset-0 bg-black/75"
                 , Attr.attribute "data-testid" "room-qr-backdrop"
                 , Attr.attribute "aria-hidden" "true"
                 , Events.onClick room.onToggleQr
@@ -1186,7 +1186,7 @@ tradeButton { language, actions } =
         , Attr.style "touch-action" "manipulation"
         , Attr.style "-webkit-user-select" "none"
         , Attr.style "user-select" "none"
-        , Attr.class "w-16 h-16 flex items-center justify-center rounded-2xl border-2 shadow-xl transition-all active:scale-95 pointer-events-auto cursor-pointer bg-amber-500 border-amber-300 text-slate-950"
+        , Attr.class "w-16 h-16 flex items-center justify-center rounded-2xl border-2 shadow-xl transition-transform active:scale-95 pointer-events-auto cursor-pointer bg-amber-500 border-amber-300 text-slate-950"
         ]
         [ FeatherIcons.shoppingBag |> FeatherIcons.withSize 30 |> FeatherIcons.toHtml [] ]
 
@@ -1202,7 +1202,7 @@ buildPlotButton language isBuilt onBuildPlot =
         , Attr.style "touch-action" "manipulation"
         , Attr.style "-webkit-user-select" "none"
         , Attr.style "user-select" "none"
-        , Attr.class "w-16 h-16 flex items-center justify-center rounded-2xl border-2 shadow-xl transition-all active:scale-95 pointer-events-auto cursor-pointer bg-emerald-500 border-emerald-300 text-slate-950"
+        , Attr.class "w-16 h-16 flex items-center justify-center rounded-2xl border-2 shadow-xl transition-transform active:scale-95 pointer-events-auto cursor-pointer bg-emerald-500 border-emerald-300 text-slate-950"
         ]
         [ FeatherIcons.home |> FeatherIcons.withSize 30 |> FeatherIcons.toHtml [] ]
 
@@ -1280,7 +1280,7 @@ viewTradeModal language actions maybeModal =
                 , Attr.attribute "data-testid" "trade-modal"
                 ]
                 [ div
-                    [ Attr.class "absolute inset-0 bg-black/60 backdrop-blur-sm"
+                    [ Attr.class "absolute inset-0 bg-black/75"
                     , Attr.attribute "data-testid" "trade-backdrop"
                     , Attr.attribute "aria-hidden" "true"
                     , Events.onClick actions.onCloseTrade

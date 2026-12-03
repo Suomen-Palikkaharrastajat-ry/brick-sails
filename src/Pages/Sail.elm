@@ -168,6 +168,7 @@ type alias SailModel =
       traffic : List Pirate
     , piratesSunk : List Int
     , pirateHits : Dict Int Int
+    , pirateRespawnAt : Dict Int Float
     , pirateCooldown : Float
     , pirateGuns : Dict Int Float
     , touchShoot : Bool
@@ -535,6 +536,7 @@ initSailWith cachedIslands language boat baseCourse audioMuted maybeMulti tilt w
     , traffic = []
     , piratesSunk = []
     , pirateHits = Dict.empty
+    , pirateRespawnAt = Dict.empty
     , pirateCooldown = 0
     , pirateGuns = Dict.empty
     , touchShoot = False
@@ -2406,6 +2408,52 @@ tick dt model =
                 )
                 piratesNow
 
+        respawnScheduled =
+            List.foldl
+                (\( p, _ ) acc -> Dict.insert p.id (time + Pirates.respawnSeconds) acc)
+                model.pirateRespawnAt
+                sunkNow
+
+        respawnedIds =
+            model.pirates
+                |> List.filterMap
+                    (\p ->
+                        case Dict.get p.id respawnScheduled of
+                            Just readyAt ->
+                                if time >= readyAt then
+                                    let
+                                        piratePos =
+                                            (Pirates.stateAt time p).position
+
+                                        dx =
+                                            Vec3.getX piratePos - Vec3.getX state.position
+
+                                        dz =
+                                            Vec3.getZ piratePos - Vec3.getZ state.position
+                                    in
+                                    if dx * dx + dz * dz >= 50.0 * 50.0 then
+                                        Just p.id
+
+                                    else
+                                        Nothing
+
+                                else
+                                    Nothing
+
+                            Nothing ->
+                                Nothing
+                    )
+
+        piratesSunkAfter =
+            (model.piratesSunk ++ List.map (Tuple.first >> .id) sunkNow)
+                |> List.filter (\id -> not (List.member id respawnedIds))
+
+        pirateRespawnAtAfter =
+            List.foldl Dict.remove respawnScheduled respawnedIds
+
+        pirateHitsAfter =
+            List.foldl (\id acc -> Dict.remove (Pirates.shipSlot id) acc) pirateHitsNow respawnedIds
+
         ( updatedGhostShip, ghostAppeared, ghostBanished ) =
             GhostShip.step time model.weather pirateSlotsHit model.ghostShip
 
@@ -3076,8 +3124,9 @@ tick dt model =
         , weather = weather
         , cannonballs = afterStructures ++ othersAfterStructures ++ pirateShots
         , impacts = Physics.stepImpacts dt (model.impacts ++ splashes ++ pirateFlashes ++ harbourFlashes ++ boatFlashes ++ structureFlashes ++ otherStructureFlashes ++ fallen.flashes)
-        , piratesSunk = model.piratesSunk ++ List.map (Tuple.first >> .id) sunkNow
-        , pirateHits = pirateHitsNow
+        , piratesSunk = piratesSunkAfter
+        , pirateHits = pirateHitsAfter
+        , pirateRespawnAt = pirateRespawnAtAfter
         , standards = regalia.standards
         , pirateCooldown =
             if boarding then

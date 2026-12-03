@@ -21,6 +21,7 @@ module PlotBuildTest exposing (suite)
 import Expect
 import Html.Attributes
 import I18n
+import LDraw.Connectivity as Connectivity
 import LDraw.Document as Document exposing (Document)
 import Math.Matrix4 as Mat4
 import Pages.Build as Build exposing (Msg(..), Outcome(..), PlotCheck(..), PlotConfig)
@@ -118,27 +119,39 @@ foundationAndCatalogTests =
                     , \m -> Expect.equal True (Editor.baseIntact Editor.plotBase (Build.document afterUngroup))
                     ]
                     afterDelete
-        , test "plotPartCategories excludes ship-only parts and keeps architectural parts" <|
+        , test "plotPartCategories excludes ship-only parts and keeps curated architectural parts" <|
             \_ ->
                 let
-                    files =
+                    allParts =
                         Editor.plotPartCategories
                             |> List.concatMap .parts
+
+                    files =
+                        allParts
                             |> List.map .file
                             |> Set.fromList
+
+                    unknownParts =
+                        allParts
+                            |> List.filter (\p -> Connectivity.knownCatalogPart p.file == Nothing)
+                            |> List.map .file
                 in
                 Expect.all
-                    [ \s -> Expect.equal False (Set.member "3957a.dat" s)
-                    , \s -> Expect.equal False (Set.member "43888.dat" s)
-                    , \s -> Expect.equal False (Set.member "2335.dat" s)
-                    , \s -> Expect.equal False (Set.member "32828.dat" s)
-                    , \s -> Expect.equal False (Set.member "3829c01.dat" s)
-                    , \s -> Expect.equal True (Set.member "3001.dat" s)
-                    , \s -> Expect.equal True (Set.member "3020.dat" s)
-                    , \s -> Expect.equal True (Set.member "3039.dat" s)
-                    , \s -> Expect.equal True (Set.member "3068b.dat" s)
+                    [ \_ -> Expect.equal [ "Walls & Masonry", "Doors, Windows & Arches", "Roofs & Slopes", "Plates, Tiles & Details" ] (List.map .titleEn Editor.plotPartCategories)
+                    , \_ -> Expect.equal [] unknownParts
+                    , \_ -> Expect.equal False (Set.member "3957a.dat" files)
+                    , \_ -> Expect.equal False (Set.member "43888.dat" files)
+                    , \_ -> Expect.equal False (Set.member "2335.dat" files)
+                    , \_ -> Expect.equal False (Set.member "32828.dat" files)
+                    , \_ -> Expect.equal False (Set.member "3829c01.dat" files)
+                    , \_ -> Expect.equal True (Set.member "3001.dat" files)
+                    , \_ -> Expect.equal True (Set.member "60592.dat" files)
+                    , \_ -> Expect.equal True (Set.member "3037.dat" files)
+                    , \_ -> Expect.equal True (Set.member "3020.dat" files)
+                    , \_ -> Expect.equal True (Set.member "3068b.dat" files)
+                    , \_ -> Expect.equal True (Set.member "32607.dat" files)
                     ]
-                    files
+                    ()
         ]
 
 

@@ -207,45 +207,71 @@ parts =
     List.concatMap .parts partCategories
 
 
-{-| The parts available in island plot building mode: architectural bricks,
-plates, slopes, tiles, and connectors, excluding ship-only parts (masts, sails,
-cannons, ship's wheel, bow wing).
+{-| The parts available in island plot building mode: curated architectural
+categories using parts present in both `brick-catalog/data/curated-parts.json`
+and `LDraw.Connectivity.knownCatalogPart`, excluding ship-only parts.
 -}
 plotPartCategories : List PartCategory
 plotPartCategories =
-    let
-        shipOnlyFiles =
-            Set.fromList [ "3957a.dat", "43888.dat", "2335.dat", "32828.dat", "3829c01.dat", "51739.dat" ]
-
-        renameCategory cat =
-            if cat.titleEn == "Hull bricks" then
-                { cat | titleEn = "Bricks", titleFi = "Palikat" }
-
-            else if cat.titleEn == "Hull slopes" then
-                { cat | titleEn = "Slopes", titleFi = "Viisteet" }
-
-            else if cat.titleEn == "Deck tiles" then
-                { cat | titleEn = "Tiles", titleFi = "Laatat" }
-
-            else if cat.titleEn == "Masts, sails and fittings" then
-                { cat | titleEn = "Details", titleFi = "Yksityiskohdat" }
-
-            else
-                cat
-    in
-    partCategories
-        |> List.filterMap
-            (\cat ->
-                let
-                    filtered =
-                        List.filter (\p -> not (Set.member p.file shipOnlyFiles)) cat.parts
-                in
-                if List.isEmpty filtered then
-                    Nothing
-
-                else
-                    Just (renameCategory { cat | parts = filtered })
-            )
+    [ { titleEn = "Walls & Masonry"
+      , titleFi = "Seinät ja muuraus"
+      , parts =
+            [ part "3005.dat" "Brick 1 x 1" "Palikka 1 x 1"
+            , part "3004.dat" "Brick 1 x 2" "Palikka 1 x 2"
+            , part "3003.dat" "Brick 2 x 2" "Palikka 2 x 2"
+            , part "3002.dat" "Brick 2 x 3" "Palikka 2 x 3"
+            , part "3001.dat" "Brick 2 x 4" "Palikka 2 x 4"
+            , part "3010.dat" "Brick 1 x 4" "Palikka 1 x 4"
+            , part "98283.dat" "Masonry brick 1 x 2" "Tiilipalikka 1 x 2"
+            , part "30136.dat" "Log brick 1 x 2" "Hirsipalikka 1 x 2"
+            , part "2877.dat" "Grille brick 1 x 2" "Ritiläpalikka 1 x 2"
+            , part "4070.dat" "Headlight brick 1 x 1" "Ajovalopalikka 1 x 1"
+            ]
+      }
+    , { titleEn = "Doors, Windows & Arches"
+      , titleFi = "Ovet, ikkunat ja kaaret"
+      , parts =
+            [ part "60592.dat" "Window 1 x 2 x 2" "Ikkuna 1 x 2 x 2"
+            , part "60593.dat" "Window 1 x 2 x 3" "Ikkuna 1 x 2 x 3"
+            , part "60601.dat" "Window glass 1 x 2 x 2" "Ikkunalasi 1 x 2 x 2"
+            , part "60602.dat" "Window glass 1 x 2 x 3" "Ikkunalasi 1 x 2 x 3"
+            , part "87552.dat" "Panel 1 x 2 x 2" "Seinälevy 1 x 2 x 2"
+            , part "4865b.dat" "Panel 1 x 2 x 1" "Seinälevy 1 x 2 x 1"
+            , part "6182.dat" "Arch 1 x 4 x 2" "Kaari 1 x 4 x 2"
+            , part "4490.dat" "Arch 1 x 3" "Kaari 1 x 3"
+            , part "3659.dat" "Arch 1 x 4" "Kaari 1 x 4"
+            ]
+      }
+    , { titleEn = "Roofs & Slopes"
+      , titleFi = "Katot ja viisteet"
+      , parts =
+            [ part "3037.dat" "Slope 45° 2 x 4" "Viiste 45° 2 x 4"
+            , part "3038.dat" "Slope 45° 2 x 3" "Viiste 45° 2 x 3"
+            , part "3045.dat" "Corner slope 45° 2 x 2" "Kulmaviiste 45° 2 x 2"
+            , part "3040b.dat" "Slope 45° 2 x 1" "Viiste 45° 2 x 1"
+            , part "3039.dat" "Slope 45° 2 x 2" "Viiste 45° 2 x 2"
+            , part "3298.dat" "Slope 33° 3 x 2" "Viiste 33° 3 x 2"
+            , part "85984.dat" "Slope 1 x 2 (cheese)" "Viiste 1 x 2"
+            ]
+      }
+    , { titleEn = "Plates, Tiles & Details"
+      , titleFi = "Levyt, laatat ja yksityiskohdat"
+      , parts =
+            [ part "3024.dat" "Plate 1 x 1" "Levy 1 x 1"
+            , part "3023.dat" "Plate 1 x 2" "Levy 1 x 2"
+            , part "3022.dat" "Plate 2 x 2" "Levy 2 x 2"
+            , part "3021.dat" "Plate 2 x 3" "Levy 2 x 3"
+            , part "3020.dat" "Plate 2 x 4" "Levy 2 x 4"
+            , part "87079.dat" "Tile 2 x 4" "Laatta 2 x 4"
+            , part "3068b.dat" "Tile 2 x 2" "Laatta 2 x 2"
+            , part "98138.dat" "Round tile 1 x 1" "Pyöreä laatta 1 x 1"
+            , part "3633.dat" "Fence 1 x 4 x 1" "Aita 1 x 4 x 1"
+            , part "2489.dat" "Barrel 2 x 2" "Tynnyri 2 x 2"
+            , part "3742.dat" "Flower" "Kukka"
+            , part "32607.dat" "Plant leaves 1 x 1" "Kasvin lehdet 1 x 1"
+            ]
+      }
+    ]
 
 
 part : String -> String -> String -> PartEntry

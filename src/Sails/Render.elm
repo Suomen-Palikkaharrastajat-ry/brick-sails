@@ -1358,7 +1358,11 @@ islandEntities inView ctx pv draw props _ islandMeshes =
                         else if inView placed.centre placed.radius then
                             case placed.customProp of
                                 Just custom ->
-                                    BrickProps.draw pv placed.model placed.tint (edgeWidthAt ctx (Mat4.transform placed.model (vec3 0 0 0))) custom
+                                    let
+                                        liftedModel =
+                                            Mat4.mul placed.model (Mat4.makeTranslate3 0 -(Vec3.getY custom.boundsMin) 0)
+                                    in
+                                    BrickProps.draw pv liftedModel placed.tint (edgeWidthAt ctx (Mat4.transform liftedModel (vec3 0 0 0))) custom
 
                                 Nothing ->
                                     draw.prop placed.item.prop placed.model placed.tint
@@ -1417,10 +1421,22 @@ islandEntities inView ctx pv draw props _ islandMeshes =
 
                                 Nothing ->
                                     List.concatMap drawItem entry.placed
+
+                        plotRings =
+                            entry.placed
+                                |> List.filterMap
+                                    (\p ->
+                                        if p.item.prop == "dec:plot" && p.customProp == Nothing && inView p.centre (max p.radius 3.2) then
+                                            Just (ocean ctx (Mat4.makeTranslate3 p.item.spot.x (p.item.spot.y + 0.08) p.item.spot.z |> Mat4.scale3 2.85 1 2.85) (vec3 0.18 0.88 0.52) ringMesh)
+
+                                        else
+                                            Nothing
+                                    )
                     in
                     shellEntities
                         ++ studEntities
                         ++ dressingEntities
+                        ++ plotRings
 
                 else
                     List.map (Ocean.islandEntity ctx isl) (IslandMesh.farMeshes entry) ++ List.concatMap drawItem entry.landmarks

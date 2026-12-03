@@ -1,6 +1,7 @@
 module Sails.DockFloor exposing
     ( Vertex
     , entities
+    , plotEntities
     )
 
 {-| The harbour around the berth of the Brick Sails ship builder:
@@ -276,3 +277,101 @@ entities config camera aspect =
             WebGL.entityWith translucentSettings vertexShader fragmentShader waterMesh uniforms
     in
     dockEntities ++ [ waterEntity ]
+
+
+
+-- ── Plot Meadow Pad & Contact Shadow ─────────────────────────────────────────
+
+
+grassColor : Vec4
+grassColor =
+    vec4 0.34 0.62 0.24 1.0
+
+
+plotGrassMesh : Mesh Vertex
+plotGrassMesh =
+    WebGL.triangles (horizontalQuad 0.0 -320.0 320.0 -320.0 320.0 grassColor)
+
+
+plotShadowMesh : Mesh Vertex
+plotShadowMesh =
+    let
+        y =
+            0.06
+
+        inner =
+            80.0
+
+        outer =
+            116.0
+
+        innerCol =
+            vec4 0.04 0.12 0.03 0.5
+
+        outerCol =
+            vec4 0.04 0.12 0.03 0.0
+
+        v x z col =
+            { position = vec3 x y z, color = col }
+
+        -- Inner 8x8 plate footprint (160x160 LDU)
+        iNW =
+            v -inner -inner innerCol
+
+        iNE =
+            v inner -inner innerCol
+
+        iSE =
+            v inner inner innerCol
+
+        iSW =
+            v -inner inner innerCol
+
+        -- Outer feathered border
+        oNW =
+            v -outer -outer outerCol
+
+        oNE =
+            v outer -outer outerCol
+
+        oSE =
+            v outer outer outerCol
+
+        oSW =
+            v -outer outer outerCol
+    in
+    WebGL.triangles
+        (List.concat
+            [ quad iNW iNE iSE iSW
+            , quad oNW oNE iNE iNW
+            , quad iNE oNE oSE iSE
+            , quad iSW iSE oSE oSW
+            , quad oNW iNW iSW oSW
+            ]
+        )
+
+
+{-| WebGL entities for island plot building mode: a sunlit green grass pad and
+a soft square contact shadow flush with the bottom of the 8x8 foundation plate
+(`y = -8.0` in Y-up), with no sea water or harbour pilings.
+-}
+plotEntities : Camera -> Float -> List Entity
+plotEntities camera aspect =
+    let
+        modelMatrix =
+            Mat4.makeTranslate (vec3 0.0 -8.0 0.0)
+
+        uniforms =
+            { viewMatrix = Camera.viewMatrix camera
+            , projectionMatrix = Camera.projectionMatrix aspect (Camera.nearPlane camera) (Camera.farPlane camera)
+            , modelMatrix = modelMatrix
+            }
+
+        translucentSettings =
+            [ DepthTest.lessOrEqual { write = False, near = 0, far = 1 }
+            , Blend.add Blend.srcAlpha Blend.oneMinusSrcAlpha
+            ]
+    in
+    [ WebGL.entity vertexShader fragmentShader plotGrassMesh uniforms
+    , WebGL.entityWith translucentSettings vertexShader fragmentShader plotShadowMesh uniforms
+    ]

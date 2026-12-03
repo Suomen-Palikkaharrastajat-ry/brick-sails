@@ -15,6 +15,7 @@ module Sails.Pirates exposing
     , peacefulTint
     , reach
     , reloadSeconds
+    , respawnSeconds
     , sailTint
     , shipNameFor
     , shipScale
@@ -184,6 +185,14 @@ they do not all fire together.
 reloadSeconds : Pirate -> Float
 reloadSeconds pirate =
     4.5 + 0.8 * toFloat (modBy 3 pirate.id)
+
+
+{-| Seconds after a patrol ship is sunk before it can respawn on its patrol
+route (once the player boat is at least 50 m away).
+-}
+respawnSeconds : Float
+respawnSeconds =
+    150.0
 
 
 {-| Sail color tint for each faction's patrol vessel:

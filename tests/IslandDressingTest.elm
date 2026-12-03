@@ -12,6 +12,7 @@ import LDraw.Document as Document
 import Math.Matrix4 as Mat4
 import Math.Vector3 as Vec3 exposing (vec3)
 import Sails.Archipelago as Archipelago
+import Sails.Chart as Chart
 import Sails.IslandDecor as Decor
 import Sails.IslandDressing as Dressing exposing (IslandPlan)
 import Sails.IslandGrid as IslandGrid
@@ -653,4 +654,52 @@ suite =
                                 )
                 in
                 Expect.equal [] (List.take 10 bad)
+        , test "every Hub and HarbourIsle has at least 1 harbour and at least 2 building slots" <|
+            \_ ->
+                let
+                    bad =
+                        maps
+                            |> List.concatMap
+                                (\m ->
+                                    let
+                                        arch =
+                                            Archipelago.generate m
+
+                                        chart =
+                                            Chart.fromArchipelago arch
+
+                                        plans =
+                                            Dressing.plans arch
+                                    in
+                                    plans
+                                        |> List.filter (\p -> p.island.role == Hub || p.island.role == HarbourIsle)
+                                        |> List.concatMap
+                                            (\plan ->
+                                                let
+                                                    pierCount =
+                                                        chart.islands
+                                                            |> List.filter (\s -> s.island == plan.island)
+                                                            |> List.head
+                                                            |> Maybe.map (.piers >> List.length)
+                                                            |> Maybe.withDefault 0
+
+                                                    slotCount =
+                                                        List.length plan.plots
+                                                in
+                                                (if pierCount < 1 then
+                                                    [ "seed " ++ String.fromInt m.seed ++ " island " ++ String.fromInt plan.index ++ ": expected >= 1 harbour, got " ++ String.fromInt pierCount ]
+
+                                                 else
+                                                    []
+                                                )
+                                                    ++ (if slotCount < 2 then
+                                                            [ "seed " ++ String.fromInt m.seed ++ " island " ++ String.fromInt plan.index ++ ": expected >= 2 plots, got " ++ String.fromInt slotCount ]
+
+                                                        else
+                                                            []
+                                                       )
+                                            )
+                                )
+                in
+                Expect.equal [] bad
         ]

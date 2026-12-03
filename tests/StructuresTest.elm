@@ -24,6 +24,7 @@ import Sails.Pirates as Pirates exposing (ShipKind(..))
 import Sails.ShipMesh exposing (Muzzle)
 import Sails.Structures as Structures exposing (Kind(..), Structure)
 import Sails.Types exposing (Cannonball, Faction(..))
+import Sails.World as World
 import Sails.Wreck as Wreck
 import Test exposing (Test, describe, test)
 
@@ -551,5 +552,104 @@ suite =
 
                         Nothing ->
                             Expect.fail "no plot on any island"
+            , describe "IslandMesh LOD hysteresis and staggering"
+                [ test "ensureNearShells staggers distant builds to 2 per frame and evicts studs beyond 105 m" <|
+                    \_ ->
+                        let
+                            palette =
+                                World.islandPalette fresh.course.map
+
+                            meshes0 =
+                                fresh.islandMeshes
+
+                            eyeFar =
+                                vec3 10000 10 10000
+
+                            meshes1 =
+                                IslandMesh.ensureNearShells palette 80 eyeFar meshes0
+
+                            meshes2 =
+                                IslandMesh.ensureNearShells palette 80 eyeFar meshes1
+
+                            builtCount ms =
+                                List.length (List.filter (\e -> e.bareShell /= Nothing && e.far /= Nothing) ms)
+                        in
+                        case meshes0 of
+                            entry0 :: _ ->
+                                let
+                                    isl0 =
+                                        entry0.island
+
+                                    eyeAt dist =
+                                        vec3 (isl0.x + isl0.radius + dist) 10 isl0.z
+
+                                    mNear =
+                                        IslandMesh.ensureNearShells palette 80 (eyeAt 50) meshes0
+
+                                    mHyst =
+                                        IslandMesh.ensureNearShells palette 80 (eyeAt 95) mNear
+
+                                    mEvict =
+                                        IslandMesh.ensureNearShells palette 80 (eyeAt 110) mHyst
+
+                                    hasStuds ms =
+                                        List.head ms |> Maybe.andThen .studs |> (/=) Nothing
+                                in
+                                Expect.all
+                                    [ \_ -> Expect.equal (min 2 (List.length meshes0)) (builtCount meshes1)
+                                    , \_ -> Expect.equal (min 4 (List.length meshes0)) (builtCount meshes2)
+                                    , \_ -> Expect.equal True (hasStuds mNear)
+                                    , \_ -> Expect.equal True (hasStuds mHyst)
+                                    , \_ -> Expect.equal False (hasStuds mEvict)
+                                    ]
+                                    ()
+
+                            [] ->
+                                Expect.fail "expected non-empty islandMeshes"
+                , test "ensureNearProps bakes within 110 m, keeps up to 135 m, and evicts beyond 135 m" <|
+                    \_ ->
+                        let
+                            dummyProp =
+                                BrickProps.buildWith BrickProps.defaultDetailOptions "" Dict.empty
+
+                            meshes0 =
+                                fresh.islandMeshes
+                        in
+                        case meshes0 of
+                            entry0 :: _ ->
+                                let
+                                    isl0 =
+                                        entry0.island
+
+                                    propsDict =
+                                        entry0.propNames
+                                            |> List.map (\n -> ( n, dummyProp ))
+                                            |> Dict.fromList
+
+                                    eyeAt dist =
+                                        vec3 (isl0.x + isl0.radius + dist) 10 isl0.z
+
+                                    pNear =
+                                        IslandMesh.ensureNearProps (\_ -> False) 110 (eyeAt 90) propsDict meshes0
+
+                                    pHyst =
+                                        IslandMesh.ensureNearProps (\_ -> False) 110 (eyeAt 125) propsDict pNear
+
+                                    pEvict =
+                                        IslandMesh.ensureNearProps (\_ -> False) 110 (eyeAt 140) propsDict pHyst
+
+                                    hasNearProps ms =
+                                        List.head ms |> Maybe.andThen .nearProps |> (/=) Nothing
+                                in
+                                Expect.all
+                                    [ \_ -> Expect.equal True (hasNearProps pNear)
+                                    , \_ -> Expect.equal True (hasNearProps pHyst)
+                                    , \_ -> Expect.equal False (hasNearProps pEvict)
+                                    ]
+                                    ()
+
+                            [] ->
+                                Expect.fail "expected non-empty islandMeshes"
+                ]
             ]
         ]

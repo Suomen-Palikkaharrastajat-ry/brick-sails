@@ -407,7 +407,12 @@ initWithMode config mode base doc =
             resize config.width config.height model
 
         ( docked, dockCmd ) =
-            requestDockParts sized
+            case mode of
+                ShipMode _ ->
+                    requestDockParts sized
+
+                PlotMode _ ->
+                    ( sized, Cmd.none )
     in
     ( docked
     , Cmd.batch
@@ -1773,7 +1778,14 @@ view model =
         , Attr.style "position" "fixed"
         , Attr.style "inset" "0"
         , Attr.style "overflow" "hidden"
-        , Attr.style "background" "radial-gradient(ellipse 85% 65% at 50% 18%, #1f2e3d 0%, #0d1722 55%, #050b10 100%)"
+        , Attr.style "background"
+            (case model.mode of
+                PlotMode _ ->
+                    "radial-gradient(ellipse 85% 65% at 50% 18%, #fef3c7 0%, #bae6fd 42%, #86efac 78%, #3f6212 100%)"
+
+                ShipMode _ ->
+                    "radial-gradient(ellipse 85% 65% at 50% 18%, #1f2e3d 0%, #0d1722 55%, #050b10 100%)"
+            )
         , Attr.style "color" "#f8fafc"
         , Attr.style "font-family" "var(--font-sans, system-ui, sans-serif)"
         , Attr.style "user-select" "none"
@@ -1795,19 +1807,24 @@ view model =
                     , height = canvasHeight model
                     , extraEntities =
                         \camera aspect ->
-                            -- The hull spans render y 0 (deck) to -24 (keel).
-                            -- The dock water (dock y 12) lands at -4 - 12 = -16,
-                            -- 8 units above the keel; the plate deck (dock y 3)
-                            -- at -7.
-                            DockFloor.entities
-                                { baselineY = negate 4.0
-                                , dock = model.dockScene
-                                , style = model.studio.viewport.renderStyle
-                                , width = model.width
-                                , height = canvasHeight model
-                                }
-                                camera
-                                aspect
+                            case model.mode of
+                                ShipMode _ ->
+                                    -- The hull spans render y 0 (deck) to -24 (keel).
+                                    -- The dock water (dock y 12) lands at -4 - 12 = -16,
+                                    -- 8 units above the keel; the plate deck (dock y 3)
+                                    -- at -7.
+                                    DockFloor.entities
+                                        { baselineY = negate 4.0
+                                        , dock = model.dockScene
+                                        , style = model.studio.viewport.renderStyle
+                                        , width = model.width
+                                        , height = canvasHeight model
+                                        }
+                                        camera
+                                        aspect
+
+                                PlotMode _ ->
+                                    DockFloor.plotEntities camera aspect
                     }
                     model.studio
                 )

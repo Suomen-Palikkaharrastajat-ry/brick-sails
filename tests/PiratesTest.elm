@@ -7,6 +7,7 @@ move (round their circle at a steady speed, facing the way they go), and
 what they do in a race (board a boat that comes close, sink when hit).
 -}
 
+import Dict
 import Expect
 import Game.MapParams as MapParams
 import I18n exposing (Language(..))
@@ -444,6 +445,60 @@ suite =
 
                         _ ->
                             Expect.fail "Missing faction patrol ships"
+            , test "sunk pirate schedules respawn and respawns after respawnSeconds when >= 50 m away" <|
+                \_ ->
+                    case List.head fresh.pirates of
+                        Nothing ->
+                            Expect.fail "no pirates"
+
+                        Just p ->
+                            let
+                                m =
+                                    racing fresh
+
+                                sunkModel =
+                                    hits Pirates.hitsToSink p m
+
+                                scheduledAt =
+                                    Dict.get p.id sunkModel.pirateRespawnAt
+
+                                farPos =
+                                    Vec3.vec3 5000 0 5000
+
+                                boatState =
+                                    sunkModel.state
+
+                                nearPos =
+                                    (Pirates.stateAt (sunkModel.simTime + Pirates.respawnSeconds + 0.1) p).position
+
+                                -- Still within 50 m after respawnSeconds: stays sunk
+                                ( afterNearTick, _ ) =
+                                    Sail.update (Tick 0.1)
+                                        { sunkModel
+                                            | simTime = sunkModel.simTime + Pirates.respawnSeconds
+                                            , anchored = True
+                                            , state = { boatState | position = nearPos, speed = 0 }
+                                        }
+
+                                -- Moved >= 50 m away after respawnSeconds: respawns and clears hits
+                                ( afterFarTick, _ ) =
+                                    Sail.update (Tick 0.1)
+                                        { sunkModel
+                                            | simTime = sunkModel.simTime + Pirates.respawnSeconds
+                                            , anchored = True
+                                            , state = { boatState | position = farPos, speed = 0 }
+                                        }
+                            in
+                            Expect.all
+                                [ \_ -> Expect.equal 150.0 Pirates.respawnSeconds
+                                , \_ -> Expect.equal (Just (sunkModel.simTime + Pirates.respawnSeconds)) scheduledAt
+                                , \_ -> Expect.equal True (List.member p.id sunkModel.piratesSunk)
+                                , \_ -> Expect.equal True (List.member p.id afterNearTick.piratesSunk)
+                                , \_ -> Expect.equal False (List.member p.id afterFarTick.piratesSunk)
+                                , \_ -> Expect.equal Nothing (Dict.get p.id afterFarTick.pirateRespawnAt)
+                                , \_ -> Expect.equal Nothing (Dict.get (Pirates.shipSlot p.id) afterFarTick.pirateHits)
+                                ]
+                                ()
             ]
         ]
 
