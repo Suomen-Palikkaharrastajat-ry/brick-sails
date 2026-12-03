@@ -907,7 +907,8 @@ islandVertexShader =
 
         void main () {
             vec4 world = u_model * vec4(position, 1.0);
-            vec2 d = world.xz - u_eyePos.xz;
+            vec4 origin = u_model * vec4(0.0, 0.0, 0.0, 1.0);
+            vec2 d = origin.xz - u_eyePos.xz;
             world.y += dot(d, d) * u_curvature;
             v_worldPos = world.xyz;
             v_localXZ = position.xz;
@@ -1027,7 +1028,8 @@ propVertexShader =
 
         void main () {
             vec4 world = u_model * vec4(position, 1.0);
-            vec2 d = world.xz - u_eyePos.xz;
+            vec4 origin = u_model * vec4(0.0, 0.0, 0.0, 1.0);
+            vec2 d = origin.xz - u_eyePos.xz;
             world.y += dot(d, d) * u_curvature;
             v_worldPos = world.xyz;
             v_normal = (u_model * vec4(normal, 0.0)).xyz;

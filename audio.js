@@ -1127,8 +1127,8 @@ export function createAudioEngine(initialMuted = false, { lowMemory = false, mus
   const baseSetMuted = engine.setMuted.bind(engine)
   engine.setLowMemory = function (nextLowMemory) {
     engine.lowMemory = Boolean(nextLowMemory)
-    if (engine.lowMemory && ctx) {
-      stopMusic(ctx.currentTime)
+    if (engine.lowMemory && engine.ctx) {
+      stopMusic(engine.ctx.currentTime)
     }
   }
   engine.setMuted = function (nextMuted) {

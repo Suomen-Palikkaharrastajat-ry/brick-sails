@@ -487,3 +487,13 @@ test('a click ticks, but not on a game control marked data-no-click-sfx', () => 
     delete globalThis.document
   }
 })
+
+test('setLowMemory stops active music without throwing when ctx exists', () => {
+  const { engine, ctx } = unlocked()
+  engine.updateContinuous(sailing)
+  assert.ok(engine.musicPool.size > 0)
+  engine.setLowMemory(true)
+  assert.equal(engine.lowMemory, true)
+  ctx.advance(1)
+  assert.equal(engine.musicPool.size, 0)
+})

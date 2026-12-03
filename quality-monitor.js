@@ -80,14 +80,18 @@ export function initQualityMonitor(
 
   let lastReasonSent = null
   ports?.qualityTierChanged?.subscribe((rawTier) => {
-    const tier = VALID_TIERS.has(rawTier) ? rawTier : 'balanced'
-    getAudioEngine()?.setLowMemory?.(tier === 'low')
-    if (!(safeMode && tier === 'low')) {
-      try {
-        storage?.setItem?.(QUALITY_KEY, tier)
-      } catch {
-        // Storage blocked: keep for this session only.
+    try {
+      const tier = VALID_TIERS.has(rawTier) ? rawTier : 'balanced'
+      getAudioEngine()?.setLowMemory?.(tier === 'low')
+      if (!(safeMode && tier === 'low')) {
+        try {
+          storage?.setItem?.(QUALITY_KEY, tier)
+        } catch {
+          // Storage blocked: keep for this session only.
+        }
       }
+    } catch (err) {
+      console.warn('[brick-sails] qualityTierChanged handler failed', err)
     }
   })
 
