@@ -525,10 +525,9 @@ levelBars testId lit =
         )
 
 
-{-| Top right: in a room game the room QR button, then the music toggle, then
-the mute toggle (effects).
-The controls help has no button here; the ? and H keys open it
-(`viewHelpModal`).
+{-| Top right: in a room game the room QR button, then the music toggle, the
+mute toggle (effects), and the controls help button (`viewHelpModal`, also
+toggled by the ? and H keys).
 
 The buttons toggle on `click` only. A `pointerdown` handler as well would
 send the toggle twice on one tap (pointerdown, then the click that follows
@@ -569,6 +568,12 @@ viewTopRightButtons language audioMuted musicMuted room actions =
              else
                 FeatherIcons.volume2
             )
+        , iconButton
+            [ Events.onClick actions.onToggleHelp
+            , Attr.attribute "data-testid" "hud-help"
+            ]
+            (T.helpLabel language)
+            FeatherIcons.helpCircle
         ]
 
 
@@ -967,6 +972,27 @@ viewHelpModal language isOpen onClose =
                     ]
                     [ FeatherIcons.cornerDownLeft |> FeatherIcons.withSize 18 |> FeatherIcons.toHtml [ SA.class "text-amber-300 shrink-0", Attr.attribute "aria-hidden" "true" ]
                     , span [] [ text (T.landPartyHelp language) ]
+                    ]
+                , div
+                    [ Attr.class "flex items-center gap-2 text-xs text-slate-300 bg-white/5 p-3 rounded-xl border border-white/10"
+                    , Attr.attribute "data-testid" "help-harbour-trade"
+                    ]
+                    [ FeatherIcons.shoppingBag |> FeatherIcons.withSize 18 |> FeatherIcons.toHtml [ SA.class "text-emerald-300 shrink-0", Attr.attribute "aria-hidden" "true" ]
+                    , span [] [ text (T.harbourTradeHelp language) ]
+                    ]
+                , div
+                    [ Attr.class "flex items-center gap-2 text-xs text-slate-300 bg-white/5 p-3 rounded-xl border border-white/10"
+                    , Attr.attribute "data-testid" "help-plot-build"
+                    ]
+                    [ FeatherIcons.home |> FeatherIcons.withSize 18 |> FeatherIcons.toHtml [ SA.class "text-amber-300 shrink-0", Attr.attribute "aria-hidden" "true" ]
+                    , span [] [ text (T.plotBuildHelp language) ]
+                    ]
+                , div
+                    [ Attr.class "flex items-center gap-2 text-xs text-slate-300 bg-white/5 p-3 rounded-xl border border-white/10"
+                    , Attr.attribute "data-testid" "help-tilt-sail"
+                    ]
+                    [ FeatherIcons.wind |> FeatherIcons.withSize 18 |> FeatherIcons.toHtml [ SA.class "text-sky-300 shrink-0", Attr.attribute "aria-hidden" "true" ]
+                    , span [] [ text (T.tiltSailHelp language) ]
                     ]
                 , div [ Attr.class "flex items-center justify-between text-xs text-slate-300 bg-white/5 p-3 rounded-xl border border-white/10" ]
                     [ div

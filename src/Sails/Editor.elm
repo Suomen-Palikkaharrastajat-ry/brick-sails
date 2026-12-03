@@ -445,7 +445,7 @@ plotBase =
                 , "0 NOFILE"
                 , "0 FILE plot-foundation.ldr"
                 , "0 Name: Plot Foundation 8x8"
-                , "1 19 0 0 0 1 0 0 0 1 0 0 0 1 41539.dat"
+                , "1 71 0 0 0 1 0 0 0 1 0 0 0 1 41539.dat"
                 , "0 NOFILE"
                 ]
     in

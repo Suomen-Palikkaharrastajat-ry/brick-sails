@@ -136,6 +136,7 @@ type BuilderTab
 -}
 type Modal
     = ShareModal
+    | HelpModal
 
 
 {-| Configuration passed when opening the builder.
@@ -228,6 +229,7 @@ type alias Model =
     , moveMode : Maybe (Set Int)
     , stepSize : StepSize
     , lastTap : Maybe MoveMode.LastTap
+    , helpOpen : Bool
     }
 
 
@@ -290,6 +292,7 @@ type Msg
     | SetStepSize StepSize
     | TapTimed Time.Posix
     | FocusSettled
+    | ToggleHelp
 
 
 {-| What the editor asks `Main` to do after an update.
@@ -401,6 +404,7 @@ initWithMode config mode base doc =
             , moveMode = Nothing
             , stepSize = Stud
             , lastTap = Nothing
+            , helpOpen = False
             }
 
         ( sized, sizeCmd ) =
@@ -583,6 +587,7 @@ setTab tab model =
             else
                 Nothing
         , shareCopied = False
+        , helpOpen = False
     }
 
 
@@ -889,15 +894,18 @@ updateModel msg model =
             let
                 picked =
                     { model | colour = code, notice = Nothing }
+
+                baseBlocksRecolor =
+                    not (isPlotMode model) && baseSelected model
             in
-            if Core.hasSelection model.studio && not (baseSelected model) then
+            if Core.hasSelection model.studio && not baseBlocksRecolor then
                 let
                     ( next, cmd ) =
                         runCore (Core.recolorSelection code) picked
                 in
                 ( next, Cmd.batch [ cmd, requestThumbnails next ], Stay )
 
-            else if Core.hasSelection model.studio && baseSelected model then
+            else if Core.hasSelection model.studio && baseBlocksRecolor then
                 ( { picked | notice = Just (keepBaseColours model.language) }, requestThumbnails picked, Stay )
 
             else
@@ -982,7 +990,7 @@ updateModel msg model =
 
         DeleteSelected ->
             if baseSelected model then
-                ( { model | notice = Just (keepBaseText model.language) }, Cmd.none, Stay )
+                ( { model | notice = Just (lockedBaseNotice model) }, Cmd.none, Stay )
 
             else
                 stay (runCore Core.deleteSelection model)
@@ -1020,6 +1028,9 @@ updateModel msg model =
 
         FocusSettled ->
             ( model, Cmd.none, Stay )
+
+        ToggleHelp ->
+            ( { model | helpOpen = not model.helpOpen }, Cmd.none, Stay )
 
         SetStepSize size ->
             if model.moveMode /= Nothing then
@@ -1208,6 +1219,9 @@ updateModel msg model =
 
         CloseModal ->
             case topModal model of
+                Just HelpModal ->
+                    ( { model | helpOpen = False }, Cmd.none, Stay )
+
                 Just ShareModal ->
                     ( setTab BuildBricksTab model, Cmd.none, Stay )
 
@@ -1254,7 +1268,10 @@ more than one).
 -}
 topModal : Model -> Maybe Modal
 topModal model =
-    if model.activeTab == ShareTab then
+    if model.helpOpen then
+        Just HelpModal
+
+    else if model.activeTab == ShareTab then
         Just ShareModal
 
     else
@@ -1480,6 +1497,18 @@ runStudio guarded step model =
                 || not (hullLocked model)
                 || Editor.baseIntact model.base (Core.getDocument studio)
 
+        foundationMoved =
+            guarded
+                && isPlotMode model
+                && (let
+                        foundationMatrices doc =
+                            Document.mainPlacements doc
+                                |> List.filter Editor.isFoundation
+                                |> List.map .matrix
+                    in
+                    foundationMatrices (Core.getDocument model.studio) /= foundationMatrices (Core.getDocument studio)
+                   )
+
         budgetError =
             if not guarded then
                 Nothing
@@ -1503,8 +1532,8 @@ runStudio guarded step model =
                         else
                             Nothing
     in
-    if not hullOK then
-        ( { model | notice = Just (keepBaseText model.language) }, Cmd.none, [] )
+    if not hullOK || foundationMoved then
+        ( { model | notice = Just (lockedBaseNotice model) }, Cmd.none, [] )
 
     else
         case budgetError of
@@ -1833,6 +1862,7 @@ view model =
         , noticeView model
         , checksView model
         , bottomPanel model
+        , viewHelpModal model
         ]
 
 
@@ -2021,6 +2051,15 @@ topBar model =
             centerContent
         , div [ Attr.style "margin-left" "auto", Attr.style "display" "flex", Attr.style "align-items" "center", Attr.style "gap" "4px" ]
             [ iconButton fitLabel FeatherIcons.maximize (Just FitView)
+            , button
+                (buttonStyle True
+                    ++ [ onClick ToggleHelp
+                       , Attr.attribute "data-testid" "build-help"
+                       , Attr.attribute "aria-label" (T.helpLabel lang)
+                       , Attr.title (T.helpLabel lang)
+                       ]
+                )
+                [ FeatherIcons.helpCircle |> FeatherIcons.withSize 18 |> FeatherIcons.toHtml [ Attr.attribute "aria-hidden" "true" ] ]
             ]
         ]
 
@@ -2255,6 +2294,9 @@ partControls model =
         onBase =
             baseSelected model
 
+        foundationLocked =
+            onBase && isPlotMode model
+
         wide =
             model.width >= 640
     in
@@ -2270,10 +2312,10 @@ partControls model =
         ]
         [ toolButton (tr lang "Undo" "Kumoa") FeatherIcons.cornerUpLeft (enabledIf (Core.canUndo model.studio) Undo)
         , toolButton (tr lang "Redo" "Tee uudelleen") FeatherIcons.cornerUpRight (enabledIf (Core.canRedo model.studio) Redo)
-        , toolButton (tr lang "Turn left" "Käännä vasemmalle") FeatherIcons.rotateCcw (enabledIf hasSelection (Turn TurnLeft))
-        , toolButton (tr lang "Turn right" "Käännä oikealle") FeatherIcons.rotateCw (enabledIf hasSelection (Turn TurnRight))
-        , toolButton (tr lang "Raise" "Nosta") FeatherIcons.arrowUp (enabledIf hasSelection Raise)
-        , toolButton (tr lang "Lower" "Laske") FeatherIcons.arrowDown (enabledIf hasSelection Lower)
+        , toolButton (tr lang "Turn left" "Käännä vasemmalle") FeatherIcons.rotateCcw (enabledIf (hasSelection && not foundationLocked) (Turn TurnLeft))
+        , toolButton (tr lang "Turn right" "Käännä oikealle") FeatherIcons.rotateCw (enabledIf (hasSelection && not foundationLocked) (Turn TurnRight))
+        , toolButton (tr lang "Raise" "Nosta") FeatherIcons.arrowUp (enabledIf (hasSelection && not foundationLocked) Raise)
+        , toolButton (tr lang "Lower" "Laske") FeatherIcons.arrowDown (enabledIf (hasSelection && not foundationLocked) Lower)
         , if wide then
             toolButton (tr lang "Copy" "Kopioi") FeatherIcons.copy (enabledIf (hasSelection && not onBase) CopySelected)
 
@@ -2285,7 +2327,10 @@ partControls model =
           else
             text ""
         , toolButton
-            (if onBase then
+            (if foundationLocked then
+                tr lang "The plot foundation cannot be deleted" "Tontin pohjalevyä ei voi poistaa"
+
+             else if onBase then
                 tr lang "The hull cannot be deleted" "Runkoa ei voi poistaa"
 
              else
@@ -3114,6 +3159,56 @@ viewShareModal model =
         , width = model.width
         , height = model.height
         }
+
+
+{-| The builder help modal, tailored to `ShipMode` (hull, mast, sail, cannons)
+vs `PlotMode` (`1 coin = 1 brick`, locked 8×8 foundation, footprint/height bounds).
+-}
+viewHelpModal : Model -> Html Msg
+viewHelpModal model =
+    if model.helpOpen then
+        let
+            lang =
+                model.language
+
+            modeHelp =
+                case model.mode of
+                    ShipMode _ ->
+                        T.buildShipModeHelp lang
+
+                    PlotMode _ ->
+                        T.buildPlotModeHelp lang
+        in
+        Modal.modalFrame
+            { id = "build-help-dialog"
+            , testId = "build-help-panel"
+            , title = T.buildHelpTitle lang
+            , closeLabel = T.closeDialog lang
+            , onClose = CloseModal
+            }
+            [ div
+                [ Attr.attribute "data-testid" "build-help-mode"
+                , Attr.style "font-size" "13px"
+                , Attr.style "line-height" "1.5"
+                , Attr.style "color" "#e2e8f0"
+                , Attr.style "margin-bottom" "10px"
+                ]
+                [ text modeHelp ]
+            , div
+                [ Attr.attribute "data-testid" "build-help-controls"
+                , Attr.style "font-size" "12px"
+                , Attr.style "line-height" "1.5"
+                , Attr.style "color" "#cbd5e1"
+                , Attr.style "padding" "10px 12px"
+                , Attr.style "border-radius" "10px"
+                , Attr.style "background" "rgba(15, 23, 42, 0.7)"
+                , Attr.style "border" "1px solid rgba(148, 163, 184, 0.2)"
+                ]
+                [ text (T.buildControlsHelp lang) ]
+            ]
+
+    else
+        text ""
 
 
 {-| What a ship still lacks to sail and fight: a mast, a sail, a gun. The
@@ -4103,6 +4198,30 @@ px n =
 baseName : Language -> Base -> String
 baseName lang base =
     tr lang base.nameEn base.nameFi
+
+
+isPlotMode : Model -> Bool
+isPlotMode model =
+    case model.mode of
+        PlotMode _ ->
+            True
+
+        ShipMode _ ->
+            False
+
+
+lockedBaseNotice : Model -> String
+lockedBaseNotice model =
+    if isPlotMode model then
+        keepFoundationText model.language
+
+    else
+        keepBaseText model.language
+
+
+keepFoundationText : Language -> String
+keepFoundationText lang =
+    tr lang "The plot foundation is locked and cannot be moved or removed." "Tontin pohjalevy on lukittu, eikä sitä voi siirtää tai poistaa."
 
 
 keepBaseText : Language -> String

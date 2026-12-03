@@ -150,6 +150,7 @@ type alias Model =
     , tilt : { available : Bool, enabled : Bool }
     , shipyardTime : Float
     , shipyardMotionPaused : Bool
+    , shipyardHelpOpen : Bool
     , viewportWidth : Int
     , viewportHeight : Int
     , roomCodeInput : String
@@ -193,6 +194,7 @@ type Msg
     | TiltStatusChanged { available : Bool, enabled : Bool }
     | ShipyardTick Float
     | ToggleShipyardMotion
+    | ToggleShipyardHelp
     | ViewportResized { width : Int, height : Int }
     | SailMessage Sail.SailMsg
     | PartFetched String (Result Http.Error String)
@@ -266,6 +268,7 @@ init flags =
             , tilt = { available = False, enabled = False }
             , shipyardTime = 0
             , shipyardMotionPaused = flags.reducedMotion
+            , shipyardHelpOpen = False
             , viewportWidth = 1024
             , viewportHeight = 768
             , roomCodeInput = ""
@@ -1000,6 +1003,9 @@ update msg model =
         ToggleShipyardMotion ->
             ( { model | shipyardMotionPaused = not model.shipyardMotionPaused }, Cmd.none )
 
+        ToggleShipyardHelp ->
+            ( { model | shipyardHelpOpen = not model.shipyardHelpOpen }, Cmd.none )
+
         ViewportResized dims ->
             let
                 sized =
@@ -1694,6 +1700,7 @@ view model =
                 , seedEditing = model.seedEditing
                 , hasSavedGame = model.savedGame /= Nothing
                 , motionPaused = model.shipyardMotionPaused
+                , helpOpen = model.shipyardHelpOpen
                 , actions =
                     { onStartSailing = StartSailing
                     , onContinueSavedGame = ContinueSavedGame
@@ -1715,5 +1722,6 @@ view model =
                     , onCopyMapLink = CopyMapLink
                     , onKeepFocus = NoOp
                     , onToggleMotion = ToggleShipyardMotion
+                    , onToggleHelp = ToggleShipyardHelp
                     }
                 }

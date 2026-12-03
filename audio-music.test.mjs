@@ -31,6 +31,7 @@ import {
   sectionBars,
   sectionOf,
   shantyShift,
+  startBarForSeed,
 } from './audio-music.js'
 
 /* ── A minimal fake Web Audio context (as in audio.test.mjs) ─────────── */
@@ -288,6 +289,25 @@ test('each shanty has a section in the cycle, with a clear start and a clear end
   const seconds = cycleBars().reduce((t, b) => t + barSeconds(b), 0)
   assert.ok(Math.abs(seconds - CYCLE_SECONDS) < 1e-9)
   assert.ok(CYCLE_SECONDS > 60 && CYCLE_SECONDS < 240, `cycle ${CYCLE_SECONDS} s`)
+})
+
+test('different seeds select different starting shanties in the cycle', () => {
+  assert.ok(SHANTIES.length >= 4, `expected at least 4 shanties, got ${SHANTIES.length}`)
+  for (let i = 1; i < CYCLE.length; i++) {
+    assert.notEqual(CYCLE[i].lead, CYCLE[i - 1].lead, `CYCLE[${i}] did not alternate lead`)
+  }
+  const startingShanties = new Set()
+  for (let seed = 0; seed < 40; seed++) {
+    const startBar = startBarForSeed(seed)
+    const sec = sectionOf(startBar)
+    assert.equal(sec.part, 'intro')
+    assert.equal(sec.inSection, 0)
+    startingShanties.add(sec.shanty.name)
+    // Advancing past this section moves to the next entry in CYCLE.
+    const nextSec = sectionOf(startBar + sectionBars(sec.entry))
+    assert.equal(nextSec.index, (sec.index + 1) % CYCLE.length)
+  }
+  assert.equal(startingShanties.size, SHANTIES.length, `only saw starting shanties: ${[...startingShanties].join(', ')}`)
 })
 
 test('the cycle loops back to its start', () => {

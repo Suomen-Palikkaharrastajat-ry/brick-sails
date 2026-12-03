@@ -493,37 +493,11 @@ fence =
     ]
 
 
-{-| An 8 x 8 stud buildable plot marker with high-contrast tan / sand-green
-corner borders, bright yellow / orange corner stakes, and a vertical
-construction signpost so empty plots stand out from both ship and shore.
+{-| An 8 x 8 stud Light Bluish Gray plate marking a buildable island plot.
 -}
 plotMarker : List Brick
 plotMarker =
-    let
-        corner sx sz =
-            [ put 378 ( sx * 70, -8, sz * 70 ) "3024.dat"
-            , put 19 ( sx * 40, -8, sz * 70 ) "3023.dat"
-            , turn 90 19 ( sx * 70, -8, sz * 40 ) "3023.dat"
-            ]
-
-        stake colour sx sz =
-            [ put 14 ( sx * 70, -32, sz * 70 ) "3062b.dat"
-            , put colour ( sx * 70, -56, sz * 70 ) "4589.dat"
-            ]
-    in
-    corner -1 -1
-        ++ corner 1 -1
-        ++ corner -1 1
-        ++ corner 1 1
-        ++ stake 25 -1 -1
-        ++ stake 25 -1 1
-        ++ stake 14 1 1
-        ++ [ put 70 ( 70, -32, -70 ) "3062b.dat"
-           , put 70 ( 70, -56, -70 ) "3062b.dat"
-           , put 14 ( 70, -80, -70 ) "3062b.dat"
-           , put 25 ( 70, -104, -70 ) "4589.dat"
-           , turn 0 14 ( 70, -96, -70 ) "2335.dat"
-           ]
+    [ put 71 ( 0, -8, 0 ) "41539.dat" ]
 
 
 
@@ -1295,7 +1269,7 @@ proxyOf name =
             [ box 16 ( 0, lu 8 ) ( lu 80, lu 40 ) 0 ]
 
         [ "dec", "plot" ] ->
-            [ box 71 ( 0, lu 8 ) ( lu 80, lu 80 ) 0 ]
+            [ box 71 ( 0, lu 8 ) ( lu 160, lu 160 ) 0 ]
 
         [ "rock" ] ->
             [ box 72 ( 0, lu 24 ) ( lu 80, lu 40 ) 0

@@ -38,7 +38,7 @@ import {
   createPinkNoiseBuffer,
   isDocumentHidden,
 } from './vendor/packages/brick-frame-game/runtime/audio-engine.js'
-import { BEAT, barSeconds, composeBar, midiToHz } from './audio-music.js'
+import { BEAT, barSeconds, composeBar, midiToHz, startBarForSeed } from './audio-music.js'
 import { initialAmbience, planAmbience } from './audio-ambience.js'
 
 /** Level of the effects bus and of the music bus (under the master gain). */
@@ -1057,7 +1057,7 @@ export function createAudioEngine(initialMuted = false, { lowMemory = false, mus
     if (!music.playing) {
       if (now - music.stoppedAt > MUSIC_RESTART_AFTER) {
         music.seed = (Math.random() * 4294967296) >>> 0
-        music.bar = 0
+        music.bar = startBarForSeed(music.seed)
       }
       music.playing = true
       music.pending = []

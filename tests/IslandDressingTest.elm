@@ -191,7 +191,7 @@ problems arch plan =
 -}
 catalogParts : List String
 catalogParts =
-    [ "3470.dat", "3471.dat", "2417.dat", "2423.dat", "32607.dat", "3742.dat", "30136.dat", "98283.dat", "60592.dat", "60593.dat", "60601.dat", "60602.dat", "87552.dat", "6182.dat", "3037.dat", "3038.dat", "3039.dat", "3045.dat", "3298.dat", "3942c.dat", "4589.dat", "3633.dat", "2489.dat", "2335.dat", "3957a.dat", "4070.dat", "3068b.dat", "87079.dat", "3941.dat", "3062b.dat", "3005.dat", "3004.dat", "3010.dat", "3009.dat", "3001.dat", "3003.dat", "3622.dat", "3024.dat", "3022.dat", "3023.dat", "3036.dat", "3008.dat", "15573.dat", "18674.dat", "32828.dat", "3937.dat", "3938.dat", "4032b.dat", "4733.dat", "59900.dat", "61252.dat", "6141.dat" ]
+    [ "3470.dat", "3471.dat", "2417.dat", "2423.dat", "32607.dat", "3742.dat", "30136.dat", "98283.dat", "60592.dat", "60593.dat", "60601.dat", "60602.dat", "87552.dat", "6182.dat", "3037.dat", "3038.dat", "3039.dat", "3045.dat", "3298.dat", "3942c.dat", "4589.dat", "3633.dat", "2489.dat", "2335.dat", "3957a.dat", "4070.dat", "3068b.dat", "87079.dat", "3941.dat", "3062b.dat", "3005.dat", "3004.dat", "3010.dat", "3009.dat", "3001.dat", "3003.dat", "3622.dat", "3024.dat", "3022.dat", "3023.dat", "3036.dat", "3008.dat", "15573.dat", "18674.dat", "32828.dat", "3937.dat", "3938.dat", "4032b.dat", "4733.dat", "59900.dat", "61252.dat", "6141.dat", "41539.dat" ]
 
 
 tileHalfLdu : String -> Maybe ( Float, Float )
@@ -702,4 +702,14 @@ suite =
                                 )
                 in
                 Expect.equal [] bad
+        , test "dec:plot marker uses Light Bluish Gray (71) 41539.dat" <|
+            \_ ->
+                let
+                    parts =
+                        Decor.propSources False
+                            |> List.filter (\( name, _ ) -> name == "dec:plot")
+                            |> List.concatMap (\( _, src ) -> Document.mainPlacements (Document.parse src))
+                            |> List.map (\p -> ( p.part, p.color ))
+                in
+                Expect.equal [ ( "41539.dat", 71 ) ] parts
         ]

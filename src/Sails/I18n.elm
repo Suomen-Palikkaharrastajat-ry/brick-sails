@@ -10,6 +10,8 @@ module Sails.I18n exposing
     , boatName
     , brickCostHint
     , bricksReadyLabel
+    , buildControlsHelp
+    , buildHelpTitle
     , buildHistoryAge
     , buildHistoryCurrent
     , buildHistoryEmpty
@@ -18,6 +20,8 @@ module Sails.I18n exposing
     , buildHistoryRestored
     , buildOwnShip
     , buildPlotButton
+    , buildPlotModeHelp
+    , buildShipModeHelp
     , byChance
     , cannonKeyBadge
     , citadelName
@@ -64,7 +68,9 @@ module Sails.I18n exposing
     , harbourHitToast
     , harbourSmashedToast
     , harbourToast
+    , harbourTradeHelp
     , headline
+    , helpLabel
     , hitToast
     , hostTitle
     , hullDamagedToast
@@ -91,6 +97,7 @@ module Sails.I18n exposing
     , pausePreviewLabel
     , personalBestShort
     , playPreviewLabel
+    , plotBuildHelp
     , qrCameraFailed
     , qrScanButton
     , qrScanNotABuild
@@ -129,6 +136,11 @@ module Sails.I18n exposing
     , shipsSunkStat
     , shipwrecked
     , shipwreckedText
+    , shipyardContinueHelp
+    , shipyardHelpTitle
+    , shipyardMapHelp
+    , shipyardMultiplayerHelp
+    , shipyardShipsHelp
     , slotLabel
     , slotOpen
     , speedLabel
@@ -139,6 +151,7 @@ module Sails.I18n exposing
     , startRace
     , steerLabel
     , tapAnchorToMoorLabel
+    , tiltSailHelp
     , tiltToSteerLabel
     , title
     , toCode
@@ -1385,6 +1398,19 @@ allPhrases =
     , ( "pausePreviewLabel", pausePreviewLabel )
     , ( "playPreviewLabel", playPreviewLabel )
     , ( "bricksReadyLabel", bricksReadyLabel )
+    , ( "helpLabel", helpLabel )
+    , ( "harbourTradeHelp", harbourTradeHelp )
+    , ( "plotBuildHelp", plotBuildHelp )
+    , ( "tiltSailHelp", tiltSailHelp )
+    , ( "shipyardHelpTitle", shipyardHelpTitle )
+    , ( "shipyardShipsHelp", shipyardShipsHelp )
+    , ( "shipyardMapHelp", shipyardMapHelp )
+    , ( "shipyardMultiplayerHelp", shipyardMultiplayerHelp )
+    , ( "shipyardContinueHelp", shipyardContinueHelp )
+    , ( "buildHelpTitle", buildHelpTitle )
+    , ( "buildShipModeHelp", buildShipModeHelp )
+    , ( "buildPlotModeHelp", buildPlotModeHelp )
+    , ( "buildControlsHelp", buildControlsHelp )
     ]
 
 
@@ -1904,3 +1930,114 @@ buildPlotButton lang isBuilt =
 brickCostHint : Language -> String
 brickCostHint lang =
     pick lang "1 palikka = 1 kolikko" "1 brick = 1 coin"
+
+
+{-| Accessible label and tooltip for the `?` help buttons.
+-}
+helpLabel : Language -> String
+helpLabel lang =
+    pick lang "Ohje" "Help"
+
+
+{-| Sailing HUD help row on harbour trading.
+-}
+harbourTradeHelp : Language -> String
+harbourTradeHelp lang =
+    pick lang
+        "Satamassa ankkurissa: ”Käy kauppaa” avaa kaupan, ”OK” vahvistaa ehdotetun kaupan"
+        "Anchored at a harbour: tap Trade to open the market, OK for the suggested trade"
+
+
+{-| Sailing HUD help row on ashore plot building.
+-}
+plotBuildHelp : Language -> String
+plotBuildHelp lang =
+    pick lang
+        "Maissa tontilla: kävele tontin luo rakentaaksesi (1 kolikko = 1 palikka)"
+        "Ashore at a plot: walk to the plot to build (1 coin = 1 brick)"
+
+
+{-| Sailing HUD help row on mobile forward/backward tilt to raise/lower sails.
+-}
+tiltSailHelp : Language -> String
+tiltSailHelp lang =
+    pick lang
+        "Puhelimella: kallista eteen tai taakse nostaaksesi ja laskeaksesi purjeita"
+        "On mobile: tilt forward or back to raise and lower sails"
+
+
+{-| Title of the Shipyard help modal.
+-}
+shipyardHelpTitle : Language -> String
+shipyardHelpTitle lang =
+    pick lang "Telakan ohje" "Shipyard help"
+
+
+{-| Shipyard help row on choosing or building ships.
+-}
+shipyardShipsHelp : Language -> String
+shipyardShipsHelp lang =
+    pick lang
+        "Valitse valmis vene tai rakenna ja muokkaa oma laivasi telakalla."
+        "Pick a ready-made boat or build and edit your own ship."
+
+
+{-| Shipyard help row on map seed, biome, season, weather and difficulty.
+-}
+shipyardMapHelp : Language -> String
+shipyardMapHelp lang =
+    pick lang
+        "Vaihda kartan siemenluku, biomi, vuodenaika, sää ja vaikeustaso."
+        "Change the map seed, biome, season, weather and difficulty."
+
+
+{-| Shipyard help row on multiplayer room sharing.
+-}
+shipyardMultiplayerHelp : Language -> String
+shipyardMultiplayerHelp lang =
+    pick lang
+        "Jaa huonekoodi tai QR-koodi purjehtiaksesi yhdessä muiden kanssa."
+        "Share a room code or QR link to sail together with friends."
+
+
+{-| Shipyard help row on continuing a saved voyage.
+-}
+shipyardContinueHelp : Language -> String
+shipyardContinueHelp lang =
+    pick lang
+        "Jatka tallennettua merimatkaa tai aloita uusi purjehdus."
+        "Continue your saved voyage or set sail on a new one."
+
+
+{-| Title of the Builder help modal.
+-}
+buildHelpTitle : Language -> String
+buildHelpTitle lang =
+    pick lang "Rakentajan ohje" "Builder help"
+
+
+{-| Builder help row for `ShipMode` (hull, mast, sail, cannons).
+-}
+buildShipModeHelp : Language -> String
+buildShipModeHelp lang =
+    pick lang
+        "Laivatila: aloita rungosta ja lisää masto, purje sekä tykit purjehdusta varten."
+        "Ship mode: start from a hull and add a mast, sail and cannons to set sail."
+
+
+{-| Builder help row for `PlotMode` (`1 coin = 1 brick`, 8×8 foundation, bounds).
+-}
+buildPlotModeHelp : Language -> String
+buildPlotModeHelp lang =
+    pick lang
+        "Tonttitila: 1 kolikko = 1 palikka. Rakenna lukitun 8×8-perustan päälle rajoissa."
+        "Plot mode: 1 coin = 1 brick. Build on the locked 8×8 foundation within the height and footprint bounds."
+
+
+{-| Builder help row on touch/mouse camera and brick movement controls.
+-}
+buildControlsHelp : Language -> String
+buildControlsHelp lang =
+    pick lang
+        "Vedä palikkaa siirtääksesi, tyhjää tilaa panoroidaksesi, kahta sormea pyörittääksesi."
+        "Drag a brick to move, empty space to pan, two fingers or right drag to orbit."

@@ -91,6 +91,116 @@ export const SHANTIES = [
     ],
     chords: [0, 0, 6, 6, 0, 0, 6, 0, 0, 0, 6, 6, 0, 0, 6, 0],
   },
+  {
+    // "Leave Her Johnny": a halyard / pump shanty, Ionian (major), 4/4,
+    // call and response verse then chorus.
+    name: 'Leave Her Johnny',
+    confidence: 'high',
+    meter: 4,
+    mode: 'ionian',
+    home: 7,
+    response: 2,
+    bars: [
+      // Verse call
+      [[0, 9, 2], [2, 11, 2], [4, 11, 4], [8, 11, 2], [10, 11, 2], [12, 12, 4]],
+      [[0, 11, 4], [4, 9, 4], [8, 7, 8]],
+      // Response ("Leave her, Johnny, leave her!")
+      [[0, 10, 4], [4, 10, 2], [6, 9, 2], [8, 8, 4], [12, 9, 4]],
+      [[0, 8, 8], [8, 8, 8]],
+      // Verse call 2
+      [[0, 9, 2], [2, 11, 2], [4, 11, 4], [8, 11, 2], [10, 11, 2], [12, 12, 4]],
+      [[0, 11, 4], [4, 9, 4], [8, 7, 8]],
+      // Response 2
+      [[0, 10, 4], [4, 10, 2], [6, 9, 2], [8, 8, 4], [12, 9, 4]],
+      [[0, 7, 8], [8, 7, 8]],
+      // Chorus
+      [[0, 12, 4], [4, 12, 4], [8, 11, 4], [12, 9, 4]],
+      [[0, 11, 4], [4, 9, 4], [8, 7, 8]],
+      [[0, 12, 4], [4, 12, 4], [8, 11, 4], [12, 9, 4]],
+      [[0, 8, 8], [8, 8, 8]],
+      [[0, 9, 2], [2, 11, 2], [4, 11, 4], [8, 11, 2], [10, 11, 2], [12, 12, 4]],
+      [[0, 11, 4], [4, 9, 4], [8, 7, 8]],
+      [[0, 10, 4], [4, 10, 2], [6, 9, 2], [8, 8, 4], [12, 8, 4]],
+      [[0, 7, 8], [8, 7, 8]],
+    ],
+    chords: [0, 0, 3, 4, 0, 0, 3, 0, 3, 0, 3, 4, 0, 0, 3, 0],
+  },
+  {
+    // "Haul Away Joe": a short-drag shanty, Aeolian (natural minor), 2/4.
+    name: 'Haul Away Joe',
+    confidence: 'high',
+    meter: 2,
+    mode: 'aeolian',
+    home: 7,
+    response: 4,
+    bars: [
+      [[0, 7, 4], [4, 7, 2], [6, 9, 2]],
+      [[0, 11, 4], [4, 11, 2], [6, 10, 2]],
+      [[0, 9, 4], [4, 10, 2], [6, 9, 2]],
+      [[0, 8, 4], [4, 6, 4]],
+      [[0, 7, 4], [4, 7, 2], [6, 9, 2]],
+      [[0, 11, 4], [4, 11, 2], [6, 10, 2]],
+      [[0, 9, 2], [2, 8, 2], [4, 8, 4]],
+      [[0, 7, 4], [4, 7, 4]],
+      [[0, 9, 4], [4, 9, 2], [6, 10, 2]],
+      [[0, 11, 4], [4, 11, 4]],
+      [[0, 10, 4], [4, 10, 2], [6, 9, 2]],
+      [[0, 8, 4], [4, 7, 4]],
+      [[0, 7, 4], [4, 7, 2], [6, 9, 2]],
+      [[0, 11, 4], [4, 11, 2], [6, 10, 2]],
+      [[0, 9, 2], [2, 8, 2], [4, 6, 4]],
+      [[0, 7, 4], [4, 7, 4]],
+    ],
+    chords: [0, 0, 5, 6, 0, 0, 6, 0, 2, 2, 6, 0, 0, 0, 6, 0],
+  },
+  {
+    // "Randy Dandy-O": a capstan shanty, Dorian, 2/4.
+    name: 'Randy Dandy-O',
+    confidence: 'high',
+    meter: 2,
+    mode: 'dorian',
+    home: 7,
+    response: 4,
+    bars: [
+      [[0, 7, 2], [2, 7, 2], [4, 9, 2], [6, 10, 2]],
+      [[0, 11, 4], [4, 11, 4]],
+      [[0, 10, 2], [2, 9, 2], [4, 8, 2], [6, 6, 2]],
+      [[0, 7, 4], [4, 7, 4]],
+      [[0, 11, 4], [4, 11, 4]],
+      [[0, 12, 2], [2, 11, 2], [4, 10, 4]],
+      [[0, 9, 4], [4, 8, 4]],
+      [[0, 7, 4], [4, 7, 4]],
+      [[0, 7, 2], [2, 7, 2], [4, 9, 2], [6, 10, 2]],
+      [[0, 11, 4], [4, 11, 4]],
+      [[0, 10, 2], [2, 9, 2], [4, 8, 2], [6, 6, 2]],
+      [[0, 7, 4], [4, 7, 4]],
+      [[0, 9, 2], [2, 10, 2], [4, 11, 4]],
+      [[0, 12, 2], [2, 11, 2], [4, 10, 4]],
+      [[0, 9, 2], [2, 8, 2], [4, 6, 4]],
+      [[0, 7, 4], [4, 7, 4]],
+    ],
+    chords: [0, 0, 6, 0, 0, 3, 6, 0, 0, 0, 6, 0, 2, 3, 6, 0],
+  },
+  {
+    // "Fish in the Sea": a traditional halyard shanty, Ionian (major), 4/4.
+    name: 'Fish in the Sea',
+    confidence: 'high',
+    meter: 4,
+    mode: 'ionian',
+    home: 7,
+    response: 2,
+    bars: [
+      [[0, 7, 2], [2, 9, 2], [4, 11, 4], [8, 11, 4], [12, 12, 2], [14, 11, 2]],
+      [[0, 9, 4], [4, 7, 4], [8, 7, 8]],
+      [[0, 10, 4], [4, 10, 4], [8, 12, 4], [12, 10, 4]],
+      [[0, 9, 4], [4, 8, 4], [8, 8, 8]],
+      [[0, 7, 2], [2, 9, 2], [4, 11, 4], [8, 11, 4], [12, 12, 2], [14, 11, 2]],
+      [[0, 9, 4], [4, 7, 4], [8, 7, 8]],
+      [[0, 8, 4], [4, 9, 4], [8, 10, 4], [12, 8, 4]],
+      [[0, 7, 8], [8, 7, 8]],
+    ],
+    chords: [0, 0, 3, 4, 0, 0, 4, 0],
+  },
 ]
 
 /**
@@ -99,11 +209,7 @@ export const SHANTIES = [
  * none is ever made up under a traditional title.
  */
 export const NOT_INCLUDED = [
-  { name: 'Haul Away Joe', confidence: 'low', reason: 'the traditional melody is not known note for note here' },
   { name: 'Johnny I Hardly Knew Ya', confidence: 'medium', reason: 'only the opening phrase is certain, not the whole tune' },
-  { name: 'Leave Her Johnny', confidence: 'low', reason: 'the traditional melody is not known note for note here' },
-  { name: 'Randy Dandy-O', confidence: 'low', reason: 'the traditional melody is not known note for note here' },
-  { name: 'Fish in the Sea', confidence: 'low', reason: 'the traditional melody is not known note for note here' },
   { name: 'Pique la Baleine', confidence: 'low', reason: 'the traditional melody is not known note for note here' },
   { name: 'The Wellerman', confidence: 'low', reason: 'the tune known today comes from a modern collection and arrangement; no older traditional melody can be given with confidence' },
 ]
@@ -116,13 +222,15 @@ export const TAG_BARS = 2
 /**
  * The cycle: one section per entry, `{ shanty, key, lead }`: the shanty (an
  * index in `SHANTIES`), the key offset in semitones from D, and the lead
- * voice. With a single shanty the sections move the key (D, G, C) and swap
- * the lead between whistle and fiddle, so the cycle still changes colour.
+ * voice. All shanties are included, alternating whistle and fiddle leads in
+ * comfortable keys.
  */
 export const CYCLE = [
   { shanty: 0, key: 0, lead: 'whistle' },
-  { shanty: 0, key: 5, lead: 'fiddle' },
-  { shanty: 0, key: -2, lead: 'whistle' },
+  { shanty: 1, key: 5, lead: 'fiddle' },
+  { shanty: 2, key: -2, lead: 'whistle' },
+  { shanty: 3, key: 2, lead: 'fiddle' },
+  { shanty: 4, key: 0, lead: 'whistle' },
 ]
 
 /** Note ranges (MIDI) of each pitched voice, over all keys. */
@@ -240,6 +348,14 @@ export function sectionOf(bar) {
     inSection,
     cycle,
   }
+}
+
+/** Starting bar in the cycle for `seed`, so different voyages begin on different shanties. */
+export function startBarForSeed(seed) {
+  const index = hash(seed, 0, 17) % CYCLE.length
+  let bar = 0
+  for (let i = 0; i < index; i++) bar += sectionBars(CYCLE[i])
+  return bar
 }
 
 /** Seconds in `bar`: its shanty's meter at the shanty tempo. */

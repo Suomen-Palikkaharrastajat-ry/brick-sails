@@ -212,12 +212,12 @@ suite =
                     view solo
                         |> Query.findAll [ testId "hud-room-qr" ]
                         |> Query.count (Expect.equal 0)
-            , test "keeps the mute button, with no help button" <|
+            , test "keeps the mute and help buttons" <|
                 \_ ->
                     part "hud-top-right" solo
                         |> Expect.all
                             [ Query.has [ testId "hud-mute" ]
-                            , Query.findAll [ testId "hud-help" ] >> Query.count (Expect.equal 0)
+                            , Query.has [ testId "hud-help" ]
                             ]
             , test "the H and ? keys open the help and close it again" <|
                 \_ ->

@@ -17,11 +17,13 @@ import LDraw.Document as Document exposing (Document)
 import Pages.Build as Build exposing (BuilderTab(..), Msg(..))
 import Sails.Analyze as Analyze exposing (Seaworthiness(..))
 import Sails.Editor as Editor exposing (Base)
+import Sails.I18n as T
 import Sails.Ingest as Ingest
 import Set
 import Studio.Core as Core
 import Studio.Shortcuts as Shortcuts exposing (TurnDirection(..))
 import Test exposing (Test, describe, test)
+import Test.Html.Event as Event
 import Test.Html.Query as Query
 import Test.Html.Selector as Selector
 import Viewport
@@ -103,6 +105,53 @@ paletteTests =
                             , \_ -> Expect.equal 1 spec.mastPartCount
                             , \_ -> Expect.equal 1 spec.sailPartCount
                             , \_ -> Expect.equal Seaworthy (Analyze.analyzeShip spec).seaworthiness
+                            ]
+                            ()
+                , test "top bar has a help button that toggles the builder help modal in ShipMode and PlotMode" <|
+                    \_ ->
+                        let
+                            ( plotModel, _ ) =
+                                Build.initPlot
+                                    { ldrawBase = ""
+                                    , ldrawFallbackBase = ""
+                                    , supportsPointerEvents = True
+                                    , language = I18n.En
+                                    , width = 390
+                                    , height = 844
+                                    }
+                                    { plotId = "test-plot"
+                                    , budgetCoins = 20
+                                    , existingBricks = 0
+                                    , footprintStuds = ( 8, 8 )
+                                    , maxHeightPlates = 18
+                                    }
+                                    Nothing
+
+                            shipHelpView =
+                                opened |> step ToggleHelp |> Build.view |> Query.fromHtml
+
+                            plotHelpView =
+                                plotModel |> step ToggleHelp |> Build.view |> Query.fromHtml
+                        in
+                        Expect.all
+                            [ \_ ->
+                                opened
+                                    |> Build.view
+                                    |> Query.fromHtml
+                                    |> Query.find [ Html.Attributes.attribute "data-testid" "builder-topbar" |> Selector.attribute ]
+                                    |> Query.find [ Html.Attributes.attribute "data-testid" "build-help" |> Selector.attribute ]
+                                    |> Event.simulate Event.click
+                                    |> Event.expect ToggleHelp
+                            , \_ ->
+                                shipHelpView
+                                    |> Query.find [ Html.Attributes.attribute "data-testid" "build-help-mode" |> Selector.attribute ]
+                                    |> Query.has [ Selector.text (T.buildShipModeHelp I18n.En) ]
+                            , \_ ->
+                                plotHelpView
+                                    |> Query.find [ Html.Attributes.attribute "data-testid" "build-help-mode" |> Selector.attribute ]
+                                    |> Query.has [ Selector.text (T.buildPlotModeHelp I18n.En) ]
+                            , \_ ->
+                                Expect.equal False (opened |> step ToggleHelp |> step CloseModal).helpOpen
                             ]
                             ()
                 ]

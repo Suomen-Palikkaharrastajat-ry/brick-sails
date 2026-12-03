@@ -32,6 +32,7 @@ import Sails.MenuIcons as MenuIcons
 import Sails.Render as Render
 import Sails.ShipMesh exposing (ShipMesh)
 import Sails.Types exposing (Boat, Course)
+import Svg.Attributes as SA
 
 
 type alias ShipyardActions msg =
@@ -55,6 +56,7 @@ type alias ShipyardActions msg =
     , onCopyMapLink : msg
     , onKeepFocus : msg
     , onToggleMotion : msg
+    , onToggleHelp : msg
     }
 
 
@@ -99,6 +101,7 @@ viewShipyard :
     , seedEditing : Bool
     , hasSavedGame : Bool
     , motionPaused : Bool
+    , helpOpen : Bool
     , actions : ShipyardActions msg
     }
     -> Html msg
@@ -134,6 +137,7 @@ viewShipyard cfg =
                     ]
                 ]
             ]
+        , viewHelpModal cfg.language cfg.helpOpen cfg.actions.onToggleHelp
         ]
 
 
@@ -174,6 +178,18 @@ viewHeader { audioMuted, language, actions } =
                            else
                             FeatherIcons.volume2
                           )
+                            |> FeatherIcons.withSize 20
+                            |> FeatherIcons.toHtml [ Attr.attribute "aria-hidden" "true" ]
+                        ]
+                    , button
+                        [ Attr.type_ "button"
+                        , onClick actions.onToggleHelp
+                        , Attr.attribute "data-testid" "shipyard-help"
+                        , Attr.title (T.helpLabel language)
+                        , Attr.attribute "aria-label" (T.helpLabel language)
+                        , Attr.class "w-11 h-11 flex items-center justify-center rounded-lg text-white cursor-pointer hover:bg-brand-yellow hover:text-brand"
+                        ]
+                        [ FeatherIcons.helpCircle
                             |> FeatherIcons.withSize 20
                             |> FeatherIcons.toHtml [ Attr.attribute "aria-hidden" "true" ]
                         ]
@@ -760,4 +776,65 @@ statBar icon label v =
         [ icon |> FeatherIcons.withSize 12 |> FeatherIcons.toHtml [ Attr.attribute "aria-hidden" "true" ]
         , div [ Attr.class "flex-1 h-1.5 rounded-full bg-slate-700 overflow-hidden" ]
             [ div [ Attr.class "h-full bg-sky-400 rounded-full", Attr.style "width" (String.fromInt (round (clamp 0 1 v * 100)) ++ "%") ] [] ]
+        ]
+
+
+{-| Shipyard help modal explaining ship choice/building, map options,
+multiplayer room sharing and continuing a saved voyage.
+-}
+viewHelpModal : Language -> Bool -> msg -> Html msg
+viewHelpModal language isOpen onClose =
+    if isOpen then
+        div
+            [ Attr.class "fixed inset-0 z-50 flex items-center justify-center p-4"
+            ]
+            [ div
+                [ Attr.class "absolute inset-0 bg-black/75"
+                , Attr.attribute "data-testid" "shipyard-help-backdrop"
+                , Attr.attribute "aria-hidden" "true"
+                , onClick onClose
+                ]
+                []
+            , div
+                [ Attr.class "relative max-w-sm w-full max-h-full overflow-y-auto bg-slate-900/95 border border-white/15 rounded-3xl p-6 shadow-2xl text-white flex flex-col gap-4 focus:outline-none"
+                , Attr.attribute "data-testid" "shipyard-help-panel"
+                , Attr.attribute "role" "dialog"
+                , Attr.attribute "aria-modal" "true"
+                , Attr.attribute "aria-labelledby" "shipyard-help-title"
+                , Attr.tabindex -1
+                ]
+                [ div [ Attr.class "flex items-center justify-between border-b border-white/10 pb-3" ]
+                    [ span [ Attr.class "text-lg font-black tracking-wide flex items-center gap-2", Attr.id "shipyard-help-title" ]
+                        [ FeatherIcons.helpCircle |> FeatherIcons.withSize 20 |> FeatherIcons.toHtml [ Attr.attribute "aria-hidden" "true" ]
+                        , text (T.shipyardHelpTitle language)
+                        ]
+                    , button
+                        [ Attr.type_ "button"
+                        , Attr.class "w-11 h-11 rounded-full bg-white/10 flex items-center justify-center active:bg-white/20"
+                        , Attr.attribute "data-testid" "shipyard-help-close"
+                        , Attr.title (T.closeDialog language)
+                        , Attr.attribute "aria-label" (T.closeDialog language)
+                        , onClick onClose
+                        ]
+                        [ FeatherIcons.x |> FeatherIcons.withSize 18 |> FeatherIcons.toHtml [ Attr.attribute "aria-hidden" "true" ] ]
+                    ]
+                , helpRow FeatherIcons.anchor "text-sky-300" "shipyard-help-ships" (T.shipyardShipsHelp language)
+                , helpRow FeatherIcons.map "text-amber-300" "shipyard-help-map" (T.shipyardMapHelp language)
+                , helpRow FeatherIcons.users "text-emerald-300" "shipyard-help-multiplayer" (T.shipyardMultiplayerHelp language)
+                , helpRow FeatherIcons.compass "text-sky-300" "shipyard-help-continue" (T.shipyardContinueHelp language)
+                ]
+            ]
+
+    else
+        text ""
+
+
+helpRow : FeatherIcons.Icon -> String -> String -> String -> Html msg
+helpRow icon iconClass testId copy =
+    div
+        [ Attr.class "flex items-center gap-2.5 text-xs text-slate-300 bg-white/5 p-3 rounded-xl border border-white/10"
+        , Attr.attribute "data-testid" testId
+        ]
+        [ icon |> FeatherIcons.withSize 18 |> FeatherIcons.toHtml [ SA.class (iconClass ++ " shrink-0"), Attr.attribute "aria-hidden" "true" ]
+        , span [] [ text copy ]
         ]

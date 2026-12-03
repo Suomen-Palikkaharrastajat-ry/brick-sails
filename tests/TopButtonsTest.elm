@@ -1,18 +1,24 @@
 module TopButtonsTest exposing (suite)
 
-{-| The HUD's top-right mute button toggles once per tap: on `click` only,
-with no `pointerdown` handler that would send the toggle a second time
-(mute flipped straight back). There is no help button; the ? and H keys
-open the help (`RoomHudTest`). The open help closes on a tap on its
-backdrop, not on a tap inside its panel, and lists the land party's buttons
-and walk keys.
+{-| The HUD's top-right mute and help buttons toggle once per tap: on `click`
+only, with no `pointerdown` handler that would send the toggle a second time
+(mute flipped straight back). The ? and H keys also open the HUD help
+(`RoomHudTest`). The open help closes on a tap on its backdrop, not on a tap
+inside its panel, and lists the land party's buttons, walk keys, harbour
+trading, plot building and mobile tilt sail control. The Shipyard header also
+has a `?` help button that opens the Shipyard help modal.
 -}
 
 import Expect
+import Game.MapParams as MapParams
+import Html exposing (Html)
 import Html.Attributes as Attr
 import I18n exposing (Language(..))
 import Json.Encode as Encode
+import Pages.Shipyard as Shipyard
 import Sails.Archipelago as Archipelago
+import Sails.Boats as Boats
+import Sails.Difficulty as Difficulty
 import Sails.HUD as HUD
 import Sails.Hull as Hull
 import Sails.I18n as T
@@ -134,11 +140,19 @@ suite =
             \_ ->
                 [ T.musicLabel En False, T.musicLabel En True, T.musicLabel Fi False, T.musicLabel Fi True ]
                     |> Expect.equal [ "Music off", "Music on", "Musiikki pois", "Musiikki päälle" ]
-        , test "there is no help button: the ? and H keys open the help" <|
+        , test "the help button is top-right and toggles on click" <|
             \_ ->
                 Query.fromHtml (HUD.viewHud (hudConfig False))
-                    |> Query.findAll [ Selector.attribute (Attr.attribute "data-testid" "hud-help") ]
-                    |> Query.count (Expect.equal 0)
+                    |> Query.find [ Selector.attribute (Attr.attribute "data-testid" "hud-top-right") ]
+                    |> Query.find [ Selector.attribute (Attr.attribute "data-testid" "hud-help") ]
+                    |> Event.simulate Event.click
+                    |> Event.expect Help
+        , test "the help button has no pointerdown toggle" <|
+            \_ ->
+                button "hud-help"
+                    |> Event.simulate pointerDown
+                    |> Event.toResult
+                    |> Expect.err
         , describe "The open help"
             [ test "a click on the backdrop closes it" <|
                 \_ ->
@@ -178,8 +192,94 @@ suite =
                 \_ ->
                     helpPart "help-walk-keys"
                         |> Query.has [ Selector.text "Ashore: W / S or Up / Down to walk, A / D or Left / Right to turn" ]
+            , test "the help lists harbour trading, plot building and mobile tilt sail control" <|
+                \_ ->
+                    Expect.all
+                        [ \_ ->
+                            helpPart "help-harbour-trade"
+                                |> Query.has [ Selector.text (T.harbourTradeHelp En) ]
+                        , \_ ->
+                            helpPart "help-plot-build"
+                                |> Query.has [ Selector.text (T.plotBuildHelp En) ]
+                        , \_ ->
+                            helpPart "help-tilt-sail"
+                                |> Query.has [ Selector.text (T.tiltSailHelp En) ]
+                        ]
+                        ()
+            ]
+        , describe "Shipyard help button and modal"
+            [ test "the shipyard header has a help button that toggles help" <|
+                \_ ->
+                    Query.fromHtml (shipyardView False)
+                        |> Query.find [ Selector.attribute (Attr.attribute "data-testid" "header-navbar") ]
+                        |> Query.find [ Selector.attribute (Attr.attribute "data-testid" "shipyard-help") ]
+                        |> Event.simulate Event.click
+                        |> Event.expect Help
+            , test "the open shipyard help lists ships, map, multiplayer and continuing" <|
+                \_ ->
+                    let
+                        view =
+                            Query.fromHtml (shipyardView True)
+                    in
+                    Expect.all
+                        [ \_ -> view |> Query.find [ Selector.attribute (Attr.attribute "data-testid" "shipyard-help-ships") ] |> Query.has [ Selector.text (T.shipyardShipsHelp En) ]
+                        , \_ -> view |> Query.find [ Selector.attribute (Attr.attribute "data-testid" "shipyard-help-map") ] |> Query.has [ Selector.text (T.shipyardMapHelp En) ]
+                        , \_ -> view |> Query.find [ Selector.attribute (Attr.attribute "data-testid" "shipyard-help-multiplayer") ] |> Query.has [ Selector.text (T.shipyardMultiplayerHelp En) ]
+                        , \_ -> view |> Query.find [ Selector.attribute (Attr.attribute "data-testid" "shipyard-help-continue") ] |> Query.has [ Selector.text (T.shipyardContinueHelp En) ]
+                        , \_ -> view |> Query.find [ Selector.attribute (Attr.attribute "data-testid" "shipyard-help-close") ] |> Event.simulate Event.click |> Event.expect Help
+                        ]
+                        ()
             ]
         ]
+
+
+shipyardView : Bool -> Html Msg
+shipyardView helpOpen =
+    Shipyard.viewShipyard
+        { boat = Boats.default
+        , mesh = Nothing
+        , loading = Nothing
+        , loadError = Nothing
+        , course = Archipelago.defaultCourse
+        , time = 0
+        , audioMuted = False
+        , viewportWidth = 390
+        , viewportHeight = 844
+        , roomCode = ""
+        , language = En
+        , hulls = []
+        , canEditShip = True
+        , selection = MapParams.anySelection
+        , difficulty = Difficulty.default
+        , seedText = "1"
+        , seedEditing = False
+        , hasSavedGame = False
+        , motionPaused = False
+        , helpOpen = helpOpen
+        , actions =
+            { onStartSailing = Other
+            , onContinueSavedGame = Other
+            , onDeleteSavedGame = Other
+            , onStartHostMultiplayer = \_ -> Other
+            , onJoinMultiplayer = \_ -> Other
+            , onRoomCodeChanged = \_ -> Other
+            , onScanRoomCode = Other
+            , onToggleMute = Mute
+            , onStartBuild = \_ -> Other
+            , onEditShip = Other
+            , onPickBiome = \_ -> Other
+            , onPickSeason = \_ -> Other
+            , onPickWeather = \_ -> Other
+            , onPickDifficulty = \_ -> Other
+            , onEditSeed = Other
+            , onSeedInput = \_ -> Other
+            , onCommitSeed = Other
+            , onCopyMapLink = Other
+            , onKeepFocus = Other
+            , onToggleMotion = Other
+            , onToggleHelp = Help
+            }
+        }
 
 
 helpPart : String -> Query.Single Msg

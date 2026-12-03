@@ -28,6 +28,7 @@ import Pages.Build as Build exposing (Msg(..), Outcome(..), PlotCheck(..), PlotC
 import Sails.Editor as Editor
 import Set
 import Studio.Core as Core
+import Studio.Shortcuts as StudioShortcuts
 import Test exposing (Test, describe, test)
 import Test.Html.Query as Query
 import Test.Html.Selector as Selector
@@ -93,7 +94,15 @@ foundationAndCatalogTests =
                     , \m -> Expect.equal True (Editor.baseIntact Editor.plotBase (Build.document m))
                     ]
                     model
-        , test "foundation cannot be deleted or ungrouped" <|
+        , test "plotBase starts with Light Bluish Gray (71) 41539.dat" <|
+            \_ ->
+                let
+                    parts =
+                        Document.placementsOf Editor.plotBase.submodel Editor.plotBase.document
+                            |> List.map (\p -> ( p.part, p.color ))
+                in
+                Expect.equal [ ( "41539.dat", 71 ) ] parts
+        , test "foundation cannot be deleted, cut, ungrouped, or moved" <|
             \_ ->
                 let
                     model =
@@ -104,21 +113,69 @@ foundationAndCatalogTests =
                             |> List.filter Editor.isFoundation
                             |> List.map .id
 
+                    beforeMatrices =
+                        Document.mainPlacements (Build.document model)
+                            |> List.filter Editor.isFoundation
+                            |> List.map .matrix
+
+                    selected =
+                        model |> step (SelectPlacements foundationIds)
+
                     afterDelete =
-                        model
-                            |> step (SelectPlacements foundationIds)
-                            |> step DeleteSelected
+                        selected |> step DeleteSelected
+
+                    afterCut =
+                        selected |> step (StudioMsg Core.CutSelection)
 
                     afterUngroup =
-                        model
-                            |> step (SelectPlacements foundationIds)
-                            |> step (StudioMsg Core.ToggleGroupLock)
+                        selected |> step (StudioMsg Core.ToggleGroupLock)
+
+                    afterRaise =
+                        selected |> step Raise
+
+                    afterTurn =
+                        selected |> step (Turn StudioShortcuts.TurnLeft)
+
+                    matricesOf m =
+                        Document.mainPlacements (Build.document m)
+                            |> List.filter Editor.isFoundation
+                            |> List.map .matrix
                 in
                 Expect.all
                     [ \m -> Expect.equal True (Editor.baseIntact Editor.plotBase (Build.document m))
+                    , \m -> Expect.equal True (Editor.baseIntact Editor.plotBase (Build.document afterCut))
                     , \m -> Expect.equal True (Editor.baseIntact Editor.plotBase (Build.document afterUngroup))
+                    , \_ -> Expect.equal beforeMatrices (matricesOf afterRaise)
+                    , \_ -> Expect.equal beforeMatrices (matricesOf afterTurn)
                     ]
                     afterDelete
+        , test "foundation can be recoloured in PlotMode with 0 coin cost" <|
+            \_ ->
+                let
+                    model =
+                        openPlot (defaultPlot 5 0) Nothing
+
+                    foundationIds =
+                        Document.mainPlacements (Build.document model)
+                            |> List.filter Editor.isFoundation
+                            |> List.map .id
+
+                    afterRecolor =
+                        model
+                            |> step (SelectPlacements foundationIds)
+                            |> step (PickColour 4)
+
+                    foundationParts =
+                        Document.placementsOf Editor.plotBase.submodel (Build.document afterRecolor)
+                            |> List.map (\p -> ( p.part, p.color ))
+                in
+                Expect.all
+                    [ \_ -> Expect.equal [ ( "41539.dat", 4 ) ] foundationParts
+                    , \_ -> Expect.equal True (Editor.baseIntact Editor.plotBase (Build.document afterRecolor))
+                    , \_ -> Expect.equal 0 (Build.netCost afterRecolor)
+                    , \_ -> Expect.equal 0 (Editor.brickCount (Build.document afterRecolor))
+                    ]
+                    ()
         , test "plotPartCategories excludes ship-only parts and keeps curated architectural parts" <|
             \_ ->
                 let
