@@ -377,7 +377,7 @@ viewActionButtons { language, hulls, canEditShip, hasSavedGame, actions } =
                     , Attr.title label
                     , Attr.attribute "aria-label" label
                     , Attr.attribute "data-testid" "build-action-button"
-                    , Attr.class "flex-1 min-h-[52px] flex items-center justify-center gap-2.5 py-3.5 px-6 rounded-xl bg-white/10 border border-white/25 text-white font-extrabold text-base cursor-pointer transition-all active:bg-white/20"
+                    , Attr.class "flex-1 min-h-[52px] flex items-center justify-center gap-2.5 py-3.5 px-6 rounded-xl bg-white/10 border border-white/25 text-white font-extrabold text-base cursor-pointer transition-colors active:bg-white/20"
                     ]
                     [ FeatherIcons.tool |> FeatherIcons.withSize 22 |> FeatherIcons.toHtml []
                     , span [] [ text label ]
@@ -393,7 +393,7 @@ viewActionButtons { language, hulls, canEditShip, hasSavedGame, actions } =
             , Attr.attribute "data-tilt-start" ""
             , Attr.attribute "data-testid" "sail-action-button"
             , Attr.id sailButtonId
-            , Attr.class "flex-1 min-h-[52px] flex items-center justify-center gap-2.5 py-3.5 px-6 rounded-xl bg-brand-yellow text-brand font-extrabold text-base uppercase tracking-widest cursor-pointer transition-all shadow-lg shadow-brand-yellow/30 active:brightness-110"
+            , Attr.class "flex-1 min-h-[52px] flex items-center justify-center gap-2.5 py-3.5 px-6 rounded-xl bg-brand-yellow text-brand font-extrabold text-base uppercase tracking-widest cursor-pointer transition-colors shadow-lg shadow-brand-yellow/30 active:brightness-110"
             ]
             [ FeatherIcons.play |> FeatherIcons.withSize 22 |> FeatherIcons.toHtml []
             , span [] [ text sailLabel ]
@@ -553,7 +553,7 @@ worldButton language { label, valueName, pick, icon, onPick } =
         , onClick onPick
         , Attr.title description
         , Attr.attribute "aria-label" description
-        , Attr.class ("w-12 h-12 flex items-center justify-center rounded-xl border cursor-pointer transition-all " ++ look)
+        , Attr.class ("w-12 h-12 flex items-center justify-center rounded-xl border cursor-pointer transition-colors " ++ look)
         ]
         [ icon |> FeatherIcons.withSize 22 |> FeatherIcons.toHtml [ Attr.attribute "aria-hidden" "true" ] ]
 
@@ -575,7 +575,7 @@ difficultyButton language difficulty onPick =
         , Attr.title description
         , Attr.attribute "aria-label" description
         , Attr.attribute "data-testid" "track-difficulty-button"
-        , Attr.class "w-12 h-12 flex items-center justify-center rounded-xl border cursor-pointer transition-all bg-brand-yellow/20 border-brand-yellow/60 text-brand-yellow"
+        , Attr.class "w-12 h-12 flex items-center justify-center rounded-xl border cursor-pointer transition-colors bg-brand-yellow/20 border-brand-yellow/60 text-brand-yellow"
         ]
         [ MenuIcons.difficulty difficulty |> FeatherIcons.withSize 22 |> FeatherIcons.toHtml [ Attr.attribute "aria-hidden" "true" ] ]
 
@@ -724,7 +724,7 @@ hostButton language actions mode icon =
         , onClick (actions.onStartHostMultiplayer mode)
         , Attr.title label
         , Attr.attribute "aria-label" label
-        , Attr.class "w-12 h-12 flex items-center justify-center rounded-xl bg-brand-yellow/20 border border-brand-yellow/40 text-brand-yellow cursor-pointer transition-all active:bg-brand-yellow/30"
+        , Attr.class "w-12 h-12 flex items-center justify-center rounded-xl bg-brand-yellow/20 border border-brand-yellow/40 text-brand-yellow cursor-pointer transition-colors active:bg-brand-yellow/30"
         ]
         [ icon |> FeatherIcons.withSize 22 |> FeatherIcons.toHtml [ Attr.attribute "aria-hidden" "true" ] ]
 

@@ -675,6 +675,7 @@ type alias IslandUniforms =
     , u_studPitch : Float
     , u_plateStuds : Float
     , u_gloss : Float
+    , u_mobile : Float
     }
 
 
@@ -708,6 +709,12 @@ islandEntity ctx isl mesh =
         , u_studPitch = 20 * Scenery.metersPerLdu
         , u_plateStuds = 16
         , u_gloss = 0.05
+        , u_mobile =
+            if ctx.mobile then
+                1
+
+            else
+                0
         }
 
 
@@ -735,6 +742,7 @@ islandFragmentShader =
         uniform vec3 u_groundAmbient;
         uniform float u_studPitch;
         uniform float u_gloss;
+        uniform float u_mobile;
 
         varying vec3 v_worldPos;
         varying vec2 v_localXZ;
@@ -767,6 +775,22 @@ islandFragmentShader =
                 light *= mix(1.0, 0.78 + 0.22 * mortar, wallFactor * mortarFade);
             }
 
+            float studHighlight = 0.0;
+            if (u_mobile > 0.5 && n.y > 0.7 && v_studs > 0.5) {
+                float studFade = 1.0 - smoothstep(10.0, 24.0, dist);
+                if (studFade > 0.001) {
+                    vec2 c = fract(v_localXZ / u_studPitch) - 0.5;
+                    float d = length(c);
+                    vec2 sunXZ = normalize(sun.xz + vec2(0.0001, 0.0));
+                    float studTop = 1.0 - smoothstep(0.26, 0.31, d);
+                    float studShadow = (1.0 - smoothstep(0.26, 0.34, length(c + sunXZ * 0.14))) * (1.0 - studTop);
+                    float studRim = smoothstep(0.18, 0.29, d) * studTop * max(0.0, dot(c / max(d, 0.001), sunXZ));
+                    light *= 1.0 - 0.22 * studShadow * studFade;
+                    light *= 1.0 - 0.14 * smoothstep(0.25, 0.3, d) * (1.0 - smoothstep(0.3, 0.35, d)) * studFade;
+                    studHighlight = studTop * (0.04 + 0.14 * studRim) * studFade;
+                }
+            }
+
             float tileFade = 1.0 - smoothstep(u_studPitch * 32.0, u_studPitch * 90.0, dist);
             if (upward > 0.5 && v_studs < 0.5 && tileFade > 0.001) {
                 vec2 studCoord = v_localXZ / u_studPitch;
@@ -797,7 +821,7 @@ islandFragmentShader =
             float n64 = n32 * n32;
             float n96 = n64 * n32;
             float spec = n96 * 0.35 + n16 * 0.15;
-            vec3 lit = col * (amb + vec3(0.32 + diff)) * light + vec3(spec);
+            vec3 lit = col * (amb + vec3(0.32 + diff)) * light + vec3(spec + studHighlight);
 
             float f1 = 1.0 - max(dot(n, viewDir), 0.0);
             float f2 = f1 * f1;

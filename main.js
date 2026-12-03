@@ -119,6 +119,16 @@ window.addEventListener('webglcontextrestored', () => console.warn('[brick-sails
 // voyage lets go of its held controls on the blur (`Ports.windowBlurred`).
 window.addEventListener('blur', () => ports?.windowBlurred?.send(null))
 
+// iOS Safari can retain a vertical scroll offset after rotating to landscape
+// or collapsing the URL bar; reset it so the viewport stays pinned.
+const resetScrollOffset = () => {
+  if (window.scrollY !== 0 || window.scrollX !== 0) {
+    window.scrollTo(0, 0)
+  }
+}
+window.addEventListener('orientationchange', resetScrollOffset, { passive: true })
+window.visualViewport?.addEventListener('resize', resetScrollOffset, { passive: true })
+
 ports?.storeLanguage?.subscribe((lang) => {
   document.documentElement.lang = lang
 })

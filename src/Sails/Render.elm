@@ -538,14 +538,8 @@ renderShipyard map mesh time width height =
         boatMid =
             mesh |> Maybe.map (\m -> m.heightMeters * 0.32) |> Maybe.withDefault 1.6
 
-        -- On portrait screens the boat picker covers the lower half, so aim
-        -- below the boat to lift it into the open sky above the panel.
         lookY =
-            if aspect < 1 then
-                boatMid - 0.55 * size
-
-            else
-                boatMid
+            boatMid
 
         angle =
             time * 0.35
@@ -1398,7 +1392,7 @@ islandEntities inView ctx pv draw props _ islandMeshes =
 
         studRangeDist =
             if ctx.mobile then
-                28
+                0
 
             else
                 studRange
@@ -1461,7 +1455,7 @@ islandEntities inView ctx pv draw props _ islandMeshes =
                                     []
 
                         studEntities =
-                            case ( shoreDist < studRangeDist, entry.studs ) of
+                            case ( studRangeDist > 0 && shoreDist < studRangeDist, entry.studs ) of
                                 ( True, Just studMesh ) ->
                                     [ Ocean.islandEntity ctx isl studMesh ]
 

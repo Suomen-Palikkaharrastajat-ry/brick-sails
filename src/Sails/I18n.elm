@@ -474,7 +474,7 @@ turnLabel lang =
 
 setSail : Language -> String
 setSail lang =
-    pick lang "Purjehdi" "Set sail"
+    pick lang "Seikkaile" "Set sail"
 
 
 {-| Tooltip of a host button.

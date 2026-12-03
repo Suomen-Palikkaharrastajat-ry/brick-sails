@@ -566,7 +566,7 @@ initSailWith cachedIslands language boat baseCourse audioMuted maybeMulti tilt w
     , damageMarks = DamageMarks.empty
     , frameGuard =
         if isMobileViewport tilt width then
-            FrameGuard.limit 0.85 FrameGuard.init
+            FrameGuard.limit 0.75 FrameGuard.init
 
         else
             FrameGuard.init
@@ -1284,7 +1284,7 @@ ensureRenderMeshes props model =
 
         studRange =
             if mobile then
-                28
+                0
 
             else
                 55
@@ -3533,7 +3533,7 @@ viewRace model callbacks maybeRoom =
             }
     in
     div
-        [ Attr.class "is-racing relative w-full h-full overflow-hidden bg-brand select-none font-sans"
+        [ Attr.class "is-racing fixed inset-0 overflow-hidden bg-brand select-none font-sans"
 
         -- A tap anywhere in the race starts tilt steering where the phone
         -- still has to ask for the sensor (iOS), see tilt-steer.js.

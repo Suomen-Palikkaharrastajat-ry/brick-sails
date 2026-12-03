@@ -49,7 +49,7 @@ suite =
                     , [ { icon = "text-sky-300", bar = "bg-emerald-400" }
                       , { icon = "text-brand-yellow", bar = "bg-brand-yellow" }
                       , { icon = "text-orange-400", bar = "bg-orange-500" }
-                      , { icon = "text-red-400 animate-pulse", bar = "bg-red-500" }
+                      , { icon = "text-red-400", bar = "bg-red-500" }
                       ]
                     )
                     ( List.map Hull.healthStateName states, List.map HUD.healthColours states )

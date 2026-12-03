@@ -258,7 +258,7 @@ healthColours state =
             { icon = "text-orange-400", bar = "bg-orange-500" }
 
         Hull.HealthDanger ->
-            { icon = "text-red-400 animate-pulse", bar = "bg-red-500" }
+            { icon = "text-red-400", bar = "bg-red-500" }
 
 
 {-| Sleek, minimal graphical health bar shown in top-left only when the hull
@@ -298,7 +298,7 @@ viewMinimalHealth language hull =
                 |> FeatherIcons.toHtml [ SA.class colours.icon ]
             , div [ Attr.class "w-20 h-2 rounded-full bg-slate-700 overflow-hidden" ]
                 [ div
-                    [ Attr.class ("h-full transition-all duration-300 " ++ colours.bar)
+                    [ Attr.class ("h-full transition-colors duration-300 " ++ colours.bar)
                     , Attr.style "width" (String.fromFloat (hp * 100) ++ "%")
                     ]
                     []
@@ -749,12 +749,12 @@ anchorButton { canAnchor, isAnchored, language, actions } =
         , Attr.style "-webkit-user-select" "none"
         , Attr.style "user-select" "none"
         , Attr.class
-            ("w-16 h-16 flex items-center justify-center rounded-2xl border-2 font-black shadow-xl transition-all active:scale-95 pointer-events-auto cursor-pointer "
+            ("w-16 h-16 flex items-center justify-center rounded-2xl border-2 font-black shadow-xl transition-transform active:scale-95 pointer-events-auto cursor-pointer "
                 ++ (if isAnchored then
                         "bg-amber-500 text-white border-amber-300 shadow-amber-500/40 ring-4 ring-amber-400/50"
 
                     else if canAnchor then
-                        "bg-brand-yellow text-brand border-brand-yellow ring-4 ring-brand-yellow/60 animate-pulse scale-105"
+                        "bg-brand-yellow text-brand border-brand-yellow ring-4 ring-brand-yellow/60 scale-105"
 
                     else
                         "bg-slate-900/80 border-white/20 text-white active:bg-slate-800"
@@ -782,7 +782,7 @@ exitButton { language, actions } =
         , Attr.style "touch-action" "manipulation"
         , Attr.style "-webkit-user-select" "none"
         , Attr.style "user-select" "none"
-        , Attr.class "order-first pointer-coarse:order-none w-16 h-16 flex items-center justify-center rounded-2xl border-2 shadow-xl transition-all active:scale-95 pointer-events-auto cursor-pointer bg-slate-900/80 border-white/20 text-white active:bg-slate-800"
+        , Attr.class "order-first pointer-coarse:order-none w-16 h-16 flex items-center justify-center rounded-2xl border-2 shadow-xl transition-transform active:scale-95 pointer-events-auto cursor-pointer bg-slate-900/80 border-white/20 text-white active:bg-slate-800"
         ]
         [ FeatherIcons.logOut |> FeatherIcons.withSize 32 |> FeatherIcons.toHtml [] ]
 
@@ -803,7 +803,7 @@ landPartyButton { language, actions } =
         , Attr.style "touch-action" "manipulation"
         , Attr.style "-webkit-user-select" "none"
         , Attr.style "user-select" "none"
-        , Attr.class "w-16 h-16 flex items-center justify-center rounded-2xl border-2 shadow-xl transition-all active:scale-95 pointer-events-auto cursor-pointer bg-sky-600/90 border-sky-300 text-white"
+        , Attr.class "w-16 h-16 flex items-center justify-center rounded-2xl border-2 shadow-xl transition-transform active:scale-95 pointer-events-auto cursor-pointer bg-sky-600/90 border-sky-300 text-white"
         ]
         [ FeatherIcons.flag |> FeatherIcons.withSize 32 |> FeatherIcons.toHtml [] ]
 
@@ -823,7 +823,7 @@ returnToShipButton { language, actions } =
         , Attr.style "touch-action" "manipulation"
         , Attr.style "-webkit-user-select" "none"
         , Attr.style "user-select" "none"
-        , Attr.class "w-16 h-16 flex items-center justify-center rounded-2xl border-2 shadow-xl transition-all active:scale-95 pointer-events-auto cursor-pointer bg-amber-500 text-white border-amber-300"
+        , Attr.class "w-16 h-16 flex items-center justify-center rounded-2xl border-2 shadow-xl transition-transform active:scale-95 pointer-events-auto cursor-pointer bg-amber-500 text-white border-amber-300"
         ]
         [ FeatherIcons.cornerDownLeft |> FeatherIcons.withSize 32 |> FeatherIcons.toHtml [] ]
 
@@ -876,7 +876,7 @@ fireButton { cannonReady, language, actions } =
         , Attr.style "user-select" "none"
         , Events.on "pointerdown" (Decode.succeed actions.onFire)
         , Attr.class
-            ("hidden pointer-coarse:flex w-20 h-20 items-center justify-center rounded-2xl border-2 shadow-xl transition-all active:scale-95 pointer-events-auto cursor-pointer "
+            ("hidden pointer-coarse:flex w-20 h-20 items-center justify-center rounded-2xl border-2 shadow-xl transition-transform active:scale-95 pointer-events-auto cursor-pointer "
                 ++ (if cannonReady then
                         "bg-brand-red/90 border-brand-red/60 text-white ring-4 ring-brand-red/40"
 
