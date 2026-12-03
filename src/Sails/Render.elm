@@ -165,7 +165,6 @@ propSources map =
     , ( "beacon", BrickModels.beacon )
     , ( "fort", Scenery.fort )
     , ( "rock", BrickModels.rock )
-    , ( "barn", BrickModels.barn )
     , ( "hayBale", BrickModels.hayBale )
     , ( "reef", Scenery.reef )
     , ( "wreck", Scenery.wreck )
@@ -1463,38 +1462,7 @@ islandEntities inView ctx pv draw props _ islandMeshes =
                                     []
 
                         dressingEntities =
-                            case entry.nearProps of
-                                Just baked ->
-                                    let
-                                        staticEntities =
-                                            case baked.static of
-                                                Just p ->
-                                                    BrickProps.draw pv Mat4.identity plain 0 p
-
-                                                Nothing ->
-                                                    []
-
-                                        smallEntities =
-                                            if shoreDist < smallPropDist then
-                                                case baked.small of
-                                                    Just p ->
-                                                        BrickProps.draw pv Mat4.identity plain 0 p
-
-                                                    Nothing ->
-                                                        []
-
-                                            else
-                                                []
-
-                                        destructibleEntities =
-                                            entry.placed
-                                                |> List.filter (\p -> p.customProp /= Nothing || Structures.kindOfProp p.item.prop /= Nothing)
-                                                |> List.concatMap drawItem
-                                    in
-                                    staticEntities ++ smallEntities ++ destructibleEntities
-
-                                Nothing ->
-                                    List.concatMap drawItem entry.placed
+                            List.concatMap drawItem entry.placed
 
                         plotRings =
                             entry.placed

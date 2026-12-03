@@ -1270,11 +1270,11 @@ pausedWhileLost msg =
 
 
 {-| Populate lazy WebGL island shells (`bareShell`, `far`, and near `studs`)
-and merged static near-island dressing (`nearProps`) before rendering in the
-browser. Headless tests that never render skip this work.
+before rendering in the browser. Headless tests that never render skip this
+work.
 -}
-ensureRenderMeshes : Dict String BrickProps.PropModel -> SailModel -> SailModel
-ensureRenderMeshes props model =
+ensureRenderMeshes : SailModel -> SailModel
+ensureRenderMeshes model =
     let
         eye =
             (CameraRig.followView model.follow).eye
@@ -1288,19 +1288,11 @@ ensureRenderMeshes props model =
 
             else
                 55
-
-        nearDressing =
-            if mobile then
-                75
-
-            else
-                110
     in
     { model
         | islandMeshes =
             model.islandMeshes
                 |> IslandMesh.ensureNearShells (World.islandPalette model.course.map) studRange eye
-                |> IslandMesh.ensureNearProps (\name -> Structures.kindOfProp name /= Nothing) nearDressing eye props
     }
 
 

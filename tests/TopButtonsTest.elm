@@ -18,6 +18,7 @@ import Json.Encode as Encode
 import Pages.Shipyard as Shipyard
 import Sails.Archipelago as Archipelago
 import Sails.Boats as Boats
+import Sails.Chart as Chart
 import Sails.Difficulty as Difficulty
 import Sails.HUD as HUD
 import Sails.Hull as Hull
@@ -241,6 +242,7 @@ shipyardView helpOpen =
         , loading = Nothing
         , loadError = Nothing
         , course = Archipelago.defaultCourse
+        , chart = Chart.fromMap Archipelago.defaultCourse.map
         , time = 0
         , audioMuted = False
         , viewportWidth = 390

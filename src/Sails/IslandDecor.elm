@@ -397,7 +397,7 @@ treeBricks snow kind =
                 Nothing
 
         pine =
-            fromLDraw (BrickModels.pineTreeIn { needles = 288, cap = cap })
+            fromLDraw (BrickModels.pineTreeIn { needles = 96, cap = cap })
     in
     case kind of
         Palm ->
@@ -1121,8 +1121,7 @@ sourcesFor snow =
             ( name, toLDraw name bricks )
     in
     List.map (\k -> model (treeProp snow k) (treeBricks snow k)) allTreeKinds
-        ++ List.map (\s -> model (houseProp snow s) (house snow s)) houseStyles
-        ++ [ model (hallProp snow) (townHall snow)
+        ++ [ model (houseProp snow Cottage) (house snow Cottage)
            , model "dec:bush" bush
            , model "dec:flowers" flowers
            , model "dec:barrels" barrels

@@ -3,12 +3,10 @@ module Sails.IslandMesh exposing
     , FarPieces
     , IslandMeshes
     , IslandVertex
-    , NearProps
     , Placed
     , applyBuiltPlot
     , build
     , builtPlotItem
-    , ensureNearProps
     , ensureNearShells
     , farMeshes
     , forCourse
@@ -89,16 +87,6 @@ type alias CourseMesh =
     List IslandMeshes
 
 
-{-| Merged static non-destructible dressing props for a near island:
-`static` holds trees, rocks, fences, etc.; `small` holds bushes, flowers,
-and lamps drawn only within `smallPropRange`.
--}
-type alias NearProps =
-    { static : Maybe BrickProps.PropModel
-    , small : Maybe BrickProps.PropModel
-    }
-
-
 {-| One island's meshes: the `bareShell` (baseplate terraces and cliffs without
 3D studs), the lazily-built `studs` (real 3D 6-sided cylindrical studs for
 near islands), the `far` mesh (the bare shell with the far proxies of its
@@ -117,7 +105,6 @@ type alias IslandMeshes =
     , studs : Maybe (WebGL.Mesh IslandVertex)
     , far : Maybe (WebGL.Mesh IslandVertex)
     , farPieces : Maybe FarPieces
-    , nearProps : Maybe NearProps
     , items : List Item
     , plots : List PlotPlan
     , placed : List Placed
@@ -271,7 +258,6 @@ forCourse course =
             , studs = Nothing
             , far = Nothing
             , farPieces = Nothing
-            , nearProps = Nothing
             , items = items
             , plots = plots
             , placed = placed
@@ -457,107 +443,6 @@ pierFor meshes isl rawBearing =
             IslandGrid.pierPlacement isl (gridFor isl) rawBearing
 
 
-{-| Bake static non-destructible dressing props (`nearProps`) for at most 1
-island per frame (prioritized by `shoreDist`) whose shore is within `nearRange`
-metres of `eyePos` and whose `propNames` are all loaded in `props`, and evict
-`nearProps` once the camera moves beyond `nearRange + 25` metres (hysteresis).
-Destructible props (`isDestructible`) are excluded so fallen buildings can
-still be dropped individually without re-merging. Returns the list unchanged
-without allocating when no island needs updating.
--}
-ensureNearProps : (String -> Bool) -> Float -> Vec3 -> Dict String BrickProps.PropModel -> CourseMesh -> CourseMesh
-ensureNearProps isDestructible nearRange eyePos props meshes =
-    let
-        evictRange =
-            nearRange + 25
-
-        shoreDist entry =
-            Vec3.distance eyePos (vec3 entry.island.x 0 entry.island.z)
-                - entry.island.radius
-
-        needsBake entry =
-            entry.nearProps
-                == Nothing
-                && shoreDist entry
-                < nearRange
-                && List.all (\name -> Dict.member name props) entry.propNames
-
-        needsEvict entry =
-            entry.nearProps /= Nothing && shoreDist entry > evictRange
-
-        bakeTargetIndex =
-            meshes
-                |> List.indexedMap (\i entry -> ( i, shoreDist entry, entry ))
-                |> List.filter (\( _, _, entry ) -> needsBake entry)
-                |> List.sortBy (\( _, d, _ ) -> d)
-                |> List.head
-                |> Maybe.map (\( i, _, _ ) -> i)
-
-        shouldBake i entry =
-            Just i == bakeTargetIndex
-
-        needsWork i entry =
-            shouldBake i entry || needsEvict entry
-
-        hasPendingWork i remaining =
-            case remaining of
-                [] ->
-                    False
-
-                entry :: rest ->
-                    if needsWork i entry then
-                        True
-
-                    else
-                        hasPendingWork (i + 1) rest
-    in
-    if hasPendingWork 0 meshes then
-        List.indexedMap
-            (\i entry ->
-                if needsEvict entry then
-                    { entry | nearProps = Nothing }
-
-                else if shouldBake i entry then
-                    let
-                        toMerge =
-                            List.filterMap
-                                (\p ->
-                                    if p.customProp /= Nothing || isDestructible p.item.prop then
-                                        Nothing
-
-                                    else
-                                        Dict.get p.item.prop props
-                                            |> Maybe.map (\prop -> { prop = prop, model = p.model, tint = p.tint })
-                                )
-
-                        ( smallItems, largeItems ) =
-                            List.partition (\p -> p.item.small) entry.placed
-
-                        bake list =
-                            case toMerge list of
-                                [] ->
-                                    Nothing
-
-                                merged ->
-                                    Just (BrickProps.merge merged)
-                    in
-                    { entry
-                        | nearProps =
-                            Just
-                                { static = bake largeItems
-                                , small = bake smallItems
-                                }
-                    }
-
-                else
-                    entry
-            )
-            meshes
-
-    else
-        meshes
-
-
 {-| The dressing `Item` representing a player-built building on a `PlotPlan`.
 -}
 builtPlotItem : PlotPlan -> Item
@@ -588,8 +473,7 @@ isBuiltFor plotId it =
 
 
 {-| Remove the `"dec:plot"` marker for `plotId` from `items`, `placed`, and
-`farPieces` (if split), and invalidate `nearProps` so static props re-bake
-without the marker.
+`farPieces` (if split).
 -}
 removePlotMarker : String -> IslandMeshes -> IslandMeshes
 removePlotMarker plotId entry =
@@ -603,7 +487,6 @@ removePlotMarker plotId entry =
                 | items = List.filter keep entry.items
                 , placed = List.filter (\p -> keep p.item) entry.placed
                 , farPieces = Maybe.map (\fp -> { fp | pieces = List.filter (\( it, _ ) -> keep it) fp.pieces }) entry.farPieces
-                , nearProps = Nothing
             }
 
         Nothing ->
@@ -636,7 +519,6 @@ restorePlotMarker plotId entry =
                 , placed = List.filter (\p -> keep p.item) entry.placed ++ [ placeItem marker ]
                 , farPieces = Maybe.map (\fp -> { fp | pieces = List.filter (\( it, _ ) -> keep it) fp.pieces }) entry.farPieces
                 , propNames = propNames
-                , nearProps = Nothing
             }
 
         Nothing ->
@@ -678,7 +560,6 @@ applyBuiltPlot plotId propModel entry =
                 | items = List.filter keep entry.items ++ [ builtIt ]
                 , placed = List.filter (\p -> keep p.item) entry.placed ++ [ builtPlaced ]
                 , farPieces = farPieces
-                , nearProps = Nothing
             }
 
         Nothing ->

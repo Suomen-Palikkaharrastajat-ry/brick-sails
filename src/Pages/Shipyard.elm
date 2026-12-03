@@ -87,6 +87,7 @@ viewShipyard :
     , loading : Maybe Loading
     , loadError : Maybe String
     , course : Course
+    , chart : Chart.Chart
     , time : Float
     , audioMuted : Bool
     , viewportWidth : Int
@@ -414,6 +415,7 @@ viewTrackSection :
         , difficulty : Difficulty
         , seedText : String
         , seedEditing : Bool
+        , chart : Chart.Chart
         , actions : ShipyardActions msg
     }
     -> Html msg
@@ -478,7 +480,7 @@ viewTrackSection cfg =
                 , span [ Attr.class "w-px h-8 bg-white/15 mx-1", Attr.attribute "aria-hidden" "true" ] []
                 , difficultyButton cfg.language cfg.difficulty cfg.actions.onPickDifficulty
                 ]
-            , Chart.view (T.nauticalChartLabel cfg.language) (Chart.fromMap world)
+            , Chart.view (T.nauticalChartLabel cfg.language) cfg.chart
             , div [ Attr.class "flex items-center justify-end gap-1.5 pt-1", Attr.attribute "data-testid" "track-seed-row" ]
                 [ if cfg.seedEditing then
                     input

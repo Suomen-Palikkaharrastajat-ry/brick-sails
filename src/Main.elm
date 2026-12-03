@@ -84,6 +84,7 @@ import Pages.Shipyard as Shipyard
 import Ports
 import Sails.Archipelago as Archipelago
 import Sails.Boats as Boats
+import Sails.Chart as Chart
 import Sails.Difficulty as Difficulty exposing (Difficulty)
 import Sails.Editor as Editor
 import Sails.Handling as Handling
@@ -143,6 +144,7 @@ type alias Model =
     , seedText : String
     , seedEditing : Bool
     , course : Course
+    , chart : Chart.Chart
     , viewMode : ViewMode
     , sailModel : Maybe Sail.SailModel
     , audioMuted : Bool
@@ -242,6 +244,9 @@ init flags =
                 Nothing ->
                     MapParams.anySelection
 
+        initialCourse =
+            courseOf selection
+
         base =
             { resolver = PartLoading.resolverFromFlags flags
             , partCache = Resolve.initCache
@@ -260,7 +265,8 @@ init flags =
             , difficulty = Difficulty.default
             , seedText = MapParams.toCode (MapParams.resolve selection)
             , seedEditing = False
-            , course = courseOf selection
+            , course = initialCourse
+            , chart = Chart.fromMap initialCourse.map
             , viewMode = ViewShipyard
             , sailModel = Nothing
             , audioMuted = flags.savedAudioMuted
@@ -344,14 +350,21 @@ exactSelection map =
 withSelection : Selection -> Model -> Model
 withSelection selection model =
     let
-        course =
-            if MapParams.resolve selection == model.course.map then
-                model.course
+        resolved =
+            MapParams.resolve selection
+
+        ( course, chart ) =
+            if resolved == model.course.map then
+                ( model.course, model.chart )
 
             else
-                courseOf selection
+                let
+                    nextCourse =
+                        courseOf selection
+                in
+                ( nextCourse, Chart.fromMap nextCourse.map )
     in
-    { model | selection = selection, seedText = MapParams.toCode (MapParams.resolve selection), course = course }
+    { model | selection = selection, seedText = MapParams.toCode resolved, course = course, chart = chart }
 
 
 {-| Change the selection from the map picker and write the map (and the
@@ -925,11 +938,7 @@ update msg model =
                             exactSelection map
 
                         onMap =
-                            { model
-                                | selection = selection
-                                , course = courseOf selection
-                                , seedText = MapParams.toCode (MapParams.resolve selection)
-                            }
+                            withSelection selection model
 
                         ( nextModel, restored, plotCmd ) =
                             Sail.restoreSnapshot snapshot (newSail Nothing onMap)
@@ -1208,7 +1217,7 @@ update msg model =
                         nextSail =
                             case sMsg of
                                 Sail.Tick _ ->
-                                    Sail.ensureRenderMeshes model.props steppedSail
+                                    Sail.ensureRenderMeshes steppedSail
 
                                 _ ->
                                     steppedSail
@@ -1686,6 +1695,7 @@ view model =
                 , loading = loadingOf model model.boat
                 , loadError = model.loadError
                 , course = model.course
+                , chart = model.chart
                 , time = model.shipyardTime
                 , audioMuted = model.audioMuted
                 , viewportWidth = model.viewportWidth

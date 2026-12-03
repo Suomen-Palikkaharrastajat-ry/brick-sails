@@ -665,66 +665,18 @@ suite =
 
                             [] ->
                                 Expect.fail "expected non-empty islandMeshes"
-                , test "ensureNearProps staggers baking to 1 island per frame (closest first), keeps up to +25 m, and evicts beyond" <|
+                , test "each island precomputes placed dressing items and unique propNames for direct PropModel rendering" <|
                     \_ ->
-                        let
-                            dummyProp =
-                                BrickProps.buildWith BrickProps.defaultDetailOptions "" Dict.empty
-
-                            meshes0 =
-                                fresh.islandMeshes
-
-                            allPropsDict =
-                                meshes0
-                                    |> List.concatMap .propNames
-                                    |> List.map (\n -> ( n, dummyProp ))
-                                    |> Dict.fromList
-
-                            bakedCount ms =
-                                List.length (List.filter (\e -> e.nearProps /= Nothing) ms)
-                        in
-                        case meshes0 of
-                            entry0 :: _ :: _ ->
-                                let
-                                    isl0 =
-                                        entry0.island
-
-                                    eyeCenter =
-                                        vec3 isl0.x 10 isl0.z
-
-                                    eyeAt dist =
-                                        vec3 (isl0.x + isl0.radius + dist) 10 isl0.z
-
-                                    pFrame1 =
-                                        IslandMesh.ensureNearProps (\_ -> False) 10000 eyeCenter allPropsDict meshes0
-
-                                    pFrame2 =
-                                        IslandMesh.ensureNearProps (\_ -> False) 10000 eyeCenter allPropsDict pFrame1
-
-                                    pNear =
-                                        IslandMesh.ensureNearProps (\_ -> False) 110 (eyeAt 90) allPropsDict [ entry0 ]
-
-                                    pHyst =
-                                        IslandMesh.ensureNearProps (\_ -> False) 110 (eyeAt 125) allPropsDict pNear
-
-                                    pEvict =
-                                        IslandMesh.ensureNearProps (\_ -> False) 110 (eyeAt 140) allPropsDict pHyst
-
-                                    hasNearProps ms =
-                                        List.head ms |> Maybe.andThen .nearProps |> (/=) Nothing
-                                in
+                        case fresh.islandMeshes of
+                            entry0 :: _ ->
                                 Expect.all
-                                    [ \_ -> Expect.equal 1 (bakedCount pFrame1)
-                                    , \_ -> Expect.equal True (hasNearProps pFrame1)
-                                    , \_ -> Expect.equal 2 (bakedCount pFrame2)
-                                    , \_ -> Expect.equal True (hasNearProps pNear)
-                                    , \_ -> Expect.equal True (hasNearProps pHyst)
-                                    , \_ -> Expect.equal False (hasNearProps pEvict)
+                                    [ \_ -> Expect.greaterThan 0 (List.length entry0.placed)
+                                    , \_ -> Expect.greaterThan 0 (List.length entry0.propNames)
                                     ]
                                     ()
 
-                            _ ->
-                                Expect.fail "expected at least 2 islands in islandMeshes"
+                            [] ->
+                                Expect.fail "expected non-empty islandMeshes"
                 ]
             ]
         ]

@@ -688,7 +688,6 @@ clearRuin palette meshes s ( islands, bakes ) =
                     , landmarks = List.filter (\p -> keep p.item) entry.landmarks
                     , farPieces = Just { split | pieces = List.filter (\( it, _ ) -> keep it) split.pieces }
                     , studs = orElse (Maybe.andThen .studs meshEntry) entry.studs
-                    , nearProps = orElse (Maybe.andThen .nearProps meshEntry) entry.nearProps
                 }
                 islands
             , baked
