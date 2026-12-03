@@ -572,6 +572,28 @@ tryFindFlatSpot =
     tryFindFlatSpotWith (always True)
 
 
+spiralOffsets : List ( Int, Int )
+spiralOffsets =
+    List.range -12 12
+        |> List.concatMap (\dx -> List.map (\dz -> ( dx, dz )) (List.range -12 12))
+        |> List.sortBy (\( dx, dz ) -> dx * dx + dz * dz)
+
+
+findFirst : (a -> Maybe b) -> List a -> Maybe b
+findFirst fn xs =
+    case xs of
+        [] ->
+            Nothing
+
+        x :: rest ->
+            case fn x of
+                Just y ->
+                    Just y
+
+                Nothing ->
+                    findFirst fn rest
+
+
 tryFindFlatSpotWith : (Spot -> Bool) -> String -> ( Float, Float ) -> Island -> Grid -> Spot -> Maybe Spot
 tryFindFlatSpotWith extraCheck prop halfSize isl grid s =
     let
@@ -580,11 +602,6 @@ tryFindFlatSpotWith extraCheck prop halfSize isl grid s =
 
         parity =
             propParity prop bearing
-
-        offsets =
-            List.range -12 12
-                |> List.concatMap (\dx -> List.map (\dz -> ( dx, dz )) (List.range -12 12))
-                |> List.sortBy (\( dx, dz ) -> dx * dx + dz * dz)
 
         tryOffset ( dx, dz ) =
             let
@@ -609,9 +626,7 @@ tryFindFlatSpotWith extraCheck prop halfSize isl grid s =
                 Nothing ->
                     Nothing
     in
-    offsets
-        |> List.filterMap tryOffset
-        |> List.head
+    findFirst tryOffset spiralOffsets
 
 
 findFlatSpot : String -> ( Float, Float ) -> Island -> Grid -> Spot -> Spot

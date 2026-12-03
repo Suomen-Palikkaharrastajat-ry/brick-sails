@@ -14,10 +14,12 @@ module Sails.OceanShader exposing
     , sunDirection
     , visibility
     , withCourse
+    , withCurvature
     , withMap
     , withMobile
     , withQuality
     , withWeather
+    , worldCurvature
     )
 
 {-| WebGL shaders for Brick Sails: a tropical sea of turquoise studded plates
@@ -66,7 +68,23 @@ type alias Ctx =
     , isles : List Vec4
     , mobile : Bool
     , quality : QualityTier
+    , curvature : Float
     }
+
+
+{-| Convex globe curvature (`y += dot(d, d) * worldCurvature`, negative so
+distant sea, islands, and ships curve downward below the horizon).
+-}
+worldCurvature : Float
+worldCurvature =
+    -0.00018
+
+
+{-| Override the world curvature (e.g. `0` for flat shipyard previews).
+-}
+withCurvature : Float -> Ctx -> Ctx
+withCurvature curvature ctx =
+    { ctx | curvature = curvature }
 
 
 {-| Weather for the shaders: `sea` state (1 normal, see
@@ -180,6 +198,7 @@ makeCtx cam time width height =
     , isles = []
     , mobile = False
     , quality = High
+    , curvature = worldCurvature
     }
 
 
@@ -237,6 +256,7 @@ type alias WaterUniforms =
     , u_isl9 : Vec4
     , u_isl10 : Vec4
     , u_isl11 : Vec4
+    , u_curvature : Float
     }
 
 
@@ -442,6 +462,7 @@ oceanEntity ctx =
         , u_isl9 = isleAt 9 ctx.isles
         , u_isl10 = isleAt 10 ctx.isles
         , u_isl11 = isleAt 11 ctx.isles
+        , u_curvature = ctx.curvature
         }
 
 
@@ -459,6 +480,8 @@ waterVertexShader =
         uniform vec3 u_cap;
         uniform vec3 u_centre;
         uniform vec3 u_lagoon;
+        uniform vec3 u_eyePos;
+        uniform float u_curvature;
         uniform vec4 u_isl0;
         uniform vec4 u_isl1;
         uniform vec4 u_isl2;
@@ -550,6 +573,8 @@ waterVertexShader =
             float foam = clamp(crest * 0.35 + surfFoam * 0.8, 0.0, 1.0);
 
             vec3 p = vec3(q.x, h, q.y);
+            vec2 d = p.xz - u_eyePos.xz;
+            p.y += dot(d, d) * u_curvature;
             v_worldPos = p;
             v_normal = normalize(vec3(-dx, 1.0, -dz));
             v_color = mix(col, u_cap, foam);
@@ -706,6 +731,7 @@ type alias IslandUniforms =
     , u_plateStuds : Float
     , u_gloss : Float
     , u_mobile : Float
+    , u_curvature : Float
     }
 
 
@@ -740,6 +766,7 @@ islandEntity ctx isl mesh =
         , u_plateStuds = 16
         , u_gloss = 0.05
         , u_mobile = (Quality.settings ctx.quality).shaderQuality
+        , u_curvature = ctx.curvature
         }
 
 
@@ -870,6 +897,8 @@ islandVertexShader =
         uniform mat4 u_view;
         uniform mat4 u_perspective;
         uniform vec3 u_tint;
+        uniform vec3 u_eyePos;
+        uniform float u_curvature;
         varying vec3 v_worldPos;
         varying vec2 v_localXZ;
         varying vec3 v_normal;
@@ -878,6 +907,8 @@ islandVertexShader =
 
         void main () {
             vec4 world = u_model * vec4(position, 1.0);
+            vec2 d = world.xz - u_eyePos.xz;
+            world.y += dot(d, d) * u_curvature;
             v_worldPos = world.xyz;
             v_localXZ = position.xz;
             v_normal = normal;
@@ -949,6 +980,7 @@ type alias PropUniforms =
     , u_fogColor : Vec3
     , u_fogNear : Float
     , u_fogFar : Float
+    , u_curvature : Float
     }
 
 
@@ -972,6 +1004,7 @@ propEntity ctx model tint mesh =
         , u_fogColor = horizonColour ctx
         , u_fogNear = fogNear ctx
         , u_fogFar = fogFar ctx
+        , u_curvature = ctx.curvature
         }
 
 
@@ -986,12 +1019,16 @@ propVertexShader =
         uniform mat4 u_view;
         uniform mat4 u_perspective;
         uniform vec3 u_tint;
+        uniform vec3 u_eyePos;
+        uniform float u_curvature;
         varying vec3 v_worldPos;
         varying vec3 v_normal;
         varying vec3 v_color;
 
         void main () {
             vec4 world = u_model * vec4(position, 1.0);
+            vec2 d = world.xz - u_eyePos.xz;
+            world.y += dot(d, d) * u_curvature;
             v_worldPos = world.xyz;
             v_normal = (u_model * vec4(normal, 0.0)).xyz;
             v_color = color * u_tint;

@@ -221,7 +221,7 @@ rotate90 steps grid =
 -}
 rotatedWidth : Grid -> Int
 rotatedWidth grid =
-    if modBy 2 grid.rotation == 1 then
+    if grid.rotation == 1 || grid.rotation == 3 then
         grid.depth
 
     else
@@ -232,7 +232,7 @@ rotatedWidth grid =
 -}
 rotatedDepth : Grid -> Int
 rotatedDepth grid =
-    if modBy 2 grid.rotation == 1 then
+    if grid.rotation == 1 || grid.rotation == 3 then
         grid.width
 
     else
@@ -523,12 +523,33 @@ surfaceAtCell pierAnchors isl grid rx rz =
 
             else
                 let
-                    nbs =
-                        [ ( North, cellAt rx (rz - 1) grid )
-                        , ( South, cellAt rx (rz + 1) grid )
-                        , ( West, cellAt (rx - 1) rz grid )
-                        , ( East, cellAt (rx + 1) rz grid )
-                        ]
+                    nbN =
+                        cellAt rx (rz - 1) grid
+
+                    nbS =
+                        cellAt rx (rz + 1) grid
+
+                    nbW =
+                        cellAt (rx - 1) rz grid
+
+                    nbE =
+                        cellAt (rx + 1) rz grid
+
+                    isNothing maybeNb =
+                        case maybeNb of
+                            Nothing ->
+                                True
+
+                            Just _ ->
+                                False
+
+                    isNotNothing maybeNb =
+                        case maybeNb of
+                            Nothing ->
+                                False
+
+                            Just _ ->
+                                True
 
                     isLowerOrEmpty maybeNb =
                         case maybeNb of
@@ -538,33 +559,69 @@ surfaceAtCell pierAnchors isl grid rx rz =
                             Just nb ->
                                 nb.plates < cell.plates
 
-                    lowerDirs =
-                        List.filter (\( _, maybeNb ) -> isLowerOrEmpty maybeNb) nbs
+                    lN =
+                        isLowerOrEmpty nbN
 
-                    hasEmptyNeighbor =
-                        List.any (\( _, maybeNb ) -> maybeNb == Nothing) nbs
+                    lS =
+                        isLowerOrEmpty nbS
 
-                    hasLowerNeighbor =
-                        not (List.isEmpty lowerDirs)
+                    lW =
+                        isLowerOrEmpty nbW
 
-                    patchHash =
-                        surfaceHash isl (rx // 2) (rz // 2)
+                    lE =
+                        isLowerOrEmpty nbE
 
-                    tileHash =
-                        surfaceHash isl ((rx + modBy 2 rz) // 2) rz
+                    lowerCount =
+                        (if lN then
+                            1
 
-                    accentScore =
-                        if patchHash == 8 || patchHash == 3 || patchHash == 6 then
-                            if modBy 2 tileHash == 0 then
-                                patchHash - 1
+                         else
+                            0
+                        )
+                            + (if lS then
+                                1
 
-                            else
-                                patchHash + 1
+                               else
+                                0
+                              )
+                            + (if lW then
+                                1
 
-                        else
-                            patchHash
+                               else
+                                0
+                              )
+                            + (if lE then
+                                1
 
-                    flatSurface =
+                               else
+                                0
+                              )
+
+                    flatSurface () =
+                        let
+                            hasEmptyNeighbor =
+                                isNothing nbN || isNothing nbS || isNothing nbW || isNothing nbE
+
+                            hasLowerNeighbor =
+                                lowerCount > 0
+
+                            patchHash =
+                                surfaceHash isl (rx // 2) (rz // 2)
+
+                            tileHash =
+                                surfaceHash isl ((rx + modBy 2 rz) // 2) rz
+
+                            accentScore =
+                                if patchHash == 8 || patchHash == 3 || patchHash == 6 then
+                                    if modBy 2 tileHash == 0 then
+                                        patchHash - 1
+
+                                    else
+                                        patchHash + 1
+
+                                else
+                                    patchHash
+                        in
                         if cell.tier == Beach then
                             if hasEmptyNeighbor || accentScore < 9 then
                                 Just Tiled
@@ -608,34 +665,69 @@ surfaceAtCell pierAnchors isl grid rx rz =
                                     drop <= 3
 
                                 else
-                                    maybeNb /= Nothing && drop <= 3
+                                    isNotNothing maybeNb && drop <= 3
 
                             Shore ->
                                 drop <= 4
 
                             Hill ->
-                                maybeNb /= Nothing && drop <= 4
+                                isNotNothing maybeNb && drop <= 4
 
                             Grass ->
-                                singleOrCorner && maybeNb /= Nothing && drop <= 3
+                                singleOrCorner && isNotNothing maybeNb && drop <= 3
                 in
-                case lowerDirs of
-                    [ ( dir, maybeNb ) ] ->
-                        if canSlope True maybeNb then
-                            Just (Sloped dir)
+                if lowerCount == 1 then
+                    let
+                        ( dir, maybeNb ) =
+                            if lN then
+                                ( North, nbN )
 
-                        else
-                            flatSurface
+                            else if lS then
+                                ( South, nbS )
 
-                    [ ( dir1, nb1 ), ( _, nb2 ) ] ->
-                        if slopeDrop nb1 == slopeDrop nb2 && canSlope False nb1 then
-                            Just (Sloped dir1)
+                            else if lW then
+                                ( West, nbW )
 
-                        else
-                            flatSurface
+                            else
+                                ( East, nbE )
+                    in
+                    if canSlope True maybeNb then
+                        Just (Sloped dir)
 
-                    _ ->
-                        flatSurface
+                    else
+                        flatSurface ()
+
+                else if lowerCount == 2 then
+                    let
+                        ( dir1, nb1, nb2 ) =
+                            if lN then
+                                if lS then
+                                    ( North, nbN, nbS )
+
+                                else if lW then
+                                    ( North, nbN, nbW )
+
+                                else
+                                    ( North, nbN, nbE )
+
+                            else if lS then
+                                if lW then
+                                    ( South, nbS, nbW )
+
+                                else
+                                    ( South, nbS, nbE )
+
+                            else
+                                ( West, nbW, nbE )
+                    in
+                    if slopeDrop nb1 == slopeDrop nb2 && canSlope False nb1 then
+                        Just (Sloped dir1)
+
+                    else
+                        flatSurface ()
+
+                else
+                    flatSurface ()
 
 
 {-| Surface detail classification (`Studded`, `Tiled`, or `Sloped SlopeDir`)

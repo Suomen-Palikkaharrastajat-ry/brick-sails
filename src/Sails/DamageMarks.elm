@@ -319,6 +319,8 @@ type alias BarUniforms =
     { u_model : Mat4
     , u_view : Mat4
     , u_perspective : Mat4
+    , u_eyePos : Vec3
+    , u_curvature : Float
     , u_fraction : Float
     , u_color : Vec3
     , u_flash : Float
@@ -367,6 +369,8 @@ entity inView ctx m =
                 { u_model = model
                 , u_view = ctx.view
                 , u_perspective = ctx.perspective
+                , u_eyePos = ctx.eye
+                , u_curvature = ctx.curvature
                 , u_fraction = fraction m
                 , u_color = fillColour m
                 , u_flash = flash m
@@ -429,6 +433,8 @@ barVertexShader =
         uniform mat4 u_model;
         uniform mat4 u_view;
         uniform mat4 u_perspective;
+        uniform vec3 u_eyePos;
+        uniform float u_curvature;
         uniform float u_fraction;
         varying float v_fill;
 
@@ -437,8 +443,11 @@ barVertexShader =
             if (stretch > 0.5) {
                 p.x = -0.46 + 0.92 * u_fraction;
             }
+            vec4 world = u_model * vec4(p, 1.0);
+            vec2 d = world.xz - u_eyePos.xz;
+            world.y += dot(d, d) * u_curvature;
             v_fill = fill;
-            gl_Position = u_perspective * u_view * u_model * vec4(p, 1.0);
+            gl_Position = u_perspective * u_view * world;
         }
     |]
 

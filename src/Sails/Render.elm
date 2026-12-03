@@ -354,7 +354,7 @@ renderWorld canvasAttributes cam scene width height =
                         []
 
                     else
-                        lighthouseBeamEntity ctx scene.time scene.course
+                        lighthouseBeamEntity ctx scene.time scene.course scene.islandMeshes
                    )
                 ++ townEntities inView ctx width height scene.scenery draw scene.islandMeshes scene.standards (Structures.townPiersDown scene.structures) scene.course.towns
                 ++ List.concatMap (rubbleEntities inView draw) (Structures.rubble scene.structures)
@@ -539,6 +539,7 @@ renderShipyard map mesh time width height =
         ctx =
             Ocean.makeCtx cam time width height
                 |> Ocean.withMap map
+                |> Ocean.withCurvature 0
 
         state =
             { position = vec3 0 (Physics.waterElevation 0 0 time) 0
@@ -917,6 +918,7 @@ ghostBrickPasses ctx width height distance tint model scene =
                 , u_fogColor = Ocean.horizonColour ctx
                 , u_fogNear = Ocean.fogNear ctx
                 , u_fogFar = Ocean.fogFar ctx
+                , u_curvature = ctx.curvature
                 }
 
         edgeWidth =
@@ -932,12 +934,14 @@ ghostBrickPasses ctx width height distance tint model scene =
                     [ DepthTest.lessOrEqual { write = False, near = 0, far = 1 }
                     , Blend.add Blend.srcAlpha Blend.oneMinusSrcAlpha
                     ]
-                    EdgeShader.vertexShader
-                    EdgeShader.fragmentShader
+                    curvedEdgeVertexShader
+                    curvedEdgeFragmentShader
                     scene.lineMesh
                     { modelMatrix = model
                     , viewMatrix = ctx.view
                     , projectionMatrix = ctx.perspective
+                    , viewPosition = ctx.eye
+                    , u_curvature = ctx.curvature
                     , edgeColor = vec3 0.18 0.98 0.52
                     , viewportWidth = toFloat width
                     , viewportHeight = toFloat height
@@ -965,6 +969,8 @@ ghostVertexShader =
         uniform mat4 modelMatrix;
         uniform mat4 viewMatrix;
         uniform mat4 projectionMatrix;
+        uniform mediump vec3 viewPosition;
+        uniform float u_curvature;
         uniform vec4 instanceColor;
 
         varying vec4 vColor;
@@ -973,6 +979,8 @@ ghostVertexShader =
 
         void main() {
             vec4 worldPosition = modelMatrix * vec4(position, 1.0);
+            vec2 d = worldPosition.xz - viewPosition.xz;
+            worldPosition.y += dot(d, d) * u_curvature;
             gl_Position = projectionMatrix * viewMatrix * worldPosition;
             vColor = vec4(mix(color.rgb, instanceColor.rgb, 0.8), 0.75);
             vNormalWorld = mat3(modelMatrix) * normal;
@@ -1012,6 +1020,7 @@ brickPasses ctx width height distance tint model scene =
                 , u_fogColor = Ocean.horizonColour ctx
                 , u_fogNear = Ocean.fogNear ctx
                 , u_fogFar = Ocean.fogFar ctx
+                , u_curvature = ctx.curvature
                 }
 
         edgeWidth =
@@ -1027,12 +1036,14 @@ brickPasses ctx width height distance tint model scene =
                     [ DepthTest.lessOrEqual { write = False, near = 0, far = 1 }
                     , Blend.add Blend.srcAlpha Blend.oneMinusSrcAlpha
                     ]
-                    EdgeShader.vertexShader
-                    EdgeShader.fragmentShader
+                    curvedEdgeVertexShader
+                    curvedEdgeFragmentShader
                     scene.lineMesh
                     { modelMatrix = model
                     , viewMatrix = ctx.view
                     , projectionMatrix = ctx.perspective
+                    , viewPosition = ctx.eye
+                    , u_curvature = ctx.curvature
                     , edgeColor = vec3 0.12 0.13 0.16
                     , viewportWidth = toFloat width
                     , viewportHeight = toFloat height
@@ -1062,6 +1073,8 @@ brickVertexShader =
         uniform mat4 modelMatrix;
         uniform mat4 viewMatrix;
         uniform mat4 projectionMatrix;
+        uniform mediump vec3 viewPosition;
+        uniform float u_curvature;
         uniform vec4 instanceColor;
 
         varying vec4 vColor;
@@ -1070,10 +1083,87 @@ brickVertexShader =
 
         void main() {
             vec4 worldPosition = modelMatrix * vec4(position, 1.0);
+            vec2 d = worldPosition.xz - viewPosition.xz;
+            worldPosition.y += dot(d, d) * u_curvature;
             gl_Position = projectionMatrix * viewMatrix * worldPosition;
             vColor = mix(color, vec4(instanceColor.rgb, color.a), inherit * instanceColor.a);
             vNormalWorld = mat3(modelMatrix) * normal;
             vPositionWorld = worldPosition.xyz;
+        }
+    |]
+
+
+type alias CurvedEdgeUniforms =
+    { modelMatrix : Mat4
+    , viewMatrix : Mat4
+    , projectionMatrix : Mat4
+    , viewPosition : Vec3
+    , u_curvature : Float
+    , edgeColor : Vec3
+    , viewportWidth : Float
+    , viewportHeight : Float
+    , lineWidth : Float
+    }
+
+
+curvedEdgeVertexShader : WebGL.Shader EdgeShader.EdgeVertex CurvedEdgeUniforms { vSide : Float }
+curvedEdgeVertexShader =
+    [glsl|
+        attribute vec3 position;
+        attribute vec3 other;
+        attribute float side;
+
+        uniform mat4 modelMatrix;
+        uniform mat4 viewMatrix;
+        uniform mat4 projectionMatrix;
+        uniform vec3 viewPosition;
+        uniform float u_curvature;
+        uniform float viewportWidth;
+        uniform float viewportHeight;
+        uniform float lineWidth;
+
+        varying float vSide;
+
+        void main() {
+            vec4 world0 = modelMatrix * vec4(position, 1.0);
+            vec2 d0 = world0.xz - viewPosition.xz;
+            world0.y += dot(d0, d0) * u_curvature;
+
+            vec4 world1 = modelMatrix * vec4(other, 1.0);
+            vec2 d1 = world1.xz - viewPosition.xz;
+            world1.y += dot(d1, d1) * u_curvature;
+
+            vec4 clip0 = projectionMatrix * viewMatrix * world0;
+            vec4 clip1 = projectionMatrix * viewMatrix * world1;
+
+            vec2 dir = clip1.xy / clip1.w - clip0.xy / clip0.w;
+            float len = length(dir);
+            if (len > 0.0001) {
+                dir = dir / len;
+            } else {
+                dir = vec2(1.0, 0.0);
+            }
+
+            vec2 perp = vec2(-dir.y, dir.x);
+            vec2 offset = perp * (lineWidth / vec2(viewportWidth, viewportHeight)) * clip0.w;
+
+            gl_Position = clip0 + vec4(offset * side, 0.0, 0.0);
+            vSide = side;
+        }
+    |]
+
+
+curvedEdgeFragmentShader : WebGL.Shader {} CurvedEdgeUniforms { vSide : Float }
+curvedEdgeFragmentShader =
+    [glsl|
+        precision mediump float;
+        uniform vec3 edgeColor;
+
+        varying float vSide;
+
+        void main() {
+            float alpha = 1.0 - smoothstep(0.7, 1.0, abs(vSide));
+            gl_FragColor = vec4(clamp(edgeColor, 0.0, 1.0), alpha);
         }
     |]
 
@@ -1098,6 +1188,7 @@ type alias FoggedBrickUniforms =
     , u_fogColor : Vec3
     , u_fogNear : Float
     , u_fogFar : Float
+    , u_curvature : Float
     }
 
 
@@ -1490,11 +1581,29 @@ landmarkPos isl kind =
     vec3 spot.x spot.y spot.z
 
 
+cachedLandmarkPos : Island -> HubLandmark -> IslandMesh.CourseMesh -> Vec3
+cachedLandmarkPos isl kind islandMeshes =
+    let
+        fromMeshes =
+            islandMeshes
+                |> List.filter (\entry -> entry.island.role == Hub)
+                |> List.head
+                |> Maybe.andThen (\entry -> List.head entry.landmarks)
+                |> Maybe.map (\p -> vec3 p.item.spot.x p.item.spot.y p.item.spot.z)
+    in
+    case fromMeshes of
+        Just pos ->
+            pos
+
+        Nothing ->
+            landmarkPos isl kind
+
+
 {-| The sweeping light from the fort's watchtower or the lighthouse on the
 hub island (a cairn has none).
 -}
-lighthouseBeamEntity : Ctx -> Float -> Course -> List WebGL.Entity
-lighthouseBeamEntity ctx time course =
+lighthouseBeamEntity : Ctx -> Float -> Course -> IslandMesh.CourseMesh -> List WebGL.Entity
+lighthouseBeamEntity ctx time course islandMeshes =
     case ( hubOf course, (World.dressing course.map).landmark ) of
         ( Just _, Cairn ) ->
             []
@@ -1502,7 +1611,7 @@ lighthouseBeamEntity ctx time course =
         ( Just isl, landmark ) ->
             let
                 model =
-                    Mat4.makeTranslate (Vec3.add (landmarkPos isl landmark) (vec3 0 (beamHeight landmark) 0))
+                    Mat4.makeTranslate (Vec3.add (cachedLandmarkPos isl landmark islandMeshes) (vec3 0 (beamHeight landmark) 0))
                         |> rotY (time * 0.75)
             in
             [ ocean ctx model (vec3 1.0 0.72 0.32) lighthouseBeamMesh ]
