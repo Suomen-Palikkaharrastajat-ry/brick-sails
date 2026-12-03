@@ -28,6 +28,7 @@ module Sails.Structures exposing
     , rivalBuildings
     , rubble
     , standing
+    , standingTownPiers
     , topPoint
     , townPiersDown
     )
@@ -778,6 +779,32 @@ rivalBuildings faction state =
 
 
 -- DRAWING
+
+
+{-| Standing town piers as `Harbours.Footprint` boxes, keyed by structure id,
+for boat collision (`Harbours.collide`).
+-}
+standingTownPiers : State -> List ( Int, { x : Float, z : Float, dirX : Float, dirZ : Float, halfLength : Float, halfWidth : Float } )
+standingTownPiers state =
+    standing state
+        |> List.filterMap
+            (\s ->
+                case ( s.kind, s.shape ) of
+                    ( TownPier, Pier p ) ->
+                        Just
+                            ( s.id
+                            , { x = s.x
+                              , z = s.z
+                              , dirX = p.dirX
+                              , dirZ = p.dirZ
+                              , halfLength = p.halfLength
+                              , halfWidth = p.halfWidth
+                              }
+                            )
+
+                    _ ->
+                        Nothing
+            )
 
 
 {-| The voyage's island meshes with the islands baked again without their

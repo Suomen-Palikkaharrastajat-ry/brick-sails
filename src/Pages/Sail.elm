@@ -2299,20 +2299,43 @@ tick dt model =
             Physics.bumpShips otherShips drifted
                 |> Physics.keepInArena dt (Physics.sailingArena model.course.arena model.course.islands)
 
-        -- The harbours' piers are solid (`Sails.Harbours`): slow, the boat
+        -- The harbours' and towns' piers are solid (`Sails.Harbours`): slow, the boat
         -- stops against one; at ramming speed it smashes it.
         standingPiers =
             Harbours.intactFrom model.harbourDamage model.harbourFootprints
 
-        ( bumpedDrifted, rammedHarbours ) =
+        standingTownPiers =
+            Structures.standingTownPiers model.structures
+
+        ( afterHarbourPiers, rammedHarbours ) =
             if model.anchored then
                 ( bumpedShips, [] )
 
             else
                 Harbours.collide standingPiers bumpedShips
 
+        ( afterTownPiers, rammedTownPiers ) =
+            if model.anchored then
+                ( afterHarbourPiers, [] )
+
+            else
+                Harbours.collide standingTownPiers afterHarbourPiers
+
+        solidDecor =
+            Physics.solidDecorOf model.course
+
+        bumpedDrifted =
+            if model.anchored then
+                afterTownPiers
+
+            else
+                Physics.collideDecor solidDecor afterTownPiers
+
         reefImpact =
             Physics.checkReefGrounding (Physics.reefsOf model.course) model.boat model.state bumpedDrifted
+
+        decorHit =
+            Physics.decorImpact solidDecor model.state bumpedDrifted
 
         state =
             case reefImpact of
@@ -2328,7 +2351,12 @@ tick dt model =
                     Just s
 
                 Nothing ->
-                    reefImpact
+                    case decorHit of
+                        Just s ->
+                            Just s
+
+                        Nothing ->
+                            reefImpact
 
         roughSea =
             Physics.roughSeaStrain conditions.sea time model.boat state
@@ -2472,6 +2500,7 @@ tick dt model =
         -- ships' balls only buildings. At its durability one falls.
         standingStructures =
             Structures.standing model.structures
+                |> List.filter (\s -> not (List.member s.id rammedTownPiers))
 
         ( afterStructures, structureFlashes, ownStructureHits ) =
             Structures.checkHits standingStructures afterPirates
@@ -2479,8 +2508,11 @@ tick dt model =
         ( othersAfterStructures, otherStructureFlashes, otherStructureHits ) =
             Structures.checkHits (List.filter (.kind >> Structures.isBuilding) standingStructures) afterBoatHits
 
+        rammedTownPierHits =
+            List.concatMap (List.repeat (Structures.durability Structures.TownPier)) rammedTownPiers
+
         ( structures, fallen ) =
-            Structures.recordHits (World.islandPalette model.course.map) model.islandMeshes (ownStructureHits ++ otherStructureHits) model.structures
+            Structures.recordHits (World.islandPalette model.course.map) model.islandMeshes (rammedTownPierHits ++ ownStructureHits ++ otherStructureHits) model.structures
 
         townPierDebris =
             fallen.structures

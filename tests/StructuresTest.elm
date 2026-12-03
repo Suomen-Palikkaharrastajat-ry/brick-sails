@@ -678,5 +678,64 @@ suite =
                             [] ->
                                 Expect.fail "expected non-empty islandMeshes"
                 ]
+            , describe "Town pier and sea arch collisions"
+                [ test "standingTownPiers collides with slow ships via Harbours.collide" <|
+                    \_ ->
+                        case Structures.standingTownPiers fresh.structures of
+                            ( _, fp ) :: _ ->
+                                let
+                                    baseShip =
+                                        Physics.initSailingState Archipelago.defaultCourse
+
+                                    ship =
+                                        { baseShip | position = vec3 fp.x 0 fp.z, heading = 0, speed = 1.0 }
+
+                                    ( after, rammed ) =
+                                        Harbours.collide (Structures.standingTownPiers fresh.structures) ship
+                                in
+                                Expect.all
+                                    [ \_ -> Expect.equal True after.bumped
+                                    , \_ -> Expect.equal 0 after.speed
+                                    , \_ -> Expect.equal [] rammed
+                                    ]
+                                    ()
+
+                            [] ->
+                                Expect.fail "expected at least one standing town pier"
+                , test "SeaArch stone pillars push boats out and report decorImpact" <|
+                    \_ ->
+                        let
+                            baseCourse =
+                                Archipelago.defaultCourse
+
+                            archCourse =
+                                { baseCourse | decor = [ { kind = Sails.Types.SeaArch, x = 100, z = 100, yaw = 0 } ] }
+
+                            pillars =
+                                Physics.solidDecorOf archCourse
+
+                            baseShip =
+                                Physics.initSailingState archCourse
+
+                            before =
+                                { baseShip | position = vec3 97.2 0 96.5, heading = 0, speed = 6.0 }
+
+                            inside =
+                                { baseShip | position = vec3 97.2 0 99.0, heading = 0, speed = 6.0 }
+
+                            after =
+                                Physics.collideDecor pillars inside
+
+                            impact =
+                                Physics.decorImpact pillars before after
+                        in
+                        Expect.all
+                            [ \_ -> Expect.equal 2 (List.length pillars)
+                            , \_ -> Expect.equal True after.bumped
+                            , \_ -> Expect.lessThan 6.0 after.speed
+                            , \_ -> Expect.notEqual Nothing impact
+                            ]
+                            ()
+                ]
             ]
         ]

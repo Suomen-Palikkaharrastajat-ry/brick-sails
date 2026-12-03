@@ -17,10 +17,12 @@ module Sails.Physics exposing
     , checkBoatHits
     , checkReefGrounding
     , checkShipHits
+    , collideDecor
     , coralReefRadius
     , courseCurrent
     , courseFreeRange
     , courseRoute
+    , decorImpact
     , defaultSailLevel
     , dockSeconds
     , dockSpeed
@@ -63,6 +65,7 @@ module Sails.Physics exposing
     , shipVelocity
     , shorePoint
     , shotBearing
+    , solidDecorOf
     , stepBoat
     , stepImpacts
     , stepProgress
@@ -725,22 +728,27 @@ boatRadius =
 
 
 pushOutOfIsland : Island -> ( Float, Float, Bool ) -> ( Float, Float, Bool )
-pushOutOfIsland island ( x, z, bumped ) =
+pushOutOfIsland island state =
+    pushOutCircle { x = island.x, z = island.z, radius = island.radius } state
+
+
+pushOutCircle : { a | x : Float, z : Float, radius : Float } -> ( Float, Float, Bool ) -> ( Float, Float, Bool )
+pushOutCircle obs ( x, z, bumped ) =
     let
         dx =
-            x - island.x
+            x - obs.x
 
         dz =
-            z - island.z
+            z - obs.z
 
         d =
             sqrt (dx * dx + dz * dz)
 
         minD =
-            island.radius + boatRadius
+            obs.radius + boatRadius
     in
     if d < minD && d > 0.001 then
-        ( island.x + dx / d * minD, island.z + dz / d * minD, True )
+        ( obs.x + dx / d * minD, obs.z + dz / d * minD, True )
 
     else
         ( x, z, bumped )
@@ -985,29 +993,34 @@ along a shore after the first knock counts as nothing.
 -}
 rockImpact : List Island -> SailingState -> SailingState -> Maybe Float
 rockImpact islands before after =
+    circleImpact (List.map (\i -> { x = i.x, z = i.z, radius = i.radius }) islands) before after
+
+
+circleImpact : List { a | x : Float, z : Float, radius : Float } -> SailingState -> SailingState -> Maybe Float
+circleImpact obstacles before after =
     let
-        touching state island =
+        touching state obs =
             let
                 p =
                     Vec3.toRecord state.position
             in
-            sqrt ((p.x - island.x) ^ 2 + (p.z - island.z) ^ 2) <= island.radius + boatRadius + 0.05
+            sqrt ((p.x - obs.x) ^ 2 + (p.z - obs.z) ^ 2) <= obs.radius + boatRadius + 0.05
 
         struck =
-            List.filter (\i -> touching after i && not (before.bumped && touching before i)) islands
+            List.filter (\i -> touching after i && not (before.bumped && touching before i)) obstacles
                 |> List.head
     in
     case struck of
-        Just island ->
+        Just obs ->
             let
                 p =
                     Vec3.toRecord before.position
 
                 dx =
-                    island.x - p.x
+                    obs.x - p.x
 
                 dz =
-                    island.z - p.z
+                    obs.z - p.z
 
                 d =
                     max 0.001 (sqrt (dx * dx + dz * dz))
@@ -1022,6 +1035,64 @@ rockImpact islands before after =
 
         Nothing ->
             Nothing
+
+
+{-| Solid sea-arch stone pillars (`SeaArch`, two pillars at local `±2.8 m`)
+and sunken `Wreck` hulls from `course.decor`.
+-}
+solidDecorOf : Course -> List { x : Float, z : Float, radius : Float }
+solidDecorOf course =
+    List.concatMap
+        (\d ->
+            case d.kind of
+                SeaArch ->
+                    let
+                        c =
+                            cos d.yaw
+
+                        s =
+                            sin d.yaw
+
+                        offset =
+                            2.8
+                    in
+                    [ { x = d.x - offset * c, z = d.z + offset * s, radius = 1.2 }
+                    , { x = d.x + offset * c, z = d.z - offset * s, radius = 1.2 }
+                    ]
+
+                Wreck ->
+                    [ { x = d.x, z = d.z, radius = 2.5 } ]
+
+                Reef ->
+                    []
+        )
+        course.decor
+
+
+{-| Push a ship out of solid sea-arch pillars and sunken wrecks, damping speed
+and marking `bumped` when a collision occurs.
+-}
+collideDecor : List { x : Float, z : Float, radius : Float } -> SailingState -> SailingState
+collideDecor obstacles ship =
+    let
+        p =
+            Vec3.toRecord ship.position
+
+        ( nx, nz, hit ) =
+            List.foldl pushOutCircle ( p.x, p.z, False ) obstacles
+    in
+    if hit then
+        { ship | position = vec3 nx p.y nz, speed = ship.speed * 0.4, bumped = True }
+
+    else
+        ship
+
+
+{-| Closing speed (m/s) when a ship newly strikes a sea-arch pillar or wreck.
+-}
+decorImpact : List { x : Float, z : Float, radius : Float } -> SailingState -> SailingState -> Maybe Float
+decorImpact =
+    circleImpact
 
 
 {-| How hard a rough sea is pounding the hull, 0 and up: nothing until the
