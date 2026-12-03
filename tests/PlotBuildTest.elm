@@ -3,7 +3,7 @@ module PlotBuildTest exposing (suite)
 {-| Unit tests for island plot building mode (`Pages.Build.PlotMode` and
 `Sails.Editor` plot helpers):
 
-  - `initPlot` starts with 0 net cost on an empty 8x8 locked foundation, or
+  - `initPlot` starts with 0 net cost on an empty 6x6 locked foundation, or
     tracks edits relative to `existingBricks` when editing an existing building,
   - `1 gold coin = 1 brick`: adding bricks increments `netCost` by 1 and blocks
     placements (including paste / duplicate) beyond `budgetCoins`,
@@ -11,7 +11,7 @@ module PlotBuildTest exposing (suite)
     (refund) while keeping the foundation locked,
   - `Editor.plotPartCategories` excludes ship-only parts (masts, sails, cannons,
     ship's wheel),
-  - footprint (`±80` LDU for 8x8 studs) and `maxHeightPlates` bounds are
+  - footprint (`±60` LDU for 6x6 studs) and `maxHeightPlates` bounds are
     checked and gate `Finish`,
   - the top bar shows the Coins badge and hides ship checks and the hull
     switcher.
@@ -48,8 +48,8 @@ defaultPlot budget existing =
     { plotId = "island-1-plot-a"
     , budgetCoins = budget
     , existingBricks = existing
-    , footprintStuds = ( 8, 8 )
-    , maxHeightPlates = 32
+    , footprintStuds = ( 6, 6 )
+    , maxHeightPlates = 24
     }
 
 
@@ -94,14 +94,14 @@ foundationAndCatalogTests =
                     , \m -> Expect.equal True (Editor.baseIntact Editor.plotBase (Build.document m))
                     ]
                     model
-        , test "plotBase starts with Light Bluish Gray (71) 41539.dat" <|
+        , test "plotBase starts with Light Bluish Gray (71) 3958.dat" <|
             \_ ->
                 let
                     parts =
                         Document.placementsOf Editor.plotBase.submodel Editor.plotBase.document
                             |> List.map (\p -> ( p.part, p.color ))
                 in
-                Expect.equal [ ( "41539.dat", 71 ) ] parts
+                Expect.equal [ ( "3958.dat", 71 ) ] parts
         , test "foundation cannot be deleted, cut, ungrouped, or moved" <|
             \_ ->
                 let
@@ -170,7 +170,7 @@ foundationAndCatalogTests =
                             |> List.map (\p -> ( p.part, p.color ))
                 in
                 Expect.all
-                    [ \_ -> Expect.equal [ ( "41539.dat", 4 ) ] foundationParts
+                    [ \_ -> Expect.equal [ ( "3958.dat", 4 ) ] foundationParts
                     , \_ -> Expect.equal True (Editor.baseIntact Editor.plotBase (Build.document afterRecolor))
                     , \_ -> Expect.equal 0 (Build.netCost afterRecolor)
                     , \_ -> Expect.equal 0 (Editor.brickCount (Build.document afterRecolor))
@@ -310,7 +310,7 @@ budgetAndRefundTests =
 boundsAndViewTests : Test
 boundsAndViewTests =
     describe "footprint bounds and top bar view"
-        [ test "valid build inside 8x8 footprint and height passes checks and allows Finish" <|
+        [ test "valid build inside 6x6 footprint and height passes checks and allows Finish" <|
             \_ ->
                 let
                     plot =
@@ -334,7 +334,83 @@ boundsAndViewTests =
                                 Expect.fail "Expected Finish to succeed"
                     ]
                     ()
-        , test "placement outside 8x8 footprint triggers OutOfFootprint and gates Finish" <|
+        , test "6x6x24 building at full footprint (-60..60) and height (24 plates = 192 LDU) passes, while >6x6 or >24 plates fails" <|
+            \_ ->
+                let
+                    plot =
+                        defaultPlot 20 0
+
+                    mainName =
+                        (Document.mainSubmodel Editor.plotBase.document).name
+
+                    addAt ( part, ( x, y, z ) ) doc =
+                        Document.addPlacement mainName
+                            { part = part, color = 4, matrix = Mat4.makeTranslate3 x y z }
+                            doc
+                            |> Tuple.first
+
+                    -- Corners at x = ±50, z = ±50 span -60..60 LDU; 8 stacked 1x1 bricks
+                    -- (y = -24 .. -192) reach 24 plates = 192 LDU high.
+                    validMaxDoc =
+                        List.foldl addAt
+                            Editor.plotBase.document
+                            ([ ( "3005.dat", ( -50, -24, -50 ) )
+                             , ( "3005.dat", ( 50, -24, -50 ) )
+                             , ( "3005.dat", ( -50, -24, 50 ) )
+                             , ( "3005.dat", ( 50, -24, 50 ) )
+                             ]
+                                ++ List.map (\i -> ( "3005.dat", ( 0, toFloat (-24 * i), 0 ) )) (List.range 1 8)
+                            )
+
+                    validModel =
+                        openPlot plot (Just validMaxDoc)
+
+                    ( _, validOutcome ) =
+                        stepOutcome Finish validModel
+
+                    tooWideDoc =
+                        addAt ( "3005.dat", ( 70, -24, 0 ) ) validMaxDoc
+
+                    tooWideModel =
+                        openPlot plot (Just tooWideDoc)
+
+                    ( _, tooWideOutcome ) =
+                        stepOutcome Finish tooWideModel
+
+                    tooTallDoc =
+                        addAt ( "3024.dat", ( 0, -200, 0 ) ) validMaxDoc
+
+                    tooTallModel =
+                        openPlot plot (Just tooTallDoc)
+
+                    ( _, tooTallOutcome ) =
+                        stepOutcome Finish tooTallModel
+                in
+                Expect.all
+                    [ \_ ->
+                        Expect.equal { outOfFootprint = False, tooTall = False }
+                            (Editor.plotBoundsCheck { footprintStuds = ( 6, 6 ), maxHeightPlates = 24 } validMaxDoc)
+                    , \_ -> Expect.equal [] (Build.plotChecks plot validMaxDoc)
+                    , \_ ->
+                        case validOutcome of
+                            Finished _ ->
+                                Expect.pass
+
+                            _ ->
+                                Expect.fail "Expected 6x6x24 build to pass Finish"
+                    , \_ ->
+                        Expect.equal { outOfFootprint = True, tooTall = False }
+                            (Editor.plotBoundsCheck { footprintStuds = ( 6, 6 ), maxHeightPlates = 24 } tooWideDoc)
+                    , \_ -> Expect.equal [ OutOfFootprint ] (Build.plotChecks plot tooWideDoc)
+                    , \_ -> Expect.equal Stay tooWideOutcome
+                    , \_ ->
+                        Expect.equal { outOfFootprint = False, tooTall = True }
+                            (Editor.plotBoundsCheck { footprintStuds = ( 6, 6 ), maxHeightPlates = 24 } tooTallDoc)
+                    , \_ -> Expect.equal [ TooTall ] (Build.plotChecks plot tooTallDoc)
+                    , \_ -> Expect.equal Stay tooTallOutcome
+                    ]
+                    ()
+        , test "placement outside 6x6 footprint triggers OutOfFootprint and gates Finish" <|
             \_ ->
                 let
                     plot =
@@ -345,7 +421,7 @@ boundsAndViewTests =
 
                     ( outDoc, _ ) =
                         Document.addPlacement mainName
-                            { part = "3005.dat", color = 4, matrix = Mat4.makeTranslate3 100 -24 0 }
+                            { part = "3005.dat", color = 4, matrix = Mat4.makeTranslate3 70 -24 0 }
                             Editor.plotBase.document
 
                     model =
@@ -367,7 +443,7 @@ boundsAndViewTests =
                         { plotId = "short-plot"
                         , budgetCoins = 5
                         , existingBricks = 0
-                        , footprintStuds = ( 8, 8 )
+                        , footprintStuds = ( 6, 6 )
                         , maxHeightPlates = 3
                         }
 

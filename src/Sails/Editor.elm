@@ -432,7 +432,7 @@ isBasePlacement base placement =
     String.toLower (String.trim placement.part) == String.toLower base.submodel
 
 
-{-| The 8x8 stud locked foundation baseplate starter for island plot building.
+{-| The 6x6 stud locked foundation baseplate starter for island plot building.
 -}
 plotBase : Base
 plotBase =
@@ -440,25 +440,25 @@ plotBase =
         ldrText =
             String.join "\n"
                 [ "0 FILE main.ldr"
-                , "0 Name: Plot 8x8"
+                , "0 Name: Plot 6x6"
                 , "1 16 0 0 0 1 0 0 0 1 0 0 0 1 plot-foundation.ldr"
                 , "0 NOFILE"
                 , "0 FILE plot-foundation.ldr"
-                , "0 Name: Plot Foundation 8x8"
-                , "1 71 0 0 0 1 0 0 0 1 0 0 0 1 41539.dat"
+                , "0 Name: Plot Foundation 6x6"
+                , "1 71 0 0 0 1 0 0 0 1 0 0 0 1 3958.dat"
                 , "0 NOFILE"
                 ]
     in
-    { id = "plot-8x8"
-    , nameEn = "Plot 8 x 8"
-    , nameFi = "Tontti 8 x 8"
+    { id = "plot-6x6"
+    , nameEn = "Plot 6 x 6"
+    , nameFi = "Tontti 6 x 6"
     , submodel = "plot-foundation.ldr"
     , partCount = 1
     , document = Document.parse ldrText
     }
 
 
-{-| Whether a main-model placement is the locked 8x8 plot foundation submodel.
+{-| Whether a main-model placement is the locked 6x6 plot foundation submodel.
 -}
 isFoundation : Placement -> Bool
 isFoundation placement =
@@ -476,7 +476,7 @@ brickCount doc =
 
 
 {-| Check whether all non-foundation placements in `doc` fit within the plot's
-stud footprint (centred at origin, e.g. 8x8 studs = ±80 LDU) and plate height
+stud footprint (centred at origin, e.g. 6x6 studs = ±60 LDU) and plate height
 limit (`maxHeightPlates`, 1 plate = 8 LDU, LDraw -Y up).
 -}
 plotBoundsCheck : { footprintStuds : ( Int, Int ), maxHeightPlates : Int } -> Document -> { outOfFootprint : Bool, tooTall : Bool }

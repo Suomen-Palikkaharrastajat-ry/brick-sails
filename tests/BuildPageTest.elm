@@ -122,8 +122,8 @@ paletteTests =
                                     { plotId = "test-plot"
                                     , budgetCoins = 20
                                     , existingBricks = 0
-                                    , footprintStuds = ( 8, 8 )
-                                    , maxHeightPlates = 18
+                                    , footprintStuds = ( 6, 6 )
+                                    , maxHeightPlates = 24
                                     }
                                     Nothing
 

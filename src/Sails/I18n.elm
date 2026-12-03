@@ -2025,13 +2025,13 @@ buildShipModeHelp lang =
         "Ship mode: start from a hull and add a mast, sail and cannons to set sail."
 
 
-{-| Builder help row for `PlotMode` (`1 coin = 1 brick`, 8×8 foundation, bounds).
+{-| Builder help row for `PlotMode` (`1 coin = 1 brick`, 6×6 foundation, bounds).
 -}
 buildPlotModeHelp : Language -> String
 buildPlotModeHelp lang =
     pick lang
-        "Tonttitila: 1 kolikko = 1 palikka. Rakenna lukitun 8×8-perustan päälle rajoissa."
-        "Plot mode: 1 coin = 1 brick. Build on the locked 8×8 foundation within the height and footprint bounds."
+        "Tonttitila: 1 kolikko = 1 palikka. Rakenna lukitun 6×6-perustan päälle rajoissa (enintään 6×6×24)."
+        "Plot mode: 1 coin = 1 brick. Build on the locked 6×6 foundation within the 6×6×24 height and footprint bounds."
 
 
 {-| Builder help row on touch/mouse camera and brick movement controls.

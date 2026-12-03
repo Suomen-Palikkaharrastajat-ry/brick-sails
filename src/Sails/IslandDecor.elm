@@ -493,11 +493,11 @@ fence =
     ]
 
 
-{-| An 8 x 8 stud Light Bluish Gray plate marking a buildable island plot.
+{-| A 6 x 6 stud Light Bluish Gray plate marking a buildable island plot.
 -}
 plotMarker : List Brick
 plotMarker =
-    [ put 71 ( 0, -8, 0 ) "41539.dat" ]
+    [ put 71 ( 0, -8, 0 ) "3958.dat" ]
 
 
 
@@ -1268,7 +1268,7 @@ proxyOf name =
             [ box 16 ( 0, lu 8 ) ( lu 80, lu 40 ) 0 ]
 
         [ "dec", "plot" ] ->
-            [ box 71 ( 0, lu 8 ) ( lu 160, lu 160 ) 0 ]
+            [ box 71 ( 0, lu 8 ) ( lu 120, lu 120 ) 0 ]
 
         [ "rock" ] ->
             [ box 72 ( 0, lu 24 ) ( lu 80, lu 40 ) 0

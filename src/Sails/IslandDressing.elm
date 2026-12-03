@@ -275,7 +275,7 @@ smallItem prop tint spot =
 -}
 plotItem : PlotPlan -> Item
 plotItem plot =
-    item "dec:plot" 16 2.0 0.28 plot.spot
+    item "dec:plot" 16 2.1 0.28 plot.spot
 
 
 {-| The dressing of the island at `index` in `arch.islands`.
@@ -1002,7 +1002,7 @@ areStudCellsFlat isl grid expectedY cells =
 
 plotHalfSize : ( Float, Float )
 plotHalfSize =
-    ( 40 * Scenery.metersPerLdu, 40 * Scenery.metersPerLdu )
+    ( 60 * Scenery.metersPerLdu, 60 * Scenery.metersPerLdu )
 
 
 {-| One small dockhouse (`Cottage`) near each distinct harbour pier on an
@@ -1107,7 +1107,7 @@ placeDockhouses look isl grid blocked docks seed0 =
     ( { items = List.reverse items, obstacles = obstacles, occupied = occupied }, seed1 )
 
 
-{-| Buildable 4 x 4 stud plots on flat `Studded` cells in `grassBand`: 2–3 on
+{-| Buildable 6 x 6 stud plots on flat `Studded` cells in `grassBand`: 2–3 on
 `Hub` and `HarbourIsle`, 0–1 on `TreasureIsle`, and 0 on `Skerry`.
 -}
 placePlots :
@@ -1145,7 +1145,7 @@ placePlots islandIndex isl grid blocked occupied0 seed0 =
             if List.length plots >= targetCount then
                 ( plots, obs, occ )
 
-            else if not (inBand isl 1.6 p && isClear isl (blocked ++ obs) p) then
+            else if not (inBand isl 2.1 p && isClear isl (blocked ++ obs) p) then
                 ( plots, obs, occ )
 
             else
@@ -1156,12 +1156,15 @@ placePlots islandIndex isl grid blocked occupied0 seed0 =
                     raw =
                         { x = Tuple.first p, y = 0, z = Tuple.second p, bearing = b }
 
+                    plotCells spot =
+                        rectStudCells isl spot { x0 = -3, x1 = 3, z0 = -3, z1 = 3 }
+
                     check spot =
                         let
                             cells =
-                                rectStudCells isl spot { x0 = -2, x1 = 2, z0 = -2, z1 = 2 }
+                                plotCells spot
                         in
-                        inBand isl 1.6 ( spot.x, spot.z )
+                        inBand isl 2.1 ( spot.x, spot.z )
                             && isClear isl (blocked ++ obs) ( spot.x, spot.z )
                             && not (List.any (\c -> Set.member c occ) cells)
                             && areStudCellsFlat isl grid spot.y cells
@@ -1170,18 +1173,18 @@ placePlots islandIndex isl grid blocked occupied0 seed0 =
                     Just spot ->
                         let
                             cells =
-                                rectStudCells isl spot { x0 = -2, x1 = 2, z0 = -2, z1 = 2 }
+                                plotCells spot
 
                             plot =
                                 { id = "plot:" ++ String.fromInt islandIndex ++ ":" ++ String.fromInt (List.length plots)
                                 , island = islandIndex
                                 , spot = spot
-                                , widthStuds = 4
-                                , depthStuds = 4
+                                , widthStuds = 6
+                                , depthStuds = 6
                                 }
                         in
                         ( plots ++ [ plot ]
-                        , Disc { x = spot.x, z = spot.z, r = 3.2 } :: obs
+                        , Disc { x = spot.x, z = spot.z, r = 3.8 } :: obs
                         , List.foldl Set.insert occ cells
                         )
 

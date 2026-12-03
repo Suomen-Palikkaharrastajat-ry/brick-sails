@@ -315,7 +315,7 @@ init config base doc =
     initWithMode config (ShipMode base) base doc
 
 
-{-| Open the editor in island plot mode on an 8x8 locked foundation baseplate,
+{-| Open the editor in island plot mode on a 6x6 locked foundation baseplate,
 starting from `maybeDoc` (or an empty foundation when `Nothing`).
 -}
 initPlot :
@@ -3162,7 +3162,7 @@ viewShareModal model =
 
 
 {-| The builder help modal, tailored to `ShipMode` (hull, mast, sail, cannons)
-vs `PlotMode` (`1 coin = 1 brick`, locked 8×8 foundation, footprint/height bounds).
+vs `PlotMode` (`1 coin = 1 brick`, locked 6×6 foundation, footprint/height bounds).
 -}
 viewHelpModal : Model -> Html Msg
 viewHelpModal model =

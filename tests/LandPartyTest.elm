@@ -179,8 +179,8 @@ suite =
                             { id = "plot-a"
                             , island = 1
                             , spot = { x = 10, y = 1, z = 10, bearing = 0 }
-                            , widthStuds = 8
-                            , depthStuds = 8
+                            , widthStuds = 6
+                            , depthStuds = 6
                             }
 
                         plotB : IslandDressing.PlotPlan
@@ -188,8 +188,8 @@ suite =
                             { id = "plot-b"
                             , island = 1
                             , spot = { x = 11.5, y = 1, z = 10, bearing = 0 }
-                            , widthStuds = 8
-                            , depthStuds = 8
+                            , widthStuds = 6
+                            , depthStuds = 6
                             }
 
                         otherIsland : IslandDressing.PlotPlan
@@ -197,8 +197,8 @@ suite =
                             { id = "plot-other"
                             , island = 2
                             , spot = { x = 11.4, y = 1, z = 10, bearing = 0 }
-                            , widthStuds = 8
-                            , depthStuds = 8
+                            , widthStuds = 6
+                            , depthStuds = 6
                             }
 
                         shore : LandParty.Shore

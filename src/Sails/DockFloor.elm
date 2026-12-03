@@ -300,10 +300,10 @@ plotShadowMesh =
             0.06
 
         inner =
-            80.0
+            60.0
 
         outer =
-            116.0
+            96.0
 
         innerCol =
             vec4 0.04 0.12 0.03 0.5
@@ -314,7 +314,7 @@ plotShadowMesh =
         v x z col =
             { position = vec3 x y z, color = col }
 
-        -- Inner 8x8 plate footprint (160x160 LDU)
+        -- Inner 6x6 plate footprint (120x120 LDU)
         iNW =
             v -inner -inner innerCol
 
@@ -352,7 +352,7 @@ plotShadowMesh =
 
 
 {-| WebGL entities for island plot building mode: a sunlit green grass pad and
-a soft square contact shadow flush with the bottom of the 8x8 foundation plate
+a soft square contact shadow flush with the bottom of the 6x6 foundation plate
 (`y = -8.0` in Y-up), with no sea water or harbour pilings.
 -}
 plotEntities : Camera -> Float -> List Entity
