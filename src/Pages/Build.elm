@@ -15,6 +15,7 @@ module Pages.Build exposing
     , hullLocked
     , init
     , initPlot
+    , isShipMode
     , modalKeyDecoder
     , netCost
     , plotChecks
@@ -127,6 +128,7 @@ type BuilderTab
     = BuildBricksTab
     | AllBricksTab
     | BasesTab
+    | BuildingsTab
     | ShareTab
     | ReviewTab
 
@@ -458,6 +460,14 @@ setHistory saved model =
     { model | history = saved }
 
 
+{-| Whether the editor builds a ship on a starter hull. Only ship builds are
+kept in the build history; a building on a plot is not.
+-}
+isShipMode : Model -> Bool
+isShipMode model =
+    not (isPlotMode model)
+
+
 {-| Fetch the parts of the harbour (`Sails.BuilderDock`) that are still
 missing, and build its mesh once they are all in. Called at start-up and
 after every fetched dock part. The harbour has a part cache of its own and
@@ -767,7 +777,8 @@ hasOwnParts model =
 
 {-| Save the build as it stands into the history, in the current session (a
 new one when there is none), and store the history. A bare starter hull is
-not saved.
+not saved. A building is saved into the building editor's own history (see
+`persistHistory`), never into the ships'.
 -}
 saveBuild : Model -> ( Model, Cmd Msg )
 saveBuild model =
@@ -807,7 +818,7 @@ saveBuild model =
             ( next, Cmd.none )
 
         else
-            ( { next | history = saved }, Ports.saveBuildHistory (BuildHistory.toJson saved) )
+            ( { next | history = saved }, persistHistory model saved )
 
 
 {-| Save the build and start a new session, so later edits are saved as a
@@ -818,6 +829,19 @@ saveSnapshot model =
     saveBuild model |> Tuple.mapFirst (\m -> { m | session = Nothing })
 
 
+{-| Store a build history in localStorage: the ships' history for the ship
+editor, the buildings' history for the building editor (`main.js` keeps the two
+under separate keys).
+-}
+persistHistory : Model -> History -> Cmd Msg
+persistHistory model saved =
+    if isShipMode model then
+        Ports.saveBuildHistory (BuildHistory.toJson saved)
+
+    else
+        Ports.savePlotHistory (BuildHistory.toJson saved)
+
+
 {-| The picture requests the hulls drawer still needs: every starter hull and
 every saved build without a picture yet (one already known is never asked for
 again). Asked for when the editor opens and again whenever the drawer opens.
@@ -826,12 +850,17 @@ previewRequests : Model -> List ModelPreview.Request
 previewRequests model =
     let
         hulls =
-            Editor.bases
+            (if isShipMode model then
+                Editor.bases
+
+             else
+                []
+            )
                 |> List.filter (\b -> not (Dict.member (hullPreviewKey b) model.previews))
                 |> List.map (\b -> ModelPreview.request (hullPreviewKey b) b.document)
 
         builds =
-            BuildHistory.entries model.history
+            List.filter (savedHere model) (BuildHistory.entries model.history)
                 |> List.filter (\e -> not (Dict.member e.code model.previews))
                 |> List.filterMap
                     (\e ->
@@ -845,7 +874,7 @@ previewRequests model =
 
 requestPreviews : Model -> Cmd Msg
 requestPreviews model =
-    if model.activeTab == BasesTab then
+    if model.activeTab == BasesTab || model.activeTab == BuildingsTab then
         sendPreviewRequests model
 
     else
@@ -1116,23 +1145,33 @@ updateModel msg model =
             else
                 case Ingest.decodeShipInput Nothing entry.code of
                     Ok decoded ->
-                        let
-                            ( saved, saveCmd ) =
-                                saveSnapshot model
+                        case overBudgetNotice model decoded.document of
+                            Just text ->
+                                ( { model | notice = Just text }, Cmd.none, Stay )
 
-                            base =
-                                Editor.bases
-                                    |> List.filter (\b -> b.id == entry.base)
-                                    |> List.head
-                                    |> Maybe.withDefault (Editor.baseOf decoded.document |> Maybe.withDefault model.base)
+                            Nothing ->
+                                let
+                                    ( saved, saveCmd ) =
+                                        saveSnapshot model
 
-                            ( loaded, loadCmd ) =
-                                loadBuild base decoded.document saved
-                        in
-                        ( { loaded | notice = Just (T.buildHistoryRestored model.language), savedCode = entry.code }
-                        , Cmd.batch [ saveCmd, loadCmd ]
-                        , Stay
-                        )
+                                    base =
+                                        if isShipMode model then
+                                            Editor.bases
+                                                |> List.filter (\b -> b.id == entry.base)
+                                                |> List.head
+                                                |> Maybe.withDefault (Editor.baseOf decoded.document |> Maybe.withDefault model.base)
+
+                                        else
+                                            -- A building stays on the plot it was saved for (the list shows only those).
+                                            model.base
+
+                                    ( loaded, loadCmd ) =
+                                        loadBuild base decoded.document saved
+                                in
+                                ( { loaded | notice = Just (T.buildHistoryRestored model.language), savedCode = entry.code }
+                                , Cmd.batch [ saveCmd, loadCmd ]
+                                , Stay
+                                )
 
                     Err _ ->
                         -- Cannot be read any more: drop it from the list.
@@ -1140,14 +1179,14 @@ updateModel msg model =
                             pruned =
                                 BuildHistory.remove entry.code model.history
                         in
-                        ( { model | history = pruned }, Ports.saveBuildHistory (BuildHistory.toJson pruned), Stay )
+                        ( { model | history = pruned }, persistHistory model pruned, Stay )
 
         RemoveBuild code ->
             let
                 pruned =
                     BuildHistory.remove code model.history
             in
-            ( { model | history = pruned }, Ports.saveBuildHistory (BuildHistory.toJson pruned), Stay )
+            ( { model | history = pruned }, persistHistory model pruned, Stay )
 
         ClockTick now ->
             ( { model | clock = Time.posixToMillis now }, Cmd.none, Stay )
@@ -1395,12 +1434,30 @@ refreshShareQr model =
             model
 
 
+{-| The notice for a building that costs more coins than the plot's budget
+(`Nothing` when it fits, and always in ship mode). Checked where a building is
+opened from a saved build, as `openDecoded` checks a pasted one.
+-}
+overBudgetNotice : Model -> Document -> Maybe String
+overBudgetNotice model doc =
+    case model.mode of
+        PlotMode plot ->
+            if Editor.brickCount doc - plot.existingBricks > plot.budgetCoins then
+                Just (budgetExceededText model.language plot)
+
+            else
+                Nothing
+
+        ShipMode _ ->
+            Nothing
+
+
 {-| Open a drawer tab (or close it again). Opening the hulls drawer saves the
 build first, so it is listed there, and later edits are saved as a new entry.
 -}
 openTab : BuilderTab -> Model -> ( Model, Cmd Msg )
 openTab tab model =
-    if tab == BasesTab && model.activeTab /= BasesTab then
+    if (tab == BasesTab || tab == BuildingsTab) && model.activeTab /= tab then
         saveSnapshot model |> Tuple.mapFirst (toggleTab tab)
 
     else
@@ -2000,6 +2057,7 @@ topBar model =
                         , Attr.style "pointer-events" "auto"
                         ]
                         [ text badgeText ]
+                    , tabBtn BuildingsTab "data-buildings-toggle" (tr lang "Saved buildings" "Tallennetut rakennelmat") FeatherIcons.clock
                     , tabBtn ShareTab "data-share-toggle" (T.shareTab lang) FeatherIcons.share2
                     ]
     in
@@ -2225,6 +2283,9 @@ bottomPanel model =
 
         BasesTab ->
             viewBasesDrawer model
+
+        BuildingsTab ->
+            viewBuildingsDrawer model
 
         ShareTab ->
             div [] [ dock model, viewShareModal model ]
@@ -3056,6 +3117,28 @@ cardPicture name rendered fallback =
         ]
 
 
+{-| The building editor's drawer of saved buildings: the buildings saved on this
+plot's foundation (`savedHere`), as cards like the ship's saved builds. A tap
+opens one again.
+-}
+viewBuildingsDrawer : Model -> Html Msg
+viewBuildingsDrawer model =
+    div (drawerStyle (drawerHeight model 280) ++ [ Attr.attribute "data-testid" "buildings-drawer" ])
+        [ div [ Attr.style "display" "flex", Attr.style "flex-direction" "column", Attr.style "gap" "10px", Attr.style "height" "100%", Attr.style "overflow-y" "auto" ]
+            [ drawerHeading (T.buildHistoryHeading model.language)
+            , historyCards model
+            ]
+        ]
+
+
+{-| Whether a saved build is listed in this editor: the ship editor lists every
+saved ship, the building editor only the buildings on its own foundation.
+-}
+savedHere : Model -> BuildHistory.Entry -> Bool
+savedHere model entry =
+    isShipMode model || entry.base == model.base.id
+
+
 {-| The saved builds (`Game.BuildHistory`), newest first, as cards like the
 hull cards: a picture of the build, its hull, part count and age. A tap opens
 the build again; the build open now is marked.
@@ -3069,11 +3152,15 @@ historyCards model =
         card entry =
             let
                 hullName =
-                    Editor.bases
-                        |> List.filter (\b -> b.id == entry.base)
-                        |> List.head
-                        |> Maybe.map (baseName lang)
-                        |> Maybe.withDefault (tr lang "Ship" "Laiva")
+                    if isShipMode model then
+                        Editor.bases
+                            |> List.filter (\b -> b.id == entry.base)
+                            |> List.head
+                            |> Maybe.map (baseName lang)
+                            |> Maybe.withDefault (tr lang "Ship" "Laiva")
+
+                    else
+                        tr lang "Building" "Rakennelma"
 
                 isCurrent =
                     entry.code == model.savedCode
@@ -3123,7 +3210,7 @@ historyCards model =
                 , removeBuildButton lang entry.code hullName
                 ]
     in
-    case BuildHistory.entries model.history of
+    case List.filter (savedHere model) (BuildHistory.entries model.history) of
         [] ->
             div [ Attr.attribute "data-testid" "build-history-empty", Attr.style "font-size" "12px", Attr.style "color" "#94a3b8" ]
                 [ text (T.buildHistoryEmpty lang) ]

@@ -9,6 +9,7 @@ port module Ports exposing
     , modelThumbnailLoaded
     , musicMutedLoaded
     , playSfx
+    , plotHistoryLoaded
     , qualityLoaded
     , qualityStepDown
     , qualityTierChanged
@@ -18,6 +19,7 @@ port module Ports exposing
     , safeModeChanged
     , saveBuildHistory
     , saveDifficulty
+    , savePlotHistory
     , saveSavedGame
     , saveVoyageSnapshot
     , savedGameLoaded
@@ -94,6 +96,18 @@ port saveBuildHistory : String -> Cmd msg
 empty string when there is none or storage is blocked).
 -}
 port buildHistoryLoaded : (String -> msg) -> Sub msg
+
+
+{-| Save the building editor's history (`Game.BuildHistory.toJson`) in
+localStorage (`main.js`), apart from the ship editor's.
+-}
+port savePlotHistory : String -> Cmd msg
+
+
+{-| The saved building history, sent by `main.js` once the app has started (an
+empty string when there is none or storage is blocked).
+-}
+port plotHistoryLoaded : (String -> msg) -> Sub msg
 
 
 {-| Save the shipyard's sea setting (`Sails.Difficulty.toString`) in

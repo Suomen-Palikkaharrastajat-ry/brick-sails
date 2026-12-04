@@ -204,6 +204,23 @@ try {
 // After the app's first subscriptions are in place.
 setTimeout(() => ports?.buildHistoryLoaded?.send(savedBuildHistory), 0)
 
+// The building editor's history: kept apart from the ship builds under its own key.
+const PLOT_HISTORY_KEY = 'palikkakehys.sails.plotHistory'
+ports?.savePlotHistory?.subscribe((json) => {
+  try {
+    window.localStorage.setItem(PLOT_HISTORY_KEY, String(json ?? ''))
+  } catch {
+    // Not saved; the building stays in memory.
+  }
+})
+let savedPlotHistory = ''
+try {
+  savedPlotHistory = window.localStorage.getItem(PLOT_HISTORY_KEY) || ''
+} catch {
+  savedPlotHistory = ''
+}
+setTimeout(() => ports?.plotHistoryLoaded?.send(savedPlotHistory), 0)
+
 // The shipyard's sea setting (`Sails.Difficulty`: how many other ships, and
 // whether they are hostile), saved on every change and handed back at
 // start-up. Blocked storage leaves the default, the full hostile fleet.

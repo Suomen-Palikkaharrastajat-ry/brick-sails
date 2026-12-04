@@ -33,6 +33,11 @@ shipyard's editor button opens the newest saved build (`draft`) — unless the
 page was opened on a ship link that is not one of the saved builds, which it
 then edits — and the editor's hulls drawer lists all the saved builds.
 
+Ships are kept there. A building (`Pages.Build` in plot mode) has its own history
+(`plotHistory`, through `Ports.savePlotHistory`), listed in the building editor's
+saved buildings drawer; any building entry an older version saved in the ships'
+history is moved to it at start-up (`BuildHistoryLoaded`, then `PlotHistoryLoaded`).
+
 A build moves to another device by QR code: the editor shows the build link
 as a QR code, and its scan button opens the camera of the shared runtime
 (`GamePorts.openQrScanner`). The scanned text comes back here through
@@ -164,6 +169,8 @@ type alias Model =
     , baseUrl : String
     , builder : Maybe Build.Model
     , buildHistory : History
+    , plotHistory : History
+    , legacyBuildings : List BuildHistory.Entry
     , linkedShip : Maybe String
     , draft : Maybe ( Editor.Base, Document )
     , awaitingLastBuild : Bool
@@ -219,6 +226,7 @@ type Msg
     | CommitSeed
     | CopyMapLink
     | BuildHistoryLoaded String
+    | PlotHistoryLoaded String
     | SafeModeChanged Bool
     | QualityLoaded String
     | QualityStepDown String
@@ -289,6 +297,8 @@ init flags =
             , supportsPointerEvents = flags.supportsPointerEvents
             , builder = Nothing
             , buildHistory = BuildHistory.empty
+            , plotHistory = BuildHistory.empty
+            , legacyBuildings = []
             , linkedShip = Nothing
             , draft = Nothing
 
@@ -757,21 +767,78 @@ update msg model =
 
         BuildHistoryLoaded json ->
             let
-                saved =
+                loadedHistory =
                     BuildHistory.fromJson json
+
+                -- Buildings an older version saved into the ships' history move to the
+                -- buildings' history: `PlotHistoryLoaded` arrives next and saves them there.
+                buildings =
+                    BuildHistory.entries loadedHistory
+                        |> List.filter isBuildingEntry
+
+                saved =
+                    List.foldl (\entry history -> BuildHistory.remove entry.code history) loadedHistory buildings
 
                 loaded =
                     refreshDraft
                         { model
                             | buildHistory = saved
-                            , builder = Maybe.map (Build.setHistory saved) model.builder
-                        }
-            in
-            if model.awaitingLastBuild then
-                useLastBuild { loaded | awaitingLastBuild = False }
+                            , legacyBuildings = buildings
+                            , builder =
+                                Maybe.map
+                                    (\build ->
+                                        if Build.isShipMode build then
+                                            Build.setHistory saved build
 
-            else
-                ( loaded, Cmd.none )
+                                        else
+                                            build
+                                    )
+                                    model.builder
+                        }
+
+                ( next, nextCmd ) =
+                    if model.awaitingLastBuild then
+                        useLastBuild { loaded | awaitingLastBuild = False }
+
+                    else
+                        ( loaded, Cmd.none )
+            in
+            ( next, nextCmd )
+
+        PlotHistoryLoaded json ->
+            let
+                -- The buildings moved out of the ships' history join the saved buildings;
+                -- then both histories are saved (the ships' one without them).
+                plotHistory =
+                    List.foldr BuildHistory.record (BuildHistory.fromJson json) model.legacyBuildings
+
+                saveCmd =
+                    if List.isEmpty model.legacyBuildings then
+                        Cmd.none
+
+                    else
+                        Cmd.batch
+                            [ Ports.savePlotHistory (BuildHistory.toJson plotHistory)
+                            , Ports.saveBuildHistory (BuildHistory.toJson model.buildHistory)
+                            ]
+
+                loaded =
+                    { model
+                        | plotHistory = plotHistory
+                        , legacyBuildings = []
+                        , builder =
+                            Maybe.map
+                                (\build ->
+                                    if Build.isShipMode build then
+                                        build
+
+                                    else
+                                        Build.setHistory plotHistory build
+                                )
+                                model.builder
+                    }
+            in
+            ( loaded, saveCmd )
 
         SafeModeChanged on ->
             ( { model
@@ -1134,8 +1201,14 @@ update msg model =
                         ( nextBuild, buildCmd, outcome ) =
                             Build.update buildMsg build
 
+                        -- Only a ship's builder owns the ship history: a building's
+                        -- history is never read back into the shipyard.
                         withHistory =
-                            { model | buildHistory = Build.history nextBuild }
+                            if Build.isShipMode nextBuild then
+                                { model | buildHistory = Build.history nextBuild }
+
+                            else
+                                { model | plotHistory = Build.history nextBuild }
                     in
                     case outcome of
                         Build.Stay ->
@@ -1202,7 +1275,7 @@ update msg model =
                                                         needed =
                                                             (BrickProps.progress ldraw model.partCache).needed
                                                     in
-                                                    ( { model
+                                                    ( { withHistory
                                                         | sailModel = Just updatedSail
                                                         , builder = Nothing
                                                         , viewMode = ViewSailing
@@ -1215,10 +1288,10 @@ update msg model =
                                                     )
 
                                                 Nothing ->
-                                                    ( { model | builder = Nothing, viewMode = ViewSailing }, Cmd.map BuildMsg buildCmd )
+                                                    ( { withHistory | builder = Nothing, viewMode = ViewSailing }, Cmd.map BuildMsg buildCmd )
 
                                         Nothing ->
-                                            ( { model | builder = Nothing }, Cmd.map BuildMsg buildCmd )
+                                            ( { withHistory | builder = Nothing }, Cmd.map BuildMsg buildCmd )
 
                 Nothing ->
                     ( model, Cmd.none )
@@ -1244,7 +1317,7 @@ update msg model =
                                 }
                                 req.existingDoc
                     in
-                    ( { model | builder = Just (Build.setShareBase model.baseUrl build), loadError = Nothing }
+                    ( { model | builder = Just (Build.setShareBase model.baseUrl (Build.setHistory model.plotHistory build)), loadError = Nothing }
                     , Cmd.map BuildMsg buildCmd
                     )
 
@@ -1506,6 +1579,14 @@ refreshDraft model =
     }
 
 
+{-| Whether a saved entry is a building (built on a plot's foundation), not a
+ship on a starter hull.
+-}
+isBuildingEntry : BuildHistory.Entry -> Bool
+isBuildingEntry entry =
+    String.startsWith "plot-" entry.base
+
+
 {-| A saved build and the hull it stands on (its saved hull, else the hull
 the build holds), when its link still reads.
 -}
@@ -1729,6 +1810,7 @@ subscriptions model =
         , GamePorts.qrCodeScanned QrCodeScanned
         , GamePorts.qrScannerError QrScannerError
         , Ports.buildHistoryLoaded BuildHistoryLoaded
+        , Ports.plotHistoryLoaded PlotHistoryLoaded
         , Ports.difficultyLoaded DifficultyLoaded
         , Ports.musicMutedLoaded MusicMutedLoaded
         , Ports.safeModeChanged SafeModeChanged
