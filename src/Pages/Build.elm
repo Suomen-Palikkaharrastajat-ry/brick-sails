@@ -324,10 +324,14 @@ initPlot :
     -> Maybe Document
     -> ( Model, Cmd Msg )
 initPlot config plotConfig maybeDoc =
+    let
+        base =
+            Editor.plotBaseFor plotConfig.footprintStuds
+    in
     initWithMode config
         (PlotMode plotConfig)
-        Editor.plotBase
-        (Maybe.withDefault Editor.plotBase.document maybeDoc)
+        base
+        (Maybe.withDefault base.document maybeDoc)
 
 
 initWithMode :
@@ -1296,8 +1300,8 @@ openDecoded decoded model =
             let
                 newBase =
                     case model.mode of
-                        PlotMode _ ->
-                            Editor.plotBase
+                        PlotMode plot ->
+                            Editor.plotBaseFor plot.footprintStuds
 
                         ShipMode _ ->
                             Editor.baseOf decoded.document |> Maybe.withDefault model.base

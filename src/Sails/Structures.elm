@@ -6,6 +6,7 @@ module Sails.Structures exposing
     , State
     , Structure
     , aimPoint
+    , builtPlotId
     , cannonTargets
     , checkHits
     , contains
@@ -23,10 +24,12 @@ module Sails.Structures exposing
     , landmarkDown
     , npcTarget
     , pierAims
+    , razeForPlots
     , recordHits
     , registerBuiltPlot
     , rivalBuildings
     , rubble
+    , ruinPlot
     , standing
     , standingTownPiers
     , topPoint
@@ -52,8 +55,13 @@ own damage in `Sails.Harbours` (its `hitsToDestroy` is this table's
   - At its durability a structure is destroyed (`recordHits`): a building
     leaves the island's dressing (its far proxy too: at the island's first
     fall its far look is split once, `IslandMesh.splitFar`, and each fallen
-    building's piece is then only dropped, never baked again) and a low heap of rubble stays where it
-    stood (`rubble`); a town pier bursts into its own bricks
+    building's piece is then only dropped, never baked again). A house, the
+    town hall or a barn leaves an empty buildable plot where it stood
+    (`ruinPlot`, `IslandMesh.addPlot`), which the land party can build on
+    as on any plot; a player's building on a plot (`BuiltPlot`) leaves that
+    plot empty again (`IslandMesh.restorePlotMarker`, `builtPlotId`), to be
+    built on afresh. Only the hub's landmarks leave a low heap of rubble
+    (`rubble`). A town pier bursts into its own bricks
     (`Sails.Wreck.HarbourPier`), as a smashed harbour does. Nothing is
     rebuilt until the course is sailed again.
 
@@ -658,9 +666,11 @@ recordHits palette meshes hits state =
 
 
 {-| Take a fallen building out of its island's dressing: its real bricks,
-its landmark entry and its far piece. The island's far look is split
-(`IslandMesh.splitFar`) at its first fall only, counted in the bakes; later
-falls only drop a piece from the list, so no mesh is built mid-combat.
+its landmark entry and its far piece; the plot it leaves, if any
+(`builtPlotId`, `ruinPlot`), shows its empty pad in its place. The
+island's far look is split (`IslandMesh.splitFar`) at its first fall only,
+counted in the bakes; later falls only drop a piece from the list, so no
+mesh is built mid-combat.
 -}
 clearRuin : IslandPalette -> CourseMesh -> Structure -> ( Dict Int IslandMeshes, Int ) -> ( Dict Int IslandMeshes, Int )
 clearRuin palette meshes s ( islands, bakes ) =
@@ -681,16 +691,30 @@ clearRuin palette meshes s ( islands, bakes ) =
 
                         Nothing ->
                             ( IslandMesh.splitFar palette (\it -> kindOfProp it.prop /= Nothing) entry, bakes + 1 )
+
+                cleared =
+                    { entry
+                        | items = List.filter keep entry.items
+                        , placed = List.filter (\p -> keep p.item) entry.placed
+                        , landmarks = List.filter (\p -> keep p.item) entry.landmarks
+                        , farPieces = Just { split | pieces = List.filter (\( it, _ ) -> keep it) split.pieces }
+                        , studs = orElse (Maybe.andThen .studs meshEntry) entry.studs
+                    }
+
+                -- The plot the building leaves: its own again for a
+                -- player's building, a new one for a house.
+                withPlot =
+                    case ( builtPlotId s, ruinPlot s ) of
+                        ( Just plotId, _ ) ->
+                            IslandMesh.restorePlotMarker plotId cleared
+
+                        ( Nothing, Just plot ) ->
+                            IslandMesh.addPlot plot cleared
+
+                        ( Nothing, Nothing ) ->
+                            cleared
             in
-            ( Dict.insert s.island
-                { entry
-                    | items = List.filter keep entry.items
-                    , placed = List.filter (\p -> keep p.item) entry.placed
-                    , landmarks = List.filter (\p -> keep p.item) entry.landmarks
-                    , farPieces = Just { split | pieces = List.filter (\( it, _ ) -> keep it) split.pieces }
-                    , studs = orElse (Maybe.andThen .studs meshEntry) entry.studs
-                }
-                islands
+            ( Dict.insert s.island withPlot islands
             , baked
             )
 
@@ -843,7 +867,8 @@ type alias Rubble =
     }
 
 
-{-| The rubble of the fallen buildings, one heap each.
+{-| The rubble of the fallen buildings that leave no plot (`ruinPlot`,
+`builtPlotId`): the hub's landmarks, one heap each.
 -}
 rubble : State -> List Rubble
 rubble state =
@@ -851,9 +876,111 @@ rubble state =
         (\s ->
             case ( s.item, s.shape ) of
                 ( Just it, Round r ) ->
-                    Just { at = vec3 s.x s.base s.z, bearing = it.spot.bearing, size = 1.4 * r }
+                    if builtPlotId s == Nothing && ruinPlot s == Nothing then
+                        Just { at = vec3 s.x s.base s.z, bearing = it.spot.bearing, size = 1.4 * r }
+
+                    else
+                        Nothing
 
                 _ ->
                     Nothing
         )
         state.fallen
+
+
+
+-- PLOTS
+
+
+{-| The buildable plot a fallen building leaves where it stood: a house,
+the town hall or a barn (not the hub's landmarks, which stand on the hill
+as its monuments, nor a player's building, which leaves its own plot,
+`builtPlotId`). The plot is centred on the building's spot and faces its
+way; it is the largest pad (6 x 6 or 4 x 4 studs) inside the building's
+footprint (`Sails.IslandDecor`: a cottage, town house or stone house is
+4 x 4, a long house or tavern 6 x 4, a warehouse 6 x 6, the hall and a
+barn 8 x 6), so it lies on the flat ground the building stood on. Its id
+(`"ruin:<island>:<structure id>"`) comes from the voyage's structures, the
+same on every seat and on every run of the course.
+-}
+ruinPlot : Structure -> Maybe PlotPlan
+ruinPlot s =
+    let
+        side =
+            case s.kind of
+                Warehouse ->
+                    Just 6
+
+                TownHall ->
+                    Just 6
+
+                Barn ->
+                    Just 6
+
+                Cottage ->
+                    Just 4
+
+                TownHouse ->
+                    Just 4
+
+                LongHouse ->
+                    Just 4
+
+                Tavern ->
+                    Just 4
+
+                StoneHouse ->
+                    Just 4
+
+                _ ->
+                    Nothing
+    in
+    case ( s.item, side ) of
+        ( Just it, Just studs ) ->
+            Just
+                { id = "ruin:" ++ String.fromInt s.island ++ ":" ++ String.fromInt s.id
+                , island = s.island
+                , spot = it.spot
+                , widthStuds = studs
+                , depthStuds = studs
+                }
+
+        _ ->
+            Nothing
+
+
+{-| The plot a player's building (`BuiltPlot`) stands on, by its id, or
+Nothing for any other structure.
+-}
+builtPlotId : Structure -> Maybe String
+builtPlotId s =
+    case ( s.kind, s.item ) of
+        ( BuiltPlot, Just it ) ->
+            if String.startsWith "built:" it.prop then
+                Just (String.dropLeft (String.length "built:") it.prop)
+
+            else
+                Nothing
+
+        _ ->
+            Nothing
+
+
+{-| Bring down at once the standing buildings whose plot (`ruinPlot`) is
+among `plotIds`, as `recordHits` would: a resumed voyage
+(`Pages.Sail.restoreSnapshot`) with a player's building on such a plot
+gets the plot back to build on.
+-}
+razeForPlots : IslandPalette -> CourseMesh -> List String -> State -> State
+razeForPlots palette meshes plotIds state =
+    let
+        hits =
+            standing state
+                |> List.filter (\s -> Maybe.map (\plot -> List.member plot.id plotIds) (ruinPlot s) == Just True)
+                |> List.concatMap (\s -> List.repeat (hitsLeft state s) s.id)
+    in
+    if List.isEmpty hits then
+        state
+
+    else
+        Tuple.first (recordHits palette meshes hits state)

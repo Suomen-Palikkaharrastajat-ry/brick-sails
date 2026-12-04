@@ -16,6 +16,7 @@ module Sails.Editor exposing
     , partCategories
     , parts
     , plotBase
+    , plotBaseFor
     , plotBoundsCheck
     , plotPalette
     , plotPartCategories
@@ -446,29 +447,51 @@ isBasePlacement base placement =
 -}
 plotBase : Base
 plotBase =
+    plotBaseFor ( 6, 6 )
+
+
+{-| The locked foundation of a plot with this stud footprint: a 4 x 4 plate
+(3031) for a 4 x 4 plot (the plot a fallen cottage leaves,
+`Sails.Structures.ruinPlot`), else the 6 x 6 plate (3958) of `plotBase`.
+Every size shares the foundation submodel's name, so `isFoundation` knows
+them all.
+-}
+plotBaseFor : ( Int, Int ) -> Base
+plotBaseFor footprint =
     let
+        ( size, plate ) =
+            if footprint == ( 4, 4 ) then
+                ( "4x4", "3031.dat" )
+
+            else
+                ( "6x6", "3958.dat" )
+
+        spaced =
+            String.replace "x" " x " size
+
         ldrText =
             String.join "\n"
                 [ "0 FILE main.ldr"
-                , "0 Name: Plot 6x6"
+                , "0 Name: Plot " ++ size
                 , "1 16 0 0 0 1 0 0 0 1 0 0 0 1 plot-foundation.ldr"
                 , "0 NOFILE"
                 , "0 FILE plot-foundation.ldr"
-                , "0 Name: Plot Foundation 6x6"
-                , "1 71 0 0 0 1 0 0 0 1 0 0 0 1 3958.dat"
+                , "0 Name: Plot Foundation " ++ size
+                , "1 71 0 0 0 1 0 0 0 1 0 0 0 1 " ++ plate
                 , "0 NOFILE"
                 ]
     in
-    { id = "plot-6x6"
-    , nameEn = "Plot 6 x 6"
-    , nameFi = "Tontti 6 x 6"
+    { id = "plot-" ++ size
+    , nameEn = "Plot " ++ spaced
+    , nameFi = "Tontti " ++ spaced
     , submodel = "plot-foundation.ldr"
     , partCount = 1
     , document = Document.parse ldrText
     }
 
 
-{-| Whether a main-model placement is the locked 6x6 plot foundation submodel.
+{-| Whether a main-model placement is the locked plot foundation submodel
+(of any size, `plotBaseFor`).
 -}
 isFoundation : Placement -> Bool
 isFoundation placement =

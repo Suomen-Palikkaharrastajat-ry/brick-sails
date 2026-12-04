@@ -1,6 +1,6 @@
 module Sails.IslandDressing exposing
     ( IslandPlan, Item, Spot, Obstacle(..), PlotPlan
-    , plans, planIsland, plotItem, treeCap, grassBand, treeSpacing, isClear, smallPropRange
+    , plans, planIsland, plotItem, plotMarkerProp, isPlotMarker, treeCap, grassBand, treeSpacing, isClear, smallPropRange
     , propParity, landmarkSpot
     )
 
@@ -14,9 +14,10 @@ same islands (it looks at the docks of every route, not one seat's):
 
   - each harbour pier gets one small dockhouse (`Cottage`) on a flat
     `Studded` terrace beside the pier;
-  - `Hub` and `HarbourIsle` islands get 2–3 buildable `PlotPlan`s (and
-    `TreasureIsle` 0–1) on flat `Studded` cells in `grassBand`, marked with
-    `"dec:plot"` and reserved in `obstacles`;
+  - `Hub` and `HarbourIsle` islands get 2–3 buildable `PlotPlan`s and
+    `TreasureIsle` one where it has room (`placePlots`), on flat `Studded`
+    cells in `grassBand` clear of the chest and the land treasure's X,
+    marked with a pad (`plotItem`) and reserved in `obstacles`;
   - the trees grow in two or three seeded groves in the grass band
     (`grassBand`), Poisson style (darts kept at least `treeSpacing`, 3 m,
     apart), then a few loose trees, up to `treeCap` per island role, of the
@@ -32,7 +33,7 @@ look of the props into one mesh per island; `Sails.Render` draws the real
 bricks of the islands near the camera.
 
 @docs IslandPlan, Item, Spot, Obstacle, PlotPlan
-@docs plans, planIsland, plotItem, treeCap, grassBand, treeSpacing, isClear, smallPropRange
+@docs plans, planIsland, plotItem, plotMarkerProp, isPlotMarker, treeCap, grassBand, treeSpacing, isClear, smallPropRange
 @docs propParity, landmarkSpot
 
 -}
@@ -271,11 +272,43 @@ smallItem prop tint spot =
     { prop = prop, spot = spot, tint = tint, small = True, reach = 1.5, height = 1.2 }
 
 
-{-| The `"dec:plot"` dressing item for a `PlotPlan`.
+{-| The plot pad dressing item for a `PlotPlan` (`plotMarkerProp`): its
+reach is half the pad's side (2.1 m for 6 x 6 studs, 1.4 m for 4 x 4).
 -}
 plotItem : PlotPlan -> Item
 plotItem plot =
-    item "dec:plot" 16 2.1 0.28 plot.spot
+    let
+        prop =
+            plotMarkerProp plot
+
+        reach =
+            if prop == "dec:plot" then
+                2.1
+
+            else
+                1.4
+    in
+    item prop 16 reach 0.28 plot.spot
+
+
+{-| The prop of a plot's pad: `"dec:plot"` (a 6 x 6 plate) for the plots
+placed here, `"dec:plot:4x4"` (a 4 x 4 plate) for a 4 x 4 plot, as a fallen
+cottage leaves (`Sails.Structures.ruinPlot`).
+-}
+plotMarkerProp : PlotPlan -> String
+plotMarkerProp plot =
+    if plot.widthStuds == 4 && plot.depthStuds == 4 then
+        "dec:plot:4x4"
+
+    else
+        "dec:plot"
+
+
+{-| Whether a prop is a plot's pad (`plotMarkerProp`), of any size.
+-}
+isPlotMarker : String -> Bool
+isPlotMarker prop =
+    prop == "dec:plot" || String.startsWith "dec:plot:" prop
 
 
 {-| The dressing of the island at `index` in `arch.islands`.
@@ -405,14 +438,54 @@ planIsland arch index isl =
         ( dockhouses, seed1 ) =
             placeDockhouses look isl grid (dockCorridors ++ treasureObstacles ++ landmarkObstacles) docks seed0
 
-        ( plotRes, seed2 ) =
-            placePlots index isl grid (fixedObstacles ++ dockhouses.obstacles) dockhouses.occupied seed1
+        settled =
+            fixedObstacles ++ dockhouses.obstacles
+
+        -- The plots of a hub or harbour isle come before its trees. A
+        -- treasure isle's one plot goes in a gap between its few trees,
+        -- so its small grass band keeps the trees (and the land
+        -- treasure's X among them) it always had; with no gap wide
+        -- enough, the plot takes a spot of its own and the trees in its
+        -- way give way to it (none grows anywhere new).
+        ( earlyPlots, seed2 ) =
+            if isl.role == TreasureIsle then
+                ( { plots = [], obstacles = [] }, seed1 )
+
+            else
+                placePlots index isl grid settled dockhouses.occupied seed1
+
+        ( grown, seed3 ) =
+            placeTrees map isl grid (settled ++ earlyPlots.obstacles) seed2
+
+        ( plotRes, trees ) =
+            if isl.role == TreasureIsle then
+                let
+                    ( inGap, _ ) =
+                        placePlots index
+                            isl
+                            grid
+                            (settled ++ List.map (\( t, _ ) -> Disc { x = t.x, z = t.z, r = treeClearOfPlot }) grown)
+                            dockhouses.occupied
+                            seed3
+                in
+                if List.isEmpty inGap.plots then
+                    let
+                        ( first, _ ) =
+                            placePlots index isl grid settled dockhouses.occupied seed1
+
+                        clearOfPlots ( t, _ ) =
+                            List.all (\pl -> (t.x - pl.spot.x) ^ 2 + (t.z - pl.spot.z) ^ 2 >= treeClearOfPlot ^ 2) first.plots
+                    in
+                    ( first, List.filter clearOfPlots grown )
+
+                else
+                    ( inGap, grown )
+
+            else
+                ( earlyPlots, grown )
 
         obstacles =
-            fixedObstacles ++ dockhouses.obstacles ++ plotRes.obstacles
-
-        ( trees, seed3 ) =
-            placeTrees map isl grid obstacles seed2
+            settled ++ plotRes.obstacles
 
         ( rocks, seed4 ) =
             if dress.rocks && isl.role /= Skerry && isl.role /= TreasureIsle then
@@ -1015,9 +1088,20 @@ areStudCellsFlat isl grid expectedY cells =
 -- DOCKHOUSES & PLOTS
 
 
-plotHalfSize : ( Float, Float )
-plotHalfSize =
-    ( 60 * Scenery.metersPerLdu, 60 * Scenery.metersPerLdu )
+{-| How far (m) a treasure isle's plot, placed after its trees, keeps its
+centre from each tree's: as far as the trees keep from a large plot placed
+before them (its obstacle disc).
+-}
+treeClearOfPlot : Float
+treeClearOfPlot =
+    3.8
+
+
+{-| Half the side (m) of a square plot `side` studs across.
+-}
+plotHalfSize : Int -> ( Float, Float )
+plotHalfSize side =
+    ( toFloat side * 10 * Scenery.metersPerLdu, toFloat side * 10 * Scenery.metersPerLdu )
 
 
 {-| One small dockhouse (`Cottage`) near each distinct harbour pier on an
@@ -1123,7 +1207,11 @@ placeDockhouses look isl grid blocked docks seed0 =
 
 
 {-| Buildable 6 x 6 stud plots on flat `Studded` cells in `grassBand`: 2–3 on
-`Hub` and `HarbourIsle`, 0–1 on `TreasureIsle`, and 0 on `Skerry`.
+`Hub` and `HarbourIsle`, 1 on `TreasureIsle` and 0 on `Skerry`. A treasure
+isle too small for a 6 x 6 plot gets a 4 x 4 one where that fits (none on
+the very smallest). Every plot keeps clear of the `blocked` obstacles: the
+docks, the chest, the land treasure's X and the landmark (and, on a
+treasure isle, its trees, see `planIsland`).
 -}
 placePlots :
     Int
@@ -1144,7 +1232,7 @@ placePlots islandIndex isl grid blocked occupied0 seed0 =
                     Random.step (Random.int 2 3) seed0
 
                 TreasureIsle ->
-                    ( 0, seed0 )
+                    ( 1, seed0 )
 
                 Skerry ->
                     ( 0, seed0 )
@@ -1156,11 +1244,36 @@ placePlots islandIndex isl grid blocked occupied0 seed0 =
             else
                 ( [], seed1 )
 
-        stepDraw p ( plots, obs, occ ) =
+        -- A plot `side` studs square at the first fitting draw, while the
+        -- island still wants one.
+        stepDraw side p ( plots, obs, occ ) =
+            let
+                half =
+                    side // 2
+
+                -- How far (m) inside the grass band the plot's centre
+                -- keeps: half a large pad's side; a small pad only needs
+                -- its own cells flat (checked below), so its centre may
+                -- lie anywhere on the narrow band of a treasure isle.
+                margin =
+                    if side >= 6 then
+                        2.1
+
+                    else
+                        0
+
+                -- What the trees and other plots keep clear of.
+                keepOut =
+                    if side >= 6 then
+                        3.8
+
+                    else
+                        3.1
+            in
             if List.length plots >= targetCount then
                 ( plots, obs, occ )
 
-            else if not (inBand isl 2.1 p && isClear isl (blocked ++ obs) p) then
+            else if not (inBand isl margin p && isClear isl (blocked ++ obs) p) then
                 ( plots, obs, occ )
 
             else
@@ -1172,19 +1285,19 @@ placePlots islandIndex isl grid blocked occupied0 seed0 =
                         { x = Tuple.first p, y = 0, z = Tuple.second p, bearing = b }
 
                     plotCells spot =
-                        rectStudCells isl spot { x0 = -3, x1 = 3, z0 = -3, z1 = 3 }
+                        rectStudCells isl spot { x0 = -half, x1 = half, z0 = -half, z1 = half }
 
                     check spot =
                         let
                             cells =
                                 plotCells spot
                         in
-                        inBand isl 2.1 ( spot.x, spot.z )
+                        inBand isl margin ( spot.x, spot.z )
                             && isClear isl (blocked ++ obs) ( spot.x, spot.z )
                             && not (List.any (\c -> Set.member c occ) cells)
                             && areStudCellsFlat isl grid spot.y cells
                 in
-                case tryFindFlatSpotWith check "dec:plot" plotHalfSize isl grid raw of
+                case tryFindFlatSpotWith check "dec:plot" (plotHalfSize side) isl grid raw of
                     Just spot ->
                         let
                             cells =
@@ -1194,19 +1307,36 @@ placePlots islandIndex isl grid blocked occupied0 seed0 =
                                 { id = "plot:" ++ String.fromInt islandIndex ++ ":" ++ String.fromInt (List.length plots)
                                 , island = islandIndex
                                 , spot = spot
-                                , widthStuds = 6
-                                , depthStuds = 6
+                                , widthStuds = side
+                                , depthStuds = side
                                 }
                         in
                         ( plots ++ [ plot ]
-                        , Disc { x = spot.x, z = spot.z, r = 3.8 } :: obs
+                        , Disc { x = spot.x, z = spot.z, r = keepOut } :: obs
                         , List.foldl Set.insert occ cells
                         )
 
                     Nothing ->
                         ( plots, obs, occ )
 
+        large =
+            List.foldl (stepDraw 6) ( [], [], occupied0 ) draws
+
+        -- A treasure isle with no room for a large plot tries a small
+        -- one at the draws and then round the middle of its grass band.
+        ring =
+            let
+                ( rIn, rOut ) =
+                    grassBand isl
+            in
+            List.map (\k -> polar isl (15 * toFloat k) (0.5 * (rIn + rOut))) (List.range 0 23)
+
         ( finalPlots, plotObstacles, _ ) =
-            List.foldl stepDraw ( [], [], occupied0 ) draws
+            case ( isl.role, large ) of
+                ( TreasureIsle, ( [], _, _ ) ) ->
+                    List.foldl (stepDraw 4) large (draws ++ ring)
+
+                _ ->
+                    large
     in
     ( { plots = finalPlots, obstacles = plotObstacles }, seed2 )

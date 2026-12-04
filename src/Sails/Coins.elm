@@ -5,6 +5,7 @@ module Sails.Coins exposing
     , courseTargetWith
     , harbourDocked
     , lifetime
+    , peacefulSunk
     , pirateBoarded
     , pirateSunk
     , pop
@@ -22,6 +23,9 @@ of four sources, each worth a fixed number of coins (all of them here):
     boarders off, taking their purse (15). The hull still takes the knock.
   - `treasureChest`: the boat sails up to a treasure chest on an island (25).
   - `harbourDocked`: the boat docks at a harbour of the course (5).
+
+Sinking a peaceful ship is the one cost: `peacefulSunk` coins are taken
+from the purse (never below none).
 
 Time does not rank a run: the stars, the personal best and the leaderboard
 all count coins (`starRating`, `Sails.Records`). The time is still shown.
@@ -69,6 +73,13 @@ treasureChest =
 harbourDocked : Int
 harbourDocked =
     5
+
+
+{-| Coins taken from the purse for sinking a peaceful ship.
+-}
+peacefulSunk : Int
+peacefulSunk =
+    20
 
 
 {-| The coins of a full run of a course on a sea with this many hostile

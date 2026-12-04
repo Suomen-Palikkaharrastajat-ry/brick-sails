@@ -191,7 +191,7 @@ problems arch plan =
 -}
 catalogParts : List String
 catalogParts =
-    [ "3470.dat", "3471.dat", "2417.dat", "2423.dat", "32607.dat", "3742.dat", "30136.dat", "98283.dat", "60592.dat", "60593.dat", "60601.dat", "60602.dat", "87552.dat", "6182.dat", "3037.dat", "3038.dat", "3039.dat", "3045.dat", "3298.dat", "3942c.dat", "4589.dat", "3633.dat", "2489.dat", "2335.dat", "3957a.dat", "4070.dat", "3068b.dat", "87079.dat", "3941.dat", "3062b.dat", "3005.dat", "3004.dat", "3010.dat", "3009.dat", "3001.dat", "3003.dat", "3622.dat", "3024.dat", "3022.dat", "3023.dat", "3036.dat", "3008.dat", "15573.dat", "18674.dat", "32828.dat", "3937.dat", "3938.dat", "4032b.dat", "4733.dat", "59900.dat", "61252.dat", "6141.dat", "3958.dat" ]
+    [ "3470.dat", "3471.dat", "2417.dat", "2423.dat", "32607.dat", "3742.dat", "30136.dat", "98283.dat", "60592.dat", "60593.dat", "60601.dat", "60602.dat", "87552.dat", "6182.dat", "3037.dat", "3038.dat", "3039.dat", "3045.dat", "3298.dat", "3942c.dat", "4589.dat", "3633.dat", "2489.dat", "2335.dat", "3957a.dat", "4070.dat", "3068b.dat", "87079.dat", "3941.dat", "3062b.dat", "3005.dat", "3004.dat", "3010.dat", "3009.dat", "3001.dat", "3003.dat", "3622.dat", "3024.dat", "3022.dat", "3023.dat", "3036.dat", "3008.dat", "15573.dat", "18674.dat", "32828.dat", "3937.dat", "3938.dat", "4032b.dat", "4733.dat", "59900.dat", "61252.dat", "6141.dat", "3958.dat", "3031.dat" ]
 
 
 tileHalfLdu : String -> Maybe ( Float, Float )
@@ -345,7 +345,7 @@ suite =
                             |> Set.size
                 in
                 Expect.equal [ True, True, True, True ] (List.map (\b -> kindsOf b >= 2) [ Farmland, Boreal, Desert, Fell ])
-        , test "harbour and hub islands have 1 dockhouse per pier, 2–3 plots (0–1 on treasure), and no full procedural towns" <|
+        , test "harbour and hub islands have 1 dockhouse per pier, 2–3 plots (at most 1 on treasure), and no full procedural towns" <|
             \_ ->
                 let
                     bad =
@@ -370,7 +370,7 @@ suite =
                                                         List.length (List.filter (\it -> String.startsWith "dec:house:cottage" it.prop) p.items)
 
                                                     plotItems =
-                                                        List.length (List.filter (\it -> it.prop == "dec:plot") p.items)
+                                                        List.length (List.filter (\it -> Dressing.isPlotMarker it.prop) p.items)
 
                                                     plotCount =
                                                         List.length p.plots
@@ -405,6 +405,44 @@ suite =
                                 )
                 in
                 Expect.equal [] (List.take 10 bad)
+        , test "a treasure isle gets one plot where its grass has room, clear of its chest" <|
+            \_ ->
+                let
+                    treasurePlans =
+                        maps
+                            |> List.concatMap
+                                (\m ->
+                                    let
+                                        arch =
+                                            Archipelago.generate m
+
+                                        chests isl =
+                                            arch.routes
+                                                |> List.head
+                                                |> Maybe.map .treasures
+                                                |> Maybe.withDefault []
+                                                |> List.filter (\( t, _ ) -> t == isl)
+                                                |> List.map (\( _, b ) -> ( isl.x + 0.86 * isl.radius * sin (degrees b), isl.z + 0.86 * isl.radius * cos (degrees b) ))
+                                    in
+                                    Dressing.plans arch
+                                        |> List.filter (\p -> p.island.role == TreasureIsle)
+                                        |> List.map (\p -> ( p, chests p.island ))
+                                )
+
+                    withPlot =
+                        List.filter (\( p, _ ) -> List.length p.plots == 1) treasurePlans
+
+                    nearChest =
+                        withPlot
+                            |> List.concatMap (\( p, cs ) -> List.concatMap (\pl -> List.filter (\c -> dist ( pl.spot.x, pl.spot.z ) c < 4) cs) p.plots)
+                in
+                Expect.all
+                    [ \_ -> Expect.equal [] (List.filter (\( p, _ ) -> List.length p.plots > 1) treasurePlans)
+                    , \_ -> Expect.atLeast (List.length treasurePlans * 3 // 4) (List.length withPlot)
+                    , \_ -> Expect.equal [] nearChest
+                    , \_ -> Expect.equal True (List.all (\( p, _ ) -> List.all (\pl -> List.member pl.widthStuds [ 4, 6 ] && pl.widthStuds == pl.depthStuds) p.plots) treasurePlans)
+                    ]
+                    ()
         , test "plots sit on flat Studded cells and do not overlap trees, rocks, or each other" <|
             \_ ->
                 let

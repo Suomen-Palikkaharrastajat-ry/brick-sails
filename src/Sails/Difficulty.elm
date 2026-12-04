@@ -24,8 +24,10 @@ fourth world setting of the shipyard menu.
 
 A hostile ship fires at the boat, boards it and can be sunk. A peaceful one
 (see `Sails.Pirates.fleetWith`) sails a patrol circle like a hostile one and
-the boat bumps off it, but it never fires or boards, the cannons never aim
-at it and a cannon ball passes it by: it cannot be sunk, so it wins no coins.
+the boat bumps off it, but it never fires or boards, even when shot at. The
+player's cannon balls can sink it as they sink a hostile one, but sinking it
+costs coins (`Sails.Coins.peacefulSunk`) and it does not count as a ship sunk; the cannons aim at it only as at a
+building, when no hostile ship is in range (`Pages.Sail`).
 
 The setting is the player's own: it is not part of the map code, the dice
 of the world leaves it as it is, and in a room every player sails with

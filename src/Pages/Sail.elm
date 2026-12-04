@@ -29,9 +29,15 @@ pirate wins coins (`Sails.Coins`).
 How many other ships sail the sea, and whether they are hostile, is the
 menu's sea setting (`setDifficulty`, `Sails.Difficulty`): the hostile ships
 (`pirates`) board, fire and can be sunk; the peaceful ones (`traffic`) only
-sail their circles, and the boat bumps off them. The coin target counts only
-the hostile ships to sink (`coinTarget`), and the setting holds through a
-restart and the room host's start.
+sail their circles, and the boat bumps off them. A peaceful ship can be shot
+and sunk too, after as many hits as a pirate (`Pirates.hitsToSink`), and
+comes back as a pirate does (`Pirates.respawnSeconds`), but sinking it costs
+coins (`Coins.peacefulSunk`) and it does not count as a ship sunk; it never fires back. The cannons aim at it
+only as they aim at a building: with no hostile ship in range, when it is the
+nearest target. As with the pirates, each seat sinks its own: nothing of it
+is sent to the room. The coin target counts only the hostile ships to sink
+(`coinTarget`), and the setting holds through a restart and the room host's
+start.
 
 In an online room the players are one crew (`Sails.Crew`): the host's start
 puts every ship, the host's too, back on the start line, cannons never aim at
@@ -166,9 +172,14 @@ type alias SailModel =
       difficulty : Difficulty
     , pirates : List Pirate
     , -- The peaceful ships (`Sails.Pirates.fleetWith`): they patrol and the
-      -- boat bumps off them, but they never fire or board, are never aimed
-      -- at and cannot be hit or sunk. Empty on the default sea.
+      -- boat bumps off them, but they never fire or board. The player's
+      -- balls can sink them (their hits in `pirateHits`, by slot), for no
+      -- coins. Empty on the default sea.
       traffic : List Pirate
+    , -- The peaceful ships sunk (by id) and when each may sail again, as
+      -- `piratesSunk` and `pirateRespawnAt` for the pirates.
+      trafficSunk : List Int
+    , trafficRespawnAt : Dict Int Float
     , piratesSunk : List Int
     , pirateHits : Dict Int Int
     , pirateRespawnAt : Dict Int Float
@@ -544,6 +555,8 @@ initSailWith cachedIslands language boat baseCourse audioMuted maybeMulti tilt w
     , difficulty = Difficulty.default
     , pirates = Pirates.fleet (pirateSeed course maybeMulti 0) course
     , traffic = []
+    , trafficSunk = []
+    , trafficRespawnAt = Dict.empty
     , piratesSunk = []
     , pirateHits = Dict.empty
     , pirateRespawnAt = Dict.empty
@@ -645,6 +658,10 @@ the hull health to `Hull.maxHealth`.
 A snapshot of another course leaves the model as it is. The pirates, the
 meshes and the camera are not part of the snapshot and stay as they are, and
 so does the sea, unless the snapshot names another difficulty (`setDifficulty`).
+The buildings shot down are not saved either and stand again, except where
+the player built on the plot one left (`Structures.ruinPlot`): that building
+is down again (`Structures.razeForPlots`), so the saved one has its plot
+(`Main` builds them onto their plots after this).
 -}
 restoreSnapshot : VoyageSnapshot -> SailModel -> SailModel
 restoreSnapshot snapshot model =
@@ -704,6 +721,21 @@ restoreSnapshot snapshot model =
                                 )
                             |> Dict.fromList
                 }
+                    |> withRuinPlots
+
+            withRuinPlots m =
+                let
+                    structures =
+                        Structures.razeForPlots (World.islandPalette m.course.map) m.islandMeshes (Dict.keys m.builtPlots) m.structures
+                in
+                if List.length structures.fallen == List.length m.structures.fallen then
+                    m
+
+                else
+                    { m
+                        | structures = structures
+                        , islandMeshes = Structures.islandsFor structures m.islandMeshes
+                    }
         in
         if snapshot.difficulty == model.difficulty then
             restored
@@ -996,14 +1028,16 @@ aimPoints model =
 
 
 {-| What the cannons choose among (`Sails.Structures.cannonTargets`): the
-foes of `aimPoints` while one is in range, else those and the structures in
-range: the buildings and town piers still standing and the harbours' piers.
+foes of `aimPoints` while one is in range, else those and the other targets
+in range: the peaceful ships afloat, the buildings and town piers still
+standing and the harbours' piers.
 -}
 cannonTargets : SailModel -> List Vec3
 cannonTargets model =
     Structures.cannonTargets model.state.position
         (aimPoints model)
-        (Structures.pierAims Nothing (Harbours.intactFrom model.harbourDamage model.harbourFootprints)
+        (List.map (Tuple.second >> .position) (trafficNow model)
+            ++ Structures.pierAims Nothing (Harbours.intactFrom model.harbourDamage model.harbourFootprints)
             ++ List.map Structures.aimPoint (Structures.standing model.structures)
         )
 
@@ -1017,12 +1051,13 @@ afloatPirates model =
         |> List.map (\p -> ( p, onTheWaves model (Pirates.stateAt model.simTime p) ))
 
 
-{-| The peaceful ships (`traffic`), with where they are now. They are never
-sunk, so they are all afloat.
+{-| The peaceful ships (`traffic`) still afloat, with where they are now.
 -}
 trafficNow : SailModel -> List ( Pirate, SailingState )
 trafficNow model =
-    List.map (\p -> ( p, onTheWaves model (Pirates.stateAt model.simTime p) )) model.traffic
+    model.traffic
+        |> List.filter (\p -> not (List.member p.id model.trafficSunk))
+        |> List.map (\p -> ( p, onTheWaves model (Pirates.stateAt model.simTime p) ))
 
 
 {-| A pirate lifted onto the swell at its place.
@@ -1825,7 +1860,7 @@ updateVoyage msg model =
         RestartCourse ->
             let
                 cachedMeshes =
-                    if Dict.isEmpty model.builtPlots then
+                    if Dict.isEmpty model.builtPlots && List.isEmpty model.structures.fallen then
                         Just model.islandMeshes
 
                     else
@@ -2462,8 +2497,13 @@ tick dt model =
             remotePlayers model
                 |> List.map (\rp -> { slot = rp.slot, position = rp.position, radius = shipHitRadius })
 
+        -- The peaceful ships afloat this frame: the boat's balls hit and
+        -- sink them as they do the pirates.
+        trafficAfloat =
+            trafficNow { model | simTime = time }
+
         shipsToCheck =
-            List.map (\( p, ps ) -> { slot = Pirates.shipSlot p.id, position = ps.position, radius = Pirates.hitRadius p.kind }) piratesNow
+            List.map (\( p, ps ) -> { slot = Pirates.shipSlot p.id, position = ps.position, radius = Pirates.hitRadius p.kind }) (piratesNow ++ trafficAfloat)
                 ++ ghostTargets
                 ++ remoteTargets
 
@@ -2544,7 +2584,7 @@ tick dt model =
                             standingStructures
                    )
                 |> shipDamageMarks
-                    { pirates = piratesNow
+                    { pirates = piratesNow ++ trafficAfloat
                     , pirateHits = pirateHitsNow
                     , ghost = model.ghostShip
                     , remotes = remotePlayers model
@@ -2563,7 +2603,9 @@ tick dt model =
                 model.pirateHits
                 pirateSlotsHit
 
-        sunkNow =
+        -- The ships (pirates or peaceful ones) whose count reached
+        -- `Pirates.hitsToSink` this frame.
+        sunkAmong ships =
             List.filter
                 (\( p, _ ) ->
                     let
@@ -2574,19 +2616,34 @@ tick dt model =
                         && (Dict.get slot pirateHitsNow |> Maybe.withDefault 0)
                         >= Pirates.hitsToSink
                 )
-                piratesNow
+                ships
 
-        respawnScheduled =
+        sunkNow =
+            sunkAmong piratesNow
+
+        -- Peaceful ships sunk this frame: they cost coins (`Coins.peacefulSunk`),
+        -- are not counted as ships sunk, and never carry a standard.
+        trafficSunkNow =
+            sunkAmong trafficAfloat
+
+        scheduleRespawn sunk schedule =
             List.foldl
                 (\( p, _ ) acc -> Dict.insert p.id (time + Pirates.respawnSeconds) acc)
-                model.pirateRespawnAt
-                sunkNow
+                schedule
+                sunk
 
-        respawnedIds =
-            model.pirates
+        respawnScheduled =
+            scheduleRespawn sunkNow model.pirateRespawnAt
+
+        trafficRespawnScheduled =
+            scheduleRespawn trafficSunkNow model.trafficRespawnAt
+
+        -- The sunk ships whose time is up, once the boat is 50 m off.
+        respawnedFrom schedule ships =
+            ships
                 |> List.filterMap
                     (\p ->
-                        case Dict.get p.id respawnScheduled of
+                        case Dict.get p.id schedule of
                             Just readyAt ->
                                 if time >= readyAt then
                                     let
@@ -2612,6 +2669,12 @@ tick dt model =
                                 Nothing
                     )
 
+        respawnedIds =
+            respawnedFrom respawnScheduled model.pirates
+
+        trafficRespawnedIds =
+            respawnedFrom trafficRespawnScheduled model.traffic
+
         piratesSunkAfter =
             (model.piratesSunk ++ List.map (Tuple.first >> .id) sunkNow)
                 |> List.filter (\id -> not (List.member id respawnedIds))
@@ -2619,8 +2682,15 @@ tick dt model =
         pirateRespawnAtAfter =
             List.foldl Dict.remove respawnScheduled respawnedIds
 
+        trafficSunkAfter =
+            (model.trafficSunk ++ List.map (Tuple.first >> .id) trafficSunkNow)
+                |> List.filter (\id -> not (List.member id trafficRespawnedIds))
+
+        trafficRespawnAtAfter =
+            List.foldl Dict.remove trafficRespawnScheduled trafficRespawnedIds
+
         pirateHitsAfter =
-            List.foldl (\id acc -> Dict.remove (Pirates.shipSlot id) acc) pirateHitsNow respawnedIds
+            List.foldl (\id acc -> Dict.remove (Pirates.shipSlot id) acc) pirateHitsNow (respawnedIds ++ trafficRespawnedIds)
 
         ( updatedGhostShip, ghostAppeared, ghostBanished ) =
             GhostShip.step time model.weather pirateSlotsHit model.ghostShip
@@ -2840,11 +2910,14 @@ tick dt model =
         treasureCoins =
             Coins.treasureChest * List.length treasure
 
+        peacefulCost =
+            Coins.peacefulSunk * List.length trafficSunkNow
+
         seaScored =
             { progressAfterHarbours
                 | shipsSunk = progressAfterHarbours.shipsSunk + countedHits
                 , treasureFound = progressAfterHarbours.treasureFound ++ List.map .id treasure
-                , coins = progressAfterHarbours.coins + sunkCoins + boardingCoins + treasureCoins
+                , coins = max 0 (progressAfterHarbours.coins + sunkCoins + boardingCoins + treasureCoins - peacefulCost)
             }
 
         -- The land party on foot digs up an X it walks onto: the party's
@@ -2935,11 +3008,14 @@ tick dt model =
                         Just ( T.factionBoardingToast pirate.faction model.language ++ " " ++ T.coinsGained model.language boardingCoins, 1.4 )
 
                     Nothing ->
-                        case sunkNow of
-                            ( sunkPirate, _ ) :: _ ->
+                        case ( sunkNow, trafficSunkNow ) of
+                            ( ( sunkPirate, _ ) :: _, _ ) ->
                                 Just ( T.factionSunkToast sunkPirate.faction model.language ++ " " ++ T.coinsGained model.language sunkCoins, 1.4 )
 
-                            [] ->
+                            ( [], _ :: _ ) ->
+                                Just ( T.peacefulSunkToast model.language Coins.peacefulSunk, 1.6 )
+
+                            ( [], [] ) ->
                                 if knocked then
                                     Just ( T.hullDamagedToast model.language (Hull.percent repairedHull), 1.2 )
 
@@ -3021,7 +3097,7 @@ tick dt model =
             -- balls struck within earshot (`combatHearingRange`): the
             -- biggest event speaks (a ship sunk over a pier smashed over a
             -- mere hit), and a splash only when nothing was hit.
-            , if not (List.isEmpty sunkNow) then
+            , if not (List.isEmpty sunkNow && List.isEmpty trafficSunkNow) then
                 sfx Sound.ShipSunk
 
               else if not (List.isEmpty smashedHarbours) || List.any heardFall fallen.structures then
@@ -3295,6 +3371,8 @@ tick dt model =
         , piratesSunk = piratesSunkAfter
         , pirateHits = pirateHitsAfter
         , pirateRespawnAt = pirateRespawnAtAfter
+        , trafficSunk = trafficSunkAfter
+        , trafficRespawnAt = trafficRespawnAtAfter
         , standards = regalia.standards
         , pirateCooldown =
             if boarding then
@@ -3321,7 +3399,7 @@ tick dt model =
                 0
         , debris =
             debris
-                ++ List.concatMap (\( p, ps ) -> Wreck.breakUp (pirateWreck p) ps) sunkNow
+                ++ List.concatMap (\( p, ps ) -> Wreck.breakUp (pirateWreck p) ps) (sunkNow ++ trafficSunkNow)
                 ++ pierDebris
                 ++ townPierDebris
                 ++ ghostDebris
@@ -3337,6 +3415,12 @@ tick dt model =
 
             else
                 Structures.islandsFor structures model.islandMeshes
+
+        -- A player's building shot down leaves its plot empty
+        -- (`Structures.builtPlotId`): it is no longer built, so it can be
+        -- built on afresh (at the full brick price) and is not saved.
+        , builtPlots =
+            List.foldl Dict.remove model.builtPlots (List.filterMap Structures.builtPlotId fallen.structures)
         , damageMarks = damageMarks
         , landParty = landParty
         , band = band

@@ -201,7 +201,7 @@ propDetailOptions name =
         , trackInherit = True
         , studs = Geometry.BoxStuds
         , includeHollows = False
-        , includeLines = name == "dec:plot" || Structures.kindOfProp name /= Nothing
+        , includeLines = IslandDressing.isPlotMarker name || Structures.kindOfProp name /= Nothing
         , includeConditionals = False
         }
 
@@ -1578,8 +1578,14 @@ islandEntities inView ctx pv draw props _ islandMeshes =
                             entry.placed
                                 |> List.filterMap
                                     (\p ->
-                                        if p.item.prop == "dec:plot" && p.customProp == Nothing && inView p.centre (max p.radius 3.2) then
-                                            Just (ocean ctx (Mat4.makeTranslate3 p.item.spot.x (p.item.spot.y + 0.08) p.item.spot.z |> Mat4.scale3 2.85 1 2.85) (vec3 0.18 0.88 0.52) ringMesh)
+                                        if IslandDressing.isPlotMarker p.item.prop && p.customProp == Nothing && inView p.centre (max p.radius 3.2) then
+                                            let
+                                                -- 2.85 m round a 6 x 6 pad (reach 2.1 m), as much
+                                                -- wider than a smaller pad.
+                                                ring =
+                                                    2.85 * p.item.reach / 2.1
+                                            in
+                                            Just (ocean ctx (Mat4.makeTranslate3 p.item.spot.x (p.item.spot.y + 0.08) p.item.spot.z |> Mat4.scale3 ring 1 ring) (vec3 0.18 0.88 0.52) ringMesh)
 
                                         else
                                             Nothing

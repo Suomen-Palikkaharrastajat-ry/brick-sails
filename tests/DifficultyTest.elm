@@ -3,11 +3,13 @@ module DifficultyTest exposing (suite)
 {-| The sea setting of the shipyard menu (`Sails.Difficulty`): how many
 hostile and peaceful ships each of its four settings puts out, that the
 default is the full hostile fleet the game always had, that an empty sea
-and a peaceful one sail without trouble (nothing to board, fire, sink or
-count), and that the setting reaches the voyage from the menu and stays
-through a restart and the way back to the menu.
+and a peaceful one sail without trouble (nothing boards or fires; a
+peaceful ship can be sunk, which costs coins and counts no ship sunk), and
+that the setting reaches the voyage from the menu and stays through a
+restart and the way back to the menu.
 -}
 
+import Dict
 import Expect
 import Game.MapParams as MapParams
 import Game.Multiplayer as Multiplayer exposing (Role(..), RoomState, RoomStatus(..))
@@ -22,7 +24,7 @@ import Sails.Difficulty as Difficulty exposing (Difficulty(..))
 import Sails.GhostShip as GhostShip
 import Sails.I18n as T
 import Sails.Pirates as Pirates exposing (Pirate)
-import Sails.Types exposing (Course)
+import Sails.Types exposing (Course, CourseProgress)
 import Test exposing (Test, describe, test)
 
 
@@ -63,6 +65,11 @@ frame =
 step : SailModel -> SailModel
 step m =
     Tuple.first (Sail.update (Tick (frame * 1000)) m)
+
+
+withCoins : Int -> CourseProgress -> CourseProgress
+withCoins n progress =
+    { progress | coins = n }
 
 
 steps : Int -> SailModel -> SailModel
@@ -327,19 +334,79 @@ suite =
 
                         [] ->
                             Expect.fail "no peaceful ships"
-            , test "a cannon ball cannot sink a peaceful ship or win coins off it" <|
+            , test "the boat's balls sink a peaceful ship as a pirate, at a cost of coins and no ship counted" <|
                 \_ ->
                     case (voyageOn FriendlyNpcs).traffic of
                         p :: _ ->
                             let
                                 m =
                                     steps 200 (voyageOn FriendlyNpcs)
+                                        |> (\s -> { s | progress = withCoins 100 s.progress })
+
+                                shotAt n =
+                                    List.foldl (\_ x -> step (ballOnto p x)) m (List.range 1 n)
+
+                                almost =
+                                    shotAt (Pirates.hitsToSink - 1)
 
                                 hit =
-                                    List.foldl (\_ x -> step (ballOnto p x)) m (List.range 1 (Pirates.hitsToSink + 1))
+                                    shotAt Pirates.hitsToSink
                             in
-                            Expect.equal ( ( [], 0 ), ( 2, m.progress.coins ) )
-                                ( ( hit.piratesSunk, hit.progress.shipsSunk ), ( List.length hit.traffic, hit.progress.coins ) )
+                            Expect.all
+                                [ \_ -> Expect.equal [] almost.trafficSunk
+                                , \_ -> Expect.equal [ p.id ] hit.trafficSunk
+                                , \_ -> Expect.equal ( [], 0 ) ( hit.piratesSunk, hit.progress.shipsSunk )
+                                , \_ -> Expect.equal ( 2, 80 ) ( List.length hit.traffic, hit.progress.coins )
+                                , \_ -> Expect.equal (Just (T.peacefulSunkToast En 20)) (Maybe.map Tuple.first hit.toast)
+                                , \_ -> Expect.equal True (Dict.member p.id hit.trafficRespawnAt)
+                                , \_ -> Expect.atLeast 1 (List.length hit.debris)
+                                ]
+                                ()
+
+                        [] ->
+                            Expect.fail "no peaceful ships"
+            , test "a peaceful ship sunk is gone: no more hits on it, and the boat no longer bumps it" <|
+                \_ ->
+                    case (voyageOn FriendlyNpcs).traffic of
+                        p :: _ ->
+                            let
+                                sunk =
+                                    List.foldl (\_ x -> step (ballOnto p x)) (steps 200 (voyageOn FriendlyNpcs)) (List.range 1 Pirates.hitsToSink)
+
+                                again =
+                                    step (ballOnto p sunk)
+                            in
+                            Expect.equal ( 1, Dict.get (Pirates.shipSlot p.id) sunk.pirateHits ) ( List.length again.cannonballs, Dict.get (Pirates.shipSlot p.id) again.pirateHits )
+
+                        [] ->
+                            Expect.fail "no peaceful ships"
+            , test "a peaceful ship shot at still never fires back" <|
+                \_ ->
+                    case (voyageOn FriendlyNpcs).traffic of
+                        p :: _ ->
+                            let
+                                shotOnce =
+                                    step (ballOnto p (moveOnto p (steps 200 (voyageOn FriendlyNpcs))))
+
+                                ( _, shotFrames ) =
+                                    List.foldl
+                                        (\_ ( x, n ) ->
+                                            let
+                                                y =
+                                                    step (moveOnto p x)
+                                            in
+                                            ( y
+                                            , if List.any (\b -> b.sourceSlot >= Pirates.shipSlot 0) y.cannonballs then
+                                                n + 1
+
+                                              else
+                                                n
+                                            )
+                                        )
+                                        ( shotOnce, 0 )
+                                        (List.range 1 600)
+                            in
+                            Expect.equal 0 shotFrames
 
                         [] ->
                             Expect.fail "no peaceful ships"
