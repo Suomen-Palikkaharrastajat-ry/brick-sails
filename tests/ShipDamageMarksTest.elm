@@ -285,7 +285,7 @@ suite =
 
                     [] ->
                         Expect.fail "no pirates"
-        , test "a peaceful ship is never shot: no bar, no hits" <|
+        , test "a peaceful ship takes the hit as a pirate does: a bar and a hit counted" <|
             \_ ->
                 let
                     m0 =
@@ -295,9 +295,9 @@ suite =
                     p :: _ ->
                         shoot [ ball 1 900 (Vec3.add (pirateAt m0 p) (vec3 0 1.5 0)) ] m0
                             |> Expect.all
-                                [ \m -> Expect.equal [] (List.filter (\( key, _, _ ) -> String.startsWith "ship:" key) (marks m))
-                                , \m -> Expect.equal Dict.empty m.pirateHits
-                                , \m -> Expect.equal 1 (List.length m.cannonballs)
+                                [ \m -> Expect.equal [ ( "ship:" ++ String.fromInt (Pirates.shipSlot p.id), Pirates.hitsToSink - 1, Pirates.hitsToSink ) ] (List.filter (\( key, _, _ ) -> String.startsWith "ship:" key) (marks m))
+                                , \m -> Expect.equal (Dict.fromList [ ( Pirates.shipSlot p.id, 1 ) ]) m.pirateHits
+                                , \m -> Expect.equal [] (List.filter (\b -> b.id == 900) m.cannonballs)
                                 ]
 
                     [] ->

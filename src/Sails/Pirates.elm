@@ -56,9 +56,11 @@ fast all come from a seed.
 
 A sea set to fewer ships (`Sails.Difficulty`) places the first ships of the
 same order (`fleetWith`), some of them peaceful: a peaceful ship patrols and
-is bumped off as a hostile one, but it never boards or fires, and the
-boat's cannons neither aim at it nor hit it (`Pages.Sail` keeps the two
-apart). It sails under `peacefulTint` sails.
+is bumped off as a hostile one, but it never boards or fires. The boat's
+cannon balls hit and sink it after `hitsToSink` hits, as a hostile one, and
+it costs the boat coins (`Coins.peacefulSunk`); it counts as no ship sunk
+(`Pages.Sail` keeps the two apart). It sails under `peacefulTint`
+sails.
 
 -}
 

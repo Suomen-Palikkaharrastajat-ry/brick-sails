@@ -500,6 +500,14 @@ plotMarker =
     [ put 71 ( 0, -8, 0 ) "3958.dat" ]
 
 
+{-| The pad of a 4 x 4 plot (a fallen cottage's, `Sails.Structures.ruinPlot`):
+a 4 x 4 plate in the same grey as the 6 x 6 pad.
+-}
+smallPlotMarker : List Brick
+smallPlotMarker =
+    [ put 71 ( 0, -8, 0 ) "3031.dat" ]
+
+
 
 -- HOUSES
 
@@ -1129,6 +1137,7 @@ sourcesFor snow =
            , model "dec:tile" pathTile
            , model "dec:fence" fence
            , model "dec:plot" plotMarker
+           , model "dec:plot:4x4" smallPlotMarker
            , model "dec:lighthouse" lighthouse
            , model "dec:cairn" cairn
            ]
@@ -1269,6 +1278,9 @@ proxyOf name =
 
         [ "dec", "plot" ] ->
             [ box 71 ( 0, lu 8 ) ( lu 120, lu 120 ) 0 ]
+
+        [ "dec", "plot", "4x4" ] ->
+            [ box 71 ( 0, lu 8 ) ( lu 80, lu 80 ) 0 ]
 
         [ "rock" ] ->
             [ box 72 ( 0, lu 24 ) ( lu 80, lu 40 ) 0

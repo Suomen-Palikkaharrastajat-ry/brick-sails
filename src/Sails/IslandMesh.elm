@@ -4,6 +4,7 @@ module Sails.IslandMesh exposing
     , IslandMeshes
     , IslandVertex
     , Placed
+    , addPlot
     , applyBuiltPlot
     , build
     , builtPlotItem
@@ -464,7 +465,7 @@ findPlot plotId entry =
 
 isPlotMarkerFor : PlotPlan -> Item -> Bool
 isPlotMarkerFor plot it =
-    it.prop == "dec:plot" && it.spot == plot.spot
+    Dressing.isPlotMarker it.prop && it.spot == plot.spot
 
 
 isBuiltFor : String -> Item -> Bool
@@ -508,11 +509,11 @@ restorePlotMarker plotId entry =
                     Dressing.plotItem plot
 
                 propNames =
-                    if List.member "dec:plot" entry.propNames then
+                    if List.member marker.prop entry.propNames then
                         entry.propNames
 
                     else
-                        "dec:plot" :: entry.propNames
+                        marker.prop :: entry.propNames
             in
             { entry
                 | items = List.filter keep entry.items ++ [ marker ]
@@ -523,6 +524,23 @@ restorePlotMarker plotId entry =
 
         Nothing ->
             entry
+
+
+{-| Add a new buildable plot to an island (once: a plot it already has is
+only shown empty again), with its empty pad (`restorePlotMarker`): the plot
+a fallen building leaves (`Sails.Structures.ruinPlot`).
+-}
+addPlot : PlotPlan -> IslandMeshes -> IslandMeshes
+addPlot plot entry =
+    let
+        plots =
+            if List.any (\p -> p.id == plot.id) entry.plots then
+                entry.plots
+
+            else
+                entry.plots ++ [ plot ]
+    in
+    restorePlotMarker plot.id { entry | plots = plots }
 
 
 {-| Replace the `"dec:plot"` marker for `plotId` with the compiled `PropModel`

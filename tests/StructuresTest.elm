@@ -3,7 +3,9 @@ module StructuresTest exposing (suite)
 {-| Buildings and piers that can be shot down (`Sails.Structures`): the
 durability table, cannon balls wearing a structure down until it falls and
 leaves its island's dressing (or, for a town pier, bursts into bricks), the
-patrol ships' balls hitting buildings only, and the cannons choosing a
+patrol ships' balls hitting buildings only, a fallen house leaving an empty
+plot and a player's building shot down leaving its plot empty again (both
+to be built on, and saved with the voyage as built), and the cannons choosing a
 structure in range only while no ship is (the player's built cannons with a
 raised lob onto a building up on an island, the patrol ships at the
 nearest rival building in their reach).
@@ -13,11 +15,13 @@ import Dict
 import Expect
 import Game.BrickProps as BrickProps
 import I18n exposing (Language(..))
+import LDraw.Document as Document
 import Math.Vector3 as Vec3 exposing (Vec3, vec3)
 import Pages.Sail as Sail exposing (SailModel, SailMsg(..))
 import Sails.Archipelago as Archipelago
 import Sails.Boats as Boats
 import Sails.Harbours as Harbours
+import Sails.IslandDressing as Dressing exposing (PlotPlan)
 import Sails.IslandMesh as IslandMesh
 import Sails.Physics as Physics
 import Sails.Pirates as Pirates exposing (ShipKind(..))
@@ -86,6 +90,75 @@ starboardGun =
     { position = vec3 1.2 1.1 0.4, side = 1, direction = vec3 1 0 0 }
 
 
+dummyProp : BrickProps.PropModel
+dummyProp =
+    BrickProps.buildWith BrickProps.defaultDetailOptions "" Dict.empty
+
+
+emptyBuild : Sail.BuiltPlot
+emptyBuild =
+    { doc = Document.parse "", ldraw = "", brickCount = 0 }
+
+
+plotsOf : SailModel -> List PlotPlan
+plotsOf m =
+    List.concatMap .plots m.islandMeshes
+
+
+{-| The standing player's building on a plot.
+-}
+builtOn : PlotPlan -> SailModel -> Maybe Structure
+builtOn plot m =
+    Structures.standing m.structures
+        |> List.filter (\s -> Structures.builtPlotId s == Just plot.id)
+        |> List.head
+
+
+{-| Whether a plot's empty pad is in its island's dressing.
+-}
+padShown : PlotPlan -> SailModel -> Bool
+padShown plot m =
+    List.drop plot.island m.islandMeshes
+        |> List.head
+        |> Maybe.map (\e -> List.member (Dressing.plotItem plot) e.items && List.any (\p -> p.item == Dressing.plotItem plot) e.placed)
+        |> Maybe.withDefault False
+
+
+{-| Build on a plot, shoot the building down and build on the plot again.
+-}
+buildShootRebuild : PlotPlan -> SailModel -> Expect.Expectation
+buildShootRebuild plot m0 =
+    let
+        built =
+            Sail.applyBuiltPlot plot emptyBuild dummyProp m0
+    in
+    case builtOn plot built of
+        Just b ->
+            let
+                razed =
+                    shell 1 (Structures.durability BuiltPlot) b built
+
+                rebuilt =
+                    Sail.applyBuiltPlot plot emptyBuild dummyProp razed
+
+                builtItems m =
+                    List.drop plot.island m.islandMeshes
+                        |> List.head
+                        |> Maybe.map (.items >> List.filter (\it -> it.prop == "built:" ++ plot.id) >> List.length)
+            in
+            Expect.all
+                [ \_ -> Expect.equal ( True, False, Just 1 ) ( Dict.member plot.id built.builtPlots, padShown plot built, builtItems built )
+                , \_ -> Expect.equal ( False, True, Just 0 ) ( Dict.member plot.id razed.builtPlots, padShown plot razed, builtItems razed )
+                , \_ -> Expect.equal ( True, [] ) ( List.member plot (plotsOf razed), List.filter (\r -> Vec3.getX r.at == plot.spot.x && Vec3.getZ r.at == plot.spot.z) (Structures.rubble razed.structures) )
+                , \_ -> Expect.equal ( True, False, Just 1 ) ( Dict.member plot.id rebuilt.builtPlots, padShown plot rebuilt, builtItems rebuilt )
+                , \_ -> Expect.notEqual Nothing (builtOn plot rebuilt)
+                ]
+                ()
+
+        Nothing ->
+            Expect.fail "no building on the plot"
+
+
 suite : Test
 suite =
     describe "Sails.Structures"
@@ -148,7 +221,7 @@ suite =
 
                         Nothing ->
                             Expect.fail "no dockhouse"
-            , test "at its durability a building falls: out of the dressing, rubble in its place" <|
+            , test "at its durability a building falls: out of the dressing, an empty plot in its place" <|
                 \_ ->
                     case firstOf Cottage fresh of
                         Just s ->
@@ -173,7 +246,10 @@ suite =
                                 , \_ -> Expect.equal True (stillDressed almost)
                                 , \_ -> Expect.equal True (Structures.isDestroyed down.structures s)
                                 , \_ -> Expect.equal False (stillDressed down)
-                                , \_ -> Expect.equal 1 (List.length (Structures.rubble down.structures))
+                                , \_ -> Expect.equal 0 (List.length (Structures.rubble down.structures))
+                                , \_ ->
+                                    Expect.equal (Maybe.map (\pl -> [ pl.id ]) (Structures.ruinPlot s))
+                                        (islandOf down |> Maybe.map (.plots >> List.map .id >> List.filter (String.startsWith "ruin:")))
                                 , \_ -> Expect.equal False (List.member s (Structures.standing down.structures))
                                 , \_ -> Expect.equal True (stillDressed fresh)
                                 ]
@@ -218,15 +294,23 @@ suite =
 
                                 pieceItems m =
                                     islandOf m |> Maybe.andThen .farPieces |> Maybe.map (\p -> List.map Tuple.first p.pieces)
+
+                                -- The empty pads the fallen houses leave
+                                -- (none for a landmark, which leaves rubble).
+                                pads =
+                                    List.filterMap Structures.ruinPlot [ a, b ] |> List.map Dressing.plotItem
+
+                                rubbleKinds =
+                                    List.filter (\x -> Structures.ruinPlot x == Nothing) [ a, b ]
                             in
                             Expect.all
                                 [ \_ -> Expect.equal 1 one.structures.farBakes
                                 , \_ -> Expect.equal 1 two.structures.farBakes
                                 , \_ -> Expect.equal (Just standingPieces) (pieceItems two)
-                                , \_ -> Expect.equal (Maybe.map (\e -> List.filter keep e.items) original) (Maybe.map .items (islandOf two))
-                                , \_ -> Expect.equal (Maybe.map (\e -> List.filter (\p -> keep p.item) e.placed |> List.map .item) original) (Maybe.map (.placed >> List.map .item) (islandOf two))
+                                , \_ -> Expect.equal (Maybe.map (\e -> List.filter keep e.items ++ pads) original) (Maybe.map .items (islandOf two))
+                                , \_ -> Expect.equal (Maybe.map (\e -> List.filter (\p -> keep p.item) e.placed |> List.map .item) original |> Maybe.map (\items -> items ++ pads)) (Maybe.map (.placed >> List.map .item) (islandOf two))
                                 , \_ -> Expect.equal (Maybe.map (\e -> List.filter (\p -> keep p.item) e.landmarks |> List.map .item) original) (Maybe.map (.landmarks >> List.map .item) (islandOf two))
-                                , \_ -> Expect.equal 2 (List.length (Structures.rubble two.structures))
+                                , \_ -> Expect.equal (List.length rubbleKinds) (List.length (Structures.rubble two.structures))
                                 ]
                                 ()
 
@@ -484,7 +568,7 @@ suite =
                         Nothing ->
                             Expect.fail "no rival building"
             ]
-        , describe "player-built plots"
+        , describe "player-built plots and the plots fallen buildings leave"
             [ test "applyBuiltPlot, removePlotMarker, restorePlotMarker, and registerBuiltPlot work and collapse" <|
                 \_ ->
                     let
@@ -497,9 +581,6 @@ suite =
                     case maybeFirstPlot of
                         Just ( islIdx, plot ) ->
                             let
-                                dummyProp =
-                                    BrickProps.buildWith BrickProps.defaultDetailOptions "" Dict.empty
-
                                 entry0 =
                                     List.drop islIdx fresh.islandMeshes |> List.head
 
@@ -552,6 +633,92 @@ suite =
 
                         Nothing ->
                             Expect.fail "no plot on any island"
+            , test "a fallen cottage leaves an empty 4 x 4 plot on its spot, its id from the island and the building" <|
+                \_ ->
+                    case firstOf Cottage fresh of
+                        Just s ->
+                            let
+                                down =
+                                    shell 1 (Structures.durability Cottage) s fresh
+
+                                plot =
+                                    Structures.ruinPlot s
+                            in
+                            Expect.all
+                                [ \_ -> Expect.equal (Just ( "ruin:" ++ String.fromInt s.island ++ ":" ++ String.fromInt s.id, ( 4, 4 ), s.island )) (Maybe.map (\p -> ( p.id, ( p.widthStuds, p.depthStuds ), p.island )) plot)
+                                , \_ -> Expect.equal (Maybe.map .spot s.item) (Maybe.map .spot plot)
+                                , \_ -> Expect.equal (Just ( False, True )) (Maybe.map (\p -> ( List.member p (plotsOf fresh), List.member p (plotsOf down) )) plot)
+                                , \_ -> Expect.equal (Just ( False, True )) (Maybe.map (\p -> ( padShown p fresh, padShown p down )) plot)
+                                , \_ -> Expect.equal (Just "dec:plot:4x4") (Maybe.map (Dressing.plotItem >> .prop) plot)
+                                , \_ -> Expect.equal [] (Structures.rubble down.structures)
+                                ]
+                                ()
+
+                        Nothing ->
+                            Expect.fail "no cottage"
+            , test "the hub's landmark leaves rubble, no plot" <|
+                \_ ->
+                    case List.filter (\x -> List.member x.kind [ Fort, Lighthouse, Cairn ]) fresh.structures.structures of
+                        s :: _ ->
+                            let
+                                down =
+                                    shell 1 (Structures.durability s.kind) s fresh
+                            in
+                            Expect.equal ( Nothing, 1, plotsOf fresh ) ( Structures.ruinPlot s, List.length (Structures.rubble down.structures), plotsOf down )
+
+                        [] ->
+                            Expect.fail "no landmark"
+            , test "a building on a fallen cottage's plot, shot down, leaves the plot empty and unbuilt, to be built on again" <|
+                \_ ->
+                    case firstOf Cottage fresh |> Maybe.andThen (\s -> Structures.ruinPlot s |> Maybe.map (Tuple.pair s)) of
+                        Just ( s, plot ) ->
+                            buildShootRebuild plot (shell 1 (Structures.durability Cottage) s fresh)
+
+                        Nothing ->
+                            Expect.fail "no cottage"
+            , test "a building on an island's own plot, shot down, leaves the plot empty and unbuilt, to be built on again" <|
+                \_ ->
+                    case plotsOf fresh of
+                        plot :: _ ->
+                            buildShootRebuild plot fresh
+
+                        [] ->
+                            Expect.fail "no plot"
+            , test "a saved voyage with a building on a fallen cottage's plot resumes with the cottage down and the plot built" <|
+                \_ ->
+                    case firstOf Cottage fresh |> Maybe.andThen (\s -> Structures.ruinPlot s |> Maybe.map (Tuple.pair s)) of
+                        Just ( s, plot ) ->
+                            let
+                                built =
+                                    Sail.applyBuiltPlot plot emptyBuild dummyProp (shell 1 (Structures.durability Cottage) s fresh)
+
+                                resumed =
+                                    Sail.captureSnapshot built |> Maybe.map (\snap -> Sail.restoreSnapshot snap fresh)
+                            in
+                            Expect.equal (Just ( [ plot.id ], True, True ))
+                                (Maybe.map (\m -> ( Dict.keys m.builtPlots, List.member plot (plotsOf m), Structures.isDestroyed m.structures s )) resumed)
+
+                        Nothing ->
+                            Expect.fail "no cottage"
+            , test "a building shot down is not saved with the voyage" <|
+                \_ ->
+                    case plotsOf fresh of
+                        plot :: _ ->
+                            let
+                                built =
+                                    Sail.applyBuiltPlot plot emptyBuild dummyProp fresh
+
+                                razed =
+                                    builtOn plot built
+                                        |> Maybe.map (\b -> shell 1 (Structures.durability BuiltPlot) b built)
+                            in
+                            Expect.equal ( Just [ plot.id ], Just [] )
+                                ( Sail.captureSnapshot built |> Maybe.map (.builtPlots >> List.map .plotId)
+                                , razed |> Maybe.andThen Sail.captureSnapshot |> Maybe.map (.builtPlots >> List.map .plotId)
+                                )
+
+                        [] ->
+                            Expect.fail "no plot"
             , describe "IslandMesh LOD hysteresis and staggering"
                 [ test "ensureNearShells staggers distant far builds to 2 per frame, defers/evicts bareShell, and evicts studs beyond 105 m" <|
                     \_ ->

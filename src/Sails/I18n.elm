@@ -96,6 +96,7 @@ module Sails.I18n exposing
     , pasteFromClipboard
     , pastePlaceholder
     , pausePreviewLabel
+    , peacefulSunkToast
     , personalBestShort
     , playPreviewLabel
     , plotBuildHelp
@@ -191,6 +192,7 @@ the player reads is translated here.
 import Game.MapParams exposing (Biome(..), MapParams, Season(..), WeatherKind(..))
 import Game.MapPicker as MapPicker
 import I18n exposing (Language(..))
+import Sails.Coins as Coins
 import Sails.Difficulty exposing (Difficulty(..))
 import Sails.Trading exposing (Good(..))
 import Sails.Types exposing (Faction(..))
@@ -1036,6 +1038,15 @@ ghostShipBanishedToast lang =
     pick lang "Aavelaiva karkotettu!" "Ghost Ship banished!"
 
 
+{-| The player's cannons sank a peaceful ship: the coins it cost.
+-}
+peacefulSunkToast : Lang -> Int -> String
+peacefulSunkToast lang n =
+    pick lang "Rauhallinen laiva upposi. -" "Peaceful ship sunk. -"
+        ++ coinCount lang n
+        ++ "."
+
+
 {-| A cannon ball hit a harbour's pier, which takes `left` more hits.
 -}
 harbourHitToast : Language -> Int -> String
@@ -1305,6 +1316,7 @@ allPhrases =
     , ( "reefScrapeToast", reefScrapeToast )
     , ( "ghostShipAppearedToast", ghostShipAppearedToast )
     , ( "ghostShipBanishedToast", ghostShipBanishedToast )
+    , ( "peacefulSunkToast", \l -> peacefulSunkToast l Coins.peacefulSunk )
     , ( "finalTimeLabel", finalTimeLabel )
     , ( "shipsSunkStat", shipsSunkStat )
     , ( "treasureStat", treasureStat )

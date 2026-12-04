@@ -102,6 +102,25 @@ foundationAndCatalogTests =
                             |> List.map (\p -> ( p.part, p.color ))
                 in
                 Expect.equal [ ( "3958.dat", 71 ) ] parts
+        , test "a 4 x 4 plot (a fallen cottage's) opens on a locked 4 x 4 plate (3031) foundation" <|
+            \_ ->
+                let
+                    plot =
+                        defaultPlot 5 0
+
+                    model =
+                        openPlot { plot | footprintStuds = ( 4, 4 ) } Nothing
+
+                    base =
+                        Editor.plotBaseFor ( 4, 4 )
+                in
+                Expect.all
+                    [ \m -> Expect.equal True (Editor.baseIntact base (Build.document m))
+                    , \m -> Expect.equal 0 (Editor.brickCount (Build.document m))
+                    , \_ -> Expect.equal [ ( "3031.dat", 71 ) ] (Document.placementsOf base.submodel base.document |> List.map (\p -> ( p.part, p.color )))
+                    , \_ -> Expect.equal True (List.all Editor.isFoundation (Document.mainPlacements base.document))
+                    ]
+                    model
         , test "foundation cannot be deleted, cut, ungrouped, or moved" <|
             \_ ->
                 let
