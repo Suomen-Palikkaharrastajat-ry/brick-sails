@@ -185,13 +185,47 @@ encodeTrading : Trading.TradingState -> Encode.Value
 encodeTrading trading =
     Encode.object
         [ ( "cargo", encodeCargo trading.cargo )
+        , ( "lots", Encode.list encodeLot trading.lots )
         ]
 
 
+{-| The hold. Saves from before the lots were kept have no `lots`: their
+units sell at the full price.
+-}
 tradingDecoder : Decoder Trading.TradingState
 tradingDecoder =
-    Decode.map Trading.TradingState
+    Decode.map2 Trading.TradingState
         (Decode.field "cargo" cargoDecoder)
+        (Decode.oneOf [ Decode.field "lots" (Decode.list lotDecoder), Decode.succeed [] ])
+
+
+encodeLot : Trading.Lot -> Encode.Value
+encodeLot lot =
+    Encode.object
+        [ ( "good", Encode.string (Trading.goodId lot.good) )
+        , ( "harbour", Encode.int lot.harbour )
+        ]
+
+
+lotDecoder : Decoder Trading.Lot
+lotDecoder =
+    Decode.map2 (\good harbour -> { good = good, harbour = harbour })
+        (Decode.field "good" goodDecoder)
+        (Decode.field "harbour" Decode.int)
+
+
+goodDecoder : Decoder Trading.Good
+goodDecoder =
+    Decode.string
+        |> Decode.andThen
+            (\id ->
+                case Trading.goodFromId id of
+                    Just good ->
+                        Decode.succeed good
+
+                    Nothing ->
+                        Decode.fail ("unknown trade good " ++ id)
+            )
 
 
 encodeCargo : Trading.Cargo -> Encode.Value

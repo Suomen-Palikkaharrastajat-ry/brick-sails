@@ -16,7 +16,97 @@ import Test exposing (Test, describe, test)
 suite : Test
 suite =
     describe "Sails.Trading"
-        [ test "goodId and goodFromId round-trip all goods" <|
+        [ test "selling back at the harbour a unit was bought at pays half its sell price" <|
+            \_ ->
+                let
+                    good =
+                        Trading.exportGood 5 0
+
+                    ( bought, coinsAfterBuy ) =
+                        Maybe.withDefault ( Trading.empty, 0 ) (Trading.buy 5 0 good Trading.empty 20)
+                in
+                case Trading.sell 5 0 good bought coinsAfterBuy of
+                    Nothing ->
+                        Expect.fail "expected a sale"
+
+                    Just ( _, coinsAfterSell ) ->
+                        Expect.all
+                            [ \_ -> Expect.equal (Trading.sellPrice 5 0 good // 2) (coinsAfterSell - coinsAfterBuy)
+                            , \_ -> Expect.lessThan 20 coinsAfterSell
+                            ]
+                            ()
+        , test "selling a unit at another harbour pays the full sell price" <|
+            \_ ->
+                let
+                    good =
+                        Trading.exportGood 5 0
+
+                    ( bought, coinsAfterBuy ) =
+                        Maybe.withDefault ( Trading.empty, 0 ) (Trading.buy 5 0 good Trading.empty 20)
+                in
+                Trading.sell 5 1 good bought coinsAfterBuy
+                    |> Maybe.map Tuple.second
+                    |> Expect.equal (Just (coinsAfterBuy + Trading.sellPrice 5 1 good))
+        , test "units bought elsewhere sell first, so a loss only comes once the rest are gone" <|
+            \_ ->
+                let
+                    good =
+                        Trading.exportGood 5 0
+
+                    ( here, coinsHere ) =
+                        Maybe.withDefault ( Trading.empty, 0 ) (Trading.buy 5 0 good Trading.empty 50)
+
+                    ( both, _ ) =
+                        Maybe.withDefault ( here, coinsHere ) (Trading.buy 5 1 good here coinsHere)
+                in
+                Expect.all
+                    [ \_ -> Expect.equal False (Trading.sellsAtLoss 0 good both)
+                    , \_ ->
+                        case Trading.sell 5 0 good both 0 of
+                            Just ( once, _ ) ->
+                                Expect.equal True (Trading.sellsAtLoss 0 good once)
+
+                            Nothing ->
+                                Expect.fail "expected a sale"
+                    ]
+                    ()
+        , test "the market shows the halved price for a good bought at this harbour" <|
+            \_ ->
+                let
+                    good =
+                        Trading.exportGood 5 0
+
+                    ( bought, _ ) =
+                        Maybe.withDefault ( Trading.empty, 0 ) (Trading.buy 5 0 good Trading.empty 20)
+
+                    quoted =
+                        Trading.harbourMarketFor 5 0 bought
+                            |> .quotes
+                            |> List.filter (\q -> q.good == good)
+                            |> List.map .sellPrice
+                in
+                Expect.equal [ Trading.sellPrice 5 0 good // 2 ] quoted
+        , test "defaultOffer never suggests selling a unit back at a loss" <|
+            \_ ->
+                let
+                    export =
+                        Trading.exportGood 5 0
+
+                    other =
+                        List.filter (\g -> g /= export) Trading.allGoods
+                            |> List.head
+                            |> Maybe.withDefault export
+
+                    ( bought, _ ) =
+                        Maybe.withDefault ( Trading.empty, 0 ) (Trading.buy 5 0 other Trading.empty 100)
+                in
+                case Trading.defaultOffer 5 0 bought 0 of
+                    Sell g _ ->
+                        Expect.notEqual other g
+
+                    _ ->
+                        Expect.pass
+        , test "goodId and goodFromId round-trip all goods" <|
             \_ ->
                 Trading.allGoods
                     |> List.map (\g -> Trading.goodFromId (Trading.goodId g))

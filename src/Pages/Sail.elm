@@ -3802,7 +3802,7 @@ viewRace model callbacks maybeRoom =
                                         mapSeed =
                                             model.course.map.seed
                                     in
-                                    { market = Trading.harbourMarket mapSeed wp.index
+                                    { market = Trading.harbourMarketFor mapSeed wp.index model.trading
                                     , trading = model.trading
                                     , coins = model.progress.coins
                                     , defaultOffer = Trading.defaultOffer mapSeed wp.index model.trading model.progress.coins

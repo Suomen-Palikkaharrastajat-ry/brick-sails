@@ -259,7 +259,37 @@ suite =
                             Expect.fail "no harbours"
             ]
         , describe "Intact harbours"
-            [ test "an intact harbour still docks: a boat moored alongside its pier drops anchor and records the visit" <|
+            [ test "a visited harbour can be revisited: anchoring there moors again with no coins or visit recorded" <|
+                \_ ->
+                    case firstPier of
+                        Just ( i, fp ) ->
+                            let
+                                alongside =
+                                    onPier fp 0.4 (fp.halfWidth + Physics.boatRadius + 0.5)
+
+                                moored =
+                                    List.foldl (\_ m -> step m) (placed alongside (towardsIsland fp) 0 fresh) (List.range 1 3)
+
+                                firstVisit =
+                                    Tuple.first (Sail.update DropAnchor moored)
+
+                                weighed =
+                                    Tuple.first (Sail.update DropAnchor firstVisit)
+
+                                revisit =
+                                    Tuple.first (Sail.update DropAnchor weighed)
+                            in
+                            Expect.all
+                                [ \_ -> Expect.equal False weighed.anchored
+                                , \_ -> Expect.equal True revisit.anchored
+                                , \_ -> Expect.equal [ i ] revisit.progress.harboursVisited
+                                , \_ -> Expect.equal firstVisit.progress.coins revisit.progress.coins
+                                ]
+                                ()
+
+                        Nothing ->
+                            Expect.fail "no harbours"
+            , test "an intact harbour still docks: a boat moored alongside its pier drops anchor and records the visit" <|
                 \_ ->
                     case firstPier of
                         Just ( i, fp ) ->

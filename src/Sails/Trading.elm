@@ -1,6 +1,7 @@
 module Sails.Trading exposing
     ( Cargo
     , Good(..)
+    , Lot
     , Market
     , Offer(..)
     , Quote
@@ -16,8 +17,11 @@ module Sails.Trading exposing
     , goodFromId
     , goodId
     , harbourMarket
+    , harbourMarketFor
     , sell
     , sellPrice
+    , sellPriceAt
+    , sellsAtLoss
     , totalCargo
     )
 
@@ -25,6 +29,12 @@ module Sails.Trading exposing
 `Fish`, `Stone`), deterministic per-harbour markets seeded by `(mapSeed, harbourIndex)`,
 cargo hold capacity, buy/sell transactions, and a one-click `defaultOffer`
 so young players can always press OK to trade or continue sailing.
+
+Each unit carried remembers the harbour it was bought at (a `Lot`). Selling a
+unit back at that same harbour pays only half its sell price, so that trip
+always loses coins. Units bought elsewhere sell at the full price, and the
+player sells those first.
+
 -}
 
 
@@ -93,10 +103,21 @@ type alias Cargo =
     }
 
 
-{-| Player's current trading hold state.
+{-| One unit carried: the good, and the harbour index it was bought at.
+-}
+type alias Lot =
+    { good : Good
+    , harbour : Int
+    }
+
+
+{-| Player's current trading hold state. `lots` has one entry per unit in
+`cargo`, in the order they were bought; saves from before lots existed have
+none, and their units sell at the full price.
 -}
 type alias TradingState =
     { cargo : Cargo
+    , lots : List Lot
     }
 
 
@@ -110,6 +131,7 @@ empty =
         , fish = 0
         , stone = 0
         }
+    , lots = []
     }
 
 
@@ -319,14 +341,22 @@ defaultOffer : Int -> Int -> TradingState -> Int -> Offer
 defaultOffer mapSeed harbourIndex state coins =
     let
         market =
-            harbourMarket mapSeed harbourIndex
+            harbourMarketFor mapSeed harbourIndex state
 
         exportBuy =
             buyPrice mapSeed harbourIndex market.export
 
         profitableCarried =
             market.quotes
-                |> List.filter (\q -> not q.isExport && countOf q.good state > 0 && q.sellPrice > exportBuy)
+                |> List.filter
+                    (\q ->
+                        not q.isExport
+                            && countOf q.good state
+                            > 0
+                            && q.sellPrice
+                            > exportBuy
+                            && not (sellsAtLoss harbourIndex q.good state)
+                    )
                 |> List.sortBy (\q -> negate q.sellPrice)
                 |> List.head
     in
@@ -343,7 +373,7 @@ defaultOffer mapSeed harbourIndex state coins =
 
 
 {-| Buy one unit of `good` at `(mapSeed, harbourIndex)` if the hold has space
-and the player has enough coins.
+and the player has enough coins. The unit remembers this harbour.
 -}
 buy : Int -> Int -> Good -> TradingState -> Int -> Maybe ( TradingState, Int )
 buy mapSeed harbourIndex good state coins =
@@ -352,23 +382,115 @@ buy mapSeed harbourIndex good state coins =
             buyPrice mapSeed harbourIndex good
     in
     if totalCargo state < capacity && coins >= price then
-        Just ( addCargo good 1 state, coins - price )
+        Just
+            ( { state
+                | cargo = (addCargo good 1 state).cargo
+                , lots = state.lots ++ [ { good = good, harbour = harbourIndex } ]
+              }
+            , coins - price
+            )
 
     else
         Nothing
 
 
 {-| Sell one unit of `good` at `(mapSeed, harbourIndex)` if at least one unit
-is carried.
+is carried, for `sellPriceAt`. Units bought elsewhere go first.
 -}
 sell : Int -> Int -> Good -> TradingState -> Int -> Maybe ( TradingState, Int )
 sell mapSeed harbourIndex good state coins =
     if countOf good state > 0 then
         let
             price =
-                sellPrice mapSeed harbourIndex good
+                sellPriceAt mapSeed harbourIndex good state
+
+            lots =
+                case sellLot harbourIndex good state.lots of
+                    Just lot ->
+                        removeFirst lot state.lots
+
+                    Nothing ->
+                        state.lots
         in
-        Just ( addCargo good -1 state, coins + price )
+        Just ( { state | cargo = (addCargo good -1 state).cargo, lots = lots }, coins + price )
 
     else
         Nothing
+
+
+{-| The unit of `good` that sells next at `harbourIndex`: one bought elsewhere
+if the hold has any, else one bought here.
+-}
+sellLot : Int -> Good -> List Lot -> Maybe Lot
+sellLot harbourIndex good lots =
+    let
+        ofGood =
+            List.filter (\lot -> lot.good == good) lots
+    in
+    case List.filter (\lot -> lot.harbour /= harbourIndex) ofGood of
+        lot :: _ ->
+            Just lot
+
+        [] ->
+            List.head ofGood
+
+
+removeFirst : Lot -> List Lot -> List Lot
+removeFirst target lots =
+    case lots of
+        [] ->
+            []
+
+        lot :: rest ->
+            if lot == target then
+                rest
+
+            else
+                lot :: removeFirst target rest
+
+
+{-| Whether the next unit of `good` sold at `harbourIndex` was bought at that
+same harbour, so it sells at a loss.
+-}
+sellsAtLoss : Int -> Good -> TradingState -> Bool
+sellsAtLoss harbourIndex good state =
+    case sellLot harbourIndex good state.lots of
+        Just lot ->
+            lot.harbour == harbourIndex
+
+        Nothing ->
+            False
+
+
+{-| Price received for the next unit of `good` sold at `(mapSeed, harbourIndex)`
+given the hold: the sell price, halved when the unit was bought at this harbour.
+A harbour's buy price is never below its sell price, so that always loses coins.
+-}
+sellPriceAt : Int -> Int -> Good -> TradingState -> Int
+sellPriceAt mapSeed harbourIndex good state =
+    let
+        base =
+            sellPrice mapSeed harbourIndex good
+    in
+    if sellsAtLoss harbourIndex good state then
+        base // 2
+
+    else
+        base
+
+
+{-| The market at `(mapSeed, harbourIndex)` with each quote's `sellPrice` as
+the hold would get it (`sellPriceAt`).
+-}
+harbourMarketFor : Int -> Int -> TradingState -> Market
+harbourMarketFor mapSeed harbourIndex state =
+    let
+        market =
+            harbourMarket mapSeed harbourIndex
+    in
+    { market
+        | quotes =
+            List.map
+                (\q -> { q | sellPrice = sellPriceAt mapSeed harbourIndex q.good state })
+                market.quotes
+    }

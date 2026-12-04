@@ -13,6 +13,8 @@ from `master-builder/public`, as in Brick Play.
 ### 1. Primary Voyage Objective
 - **Course Navigation & Docking**: Navigate through the archipelago's waypoint sequence in order. Each waypoint is a sheltered harbour marked by beacons.
 - **Mooring**: To check in at each waypoint, steer into the harbour radius, slow down, and moor (or drop anchor with the anchor button / Space).
+- **Revisiting**: A harbour you have already docked at can be moored at again, but it pays no coins and records no visit.
+- **Trading**: While anchored at an intact harbour, the trade button opens its market. Buy goods, sell cargo, and remember where each unit was bought: selling a unit back at the harbour you bought it at pays only half its sell price, so that round trip loses coins. Units bought elsewhere sell first.
 - **Final Harbour**: Complete all legs of the route and dock at the final harbour to finish the voyage, stopping the timer and recording your time on the leaderboard.
 - **Multiplayer Crew Voyage**: In an online multiplayer room, all players participate as one unified crew (`Sails.Crew`). The voyage timer starts together, and the voyage completes when the entire crew has safely moored at the final harbour.
 
