@@ -1128,6 +1128,15 @@ harbourAt course state =
         |> List.head
 
 
+{-| Any harbour in `waypoints` whose radius contains the boat, visited or not.
+-}
+waypointInReach : List Waypoint -> SailingState -> Maybe Waypoint
+waypointInReach waypoints state =
+    waypoints
+        |> List.filter (\wp -> horizontalDistance state.position wp.position <= wp.radius)
+        |> List.head
+
+
 {-| Find an unvisited harbour whose radius contains the boat.
 -}
 unvisitedHarbourAt : SailingState -> List Waypoint -> CourseProgress -> Maybe Waypoint
@@ -1184,7 +1193,7 @@ harbour: inside the harbour radius and travelling at dock speed or slower.
 -}
 canDropAnchor : List Waypoint -> CourseProgress -> SailingState -> Bool
 canDropAnchor waypoints progress state =
-    case unvisitedHarbourAt state waypoints progress of
+    case waypointInReach waypoints state of
         Just _ ->
             state.speed <= dockSpeed
 
@@ -1192,8 +1201,11 @@ canDropAnchor waypoints progress state =
             False
 
 
-{-| Drop anchor at an unvisited harbour. Moors immediately and earns the
-harbour's coins (`Sails.Coins.harbourDocked`).
+{-| Drop anchor at a harbour in reach. At an unvisited harbour it moors
+immediately, records the visit and earns the harbour's coins
+(`Sails.Coins.harbourDocked`), returning its index. A harbour can be
+revisited: anchoring there again moors the boat but earns and records
+nothing, so the result is `Nothing`.
 -}
 dropAnchorProgress : List Waypoint -> SailingState -> CourseProgress -> ( CourseProgress, Maybe Int )
 dropAnchorProgress waypoints state progress =

@@ -32,7 +32,7 @@ sample =
     , coins = 42
     , difficulty = FewHostile
     , builtPlots = [ { plotId = "plot-0-0", ldraw = "1 4 0 0 0 1 0 0 0 1 0 0 0 1 3001.dat" } ]
-    , trading = { cargo = { timber = 2, spice = 1, fish = 0, stone = 3 } }
+    , trading = { cargo = { timber = 2, spice = 1, fish = 0, stone = 3 }, lots = [] }
     }
 
 
