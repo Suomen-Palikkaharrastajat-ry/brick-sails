@@ -72,6 +72,7 @@ import Dict exposing (Dict)
 import Game.BrickProps as BrickProps
 import Game.BuildHistory as BuildHistory exposing (History)
 import Game.Gamepad as Gamepad
+import Game.GraphicsLoss as GraphicsLoss
 import Game.MapParams as MapParams exposing (Biome, MapParams, Pick(..), Season, Selection, WeatherKind)
 import Game.Multiplayer as Multiplayer
 import Game.PartLoading as PartLoading
@@ -97,6 +98,7 @@ import Sails.Handling as Handling
 import Sails.Hull as Hull
 import Sails.I18n as SailsI18n
 import Sails.Ingest as Ingest
+import Sails.LandParty as LandParty exposing (Party(..))
 import Sails.NpcShips as NpcShips
 import Sails.QrShare as QrShare
 import Sails.Quality as Quality exposing (QualityTier(..))
@@ -158,6 +160,11 @@ type alias Model =
     , musicMuted : Bool
     , tilt : { available : Bool, enabled : Bool }
     , gamepad : Gamepad.Pad
+    , gamepad2 : Gamepad.Pad
+    , playMode : Shipyard.PlayMode
+    , activeSlot : Shipyard.PlayerSlot
+    , playerTwoBoat : Boat
+    , shipyardFocus : Shipyard.ShipyardFocus
     , shipyardTime : Float
     , shipyardMotionPaused : Bool
     , shipyardHelpOpen : Bool
@@ -207,8 +214,11 @@ type Msg
     | TiltStatusChanged { available : Bool, enabled : Bool }
     | GamepadUpdated Gamepad.State
     | ShipyardTick Float
+    | BuildTick Float
     | ToggleShipyardMotion
     | ToggleShipyardHelp
+    | SetPlayMode Shipyard.PlayMode
+    | SelectPlayerSlot Shipyard.PlayerSlot
     | ViewportResized { width : Int, height : Int }
     | SailMessage Sail.SailMsg
     | PartFetched String (Result Http.Error String)
@@ -288,6 +298,11 @@ init flags =
             , musicMuted = False
             , tilt = { available = False, enabled = False }
             , gamepad = Gamepad.init
+            , gamepad2 = Gamepad.init
+            , playMode = Shipyard.SoloPlay
+            , activeSlot = Shipyard.SlotPlayer1
+            , playerTwoBoat = List.drop 1 Boats.all |> List.head |> Maybe.withDefault Boats.default
+            , shipyardFocus = Shipyard.FocusSail
             , shipyardTime = 0
             , shipyardMotionPaused = flags.reducedMotion
             , shipyardHelpOpen = False
@@ -927,9 +942,12 @@ update msg model =
                     -- The next save comes a full interval later, from the
                     -- resumed clock.
                     let
-                        ( nextModel, restored, plotCmd ) =
+                        ( nextModel, restored0, plotCmd ) =
                             Sail.restoreSnapshot snapshot (newSail Nothing model)
                                 |> compileBuiltPlots model
+
+                        restored =
+                            attachHotSeat nextModel restored0
                     in
                     ( { nextModel
                         | viewMode = ViewSailing
@@ -941,7 +959,11 @@ update msg model =
                     )
 
                 Nothing ->
-                    ( { model | viewMode = ViewSailing, sailModel = Just (newSail Nothing model), voyageSavedAt = Nothing }
+                    ( { model
+                        | viewMode = ViewSailing
+                        , sailModel = Just (attachHotSeat model (newSail Nothing model))
+                        , voyageSavedAt = Nothing
+                      }
                     , GamePorts.calibrateTilt ()
                     )
 
@@ -1088,9 +1110,12 @@ update msg model =
                         onMap =
                             withSelection selection model
 
-                        ( nextModel, restored, plotCmd ) =
+                        ( nextModel, restored0, plotCmd ) =
                             Sail.restoreSnapshot snapshot (newSail Nothing onMap)
                                 |> compileBuiltPlots onMap
+
+                        restored =
+                            attachHotSeat nextModel restored0
                     in
                     ( { nextModel
                         | viewMode = ViewSailing
@@ -1160,11 +1185,34 @@ update msg model =
             else
                 ( { model | shipyardTime = model.shipyardTime + min 0.05 (dt / 1000) }, Cmd.none )
 
+        BuildTick dtMs ->
+            case model.builder of
+                Just build ->
+                    let
+                        dtSec =
+                            min 0.05 (dtMs / 1000)
+
+                        ticked =
+                            build
+                                |> Build.setXboxConnected (Gamepad.isConnected model.gamepad)
+                                |> Build.tickGamepad dtSec (Gamepad.state model.gamepad)
+                    in
+                    ( { model | builder = Just ticked }, Cmd.none )
+
+                Nothing ->
+                    ( model, Cmd.none )
+
         ToggleShipyardMotion ->
             ( { model | shipyardMotionPaused = not model.shipyardMotionPaused }, Cmd.none )
 
         ToggleShipyardHelp ->
             ( { model | shipyardHelpOpen = not model.shipyardHelpOpen }, Cmd.none )
+
+        SetPlayMode mode ->
+            ( { model | playMode = mode }, Cmd.none )
+
+        SelectPlayerSlot slot ->
+            ( { model | activeSlot = slot }, Cmd.none )
 
         ViewportResized dims ->
             let
@@ -1200,7 +1248,21 @@ update msg model =
                     openBuilder base doc model
 
                 Nothing ->
-                    ( model, Cmd.none )
+                    case model.playMode of
+                        Shipyard.HotSeatTwoPlayer ->
+                            if model.activeSlot == Shipyard.SlotPlayer2 then
+                                case Editor.firstShip of
+                                    Just ( base, doc ) ->
+                                        openBuilder base doc model
+
+                                    Nothing ->
+                                        ( model, Cmd.none )
+
+                            else
+                                ( model, Cmd.none )
+
+                        Shipyard.SoloPlay ->
+                            ( model, Cmd.none )
 
         BuildMsg buildMsg ->
             case model.builder of
@@ -1208,98 +1270,8 @@ update msg model =
                     let
                         ( nextBuild, buildCmd, outcome ) =
                             Build.update buildMsg build
-
-                        -- Only a ship's builder owns the ship history: a building's
-                        -- history is never read back into the shipyard.
-                        withHistory =
-                            if Build.isShipMode nextBuild then
-                                { model | buildHistory = Build.history nextBuild }
-
-                            else
-                                { model | plotHistory = Build.history nextBuild }
                     in
-                    case outcome of
-                        Build.Stay ->
-                            ( { withHistory | builder = Just nextBuild }, Cmd.map BuildMsg buildCmd )
-
-                        Build.Quit ->
-                            ( refreshDraft { withHistory | builder = Nothing }, Cmd.map BuildMsg buildCmd )
-
-                        Build.Finished doc ->
-                            case nextBuild.mode of
-                                Build.ShipMode _ ->
-                                    let
-                                        ( next, cmd ) =
-                                            useShip (Ingest.validateShip doc |> Result.map (\spec -> ( { document = doc, title = hullName model.language nextBuild.base }, spec ))) withHistory
-                                    in
-                                    case next.loadError of
-                                        Nothing ->
-                                            ( refreshDraft { next | builder = Nothing, linkedShip = Nothing }
-                                            , Cmd.batch [ cmd, Cmd.map BuildMsg buildCmd, GamePorts.setUrlHash (Ingest.encodeMapHash next.course.map (Just doc)) ]
-                                            )
-
-                                        Just _ ->
-                                            -- Not a boat (cannot happen with a whole hull): stay in the editor.
-                                            ( { withHistory | builder = Just nextBuild }, Cmd.map BuildMsg buildCmd )
-
-                                Build.PlotMode plotCfg ->
-                                    case model.sailModel of
-                                        Just sModel ->
-                                            let
-                                                maybePlot =
-                                                    sModel.islandMeshes
-                                                        |> List.concatMap .plots
-                                                        |> List.filter (\p -> p.id == plotCfg.plotId)
-                                                        |> List.head
-                                            in
-                                            case maybePlot of
-                                                Just plot ->
-                                                    let
-                                                        brickCount =
-                                                            Editor.brickCount doc
-
-                                                        deltaCost =
-                                                            brickCount - plotCfg.existingBricks
-
-                                                        ldraw =
-                                                            Writer.writeDocument doc
-
-                                                        built =
-                                                            { doc = doc
-                                                            , ldraw = ldraw
-                                                            , brickCount = brickCount
-                                                            }
-
-                                                        propModel =
-                                                            BrickProps.buildWith (Render.propDetailOptions "dec:house:cottage") ldraw model.partCache
-
-                                                        progress =
-                                                            sModel.progress
-
-                                                        updatedSail =
-                                                            { sModel | progress = { progress | coins = max 0 (progress.coins - deltaCost) } }
-                                                                |> Sail.applyBuiltPlot plot built propModel
-
-                                                        needed =
-                                                            (BrickProps.progress ldraw model.partCache).needed
-                                                    in
-                                                    ( { withHistory
-                                                        | sailModel = Just updatedSail
-                                                        , builder = Nothing
-                                                        , viewMode = ViewSailing
-                                                        , partCache = Resolve.markLoading needed model.partCache
-                                                      }
-                                                    , Cmd.batch
-                                                        [ Cmd.map BuildMsg buildCmd
-                                                        , PartLoading.fetchParts model.resolver PartFetched needed
-                                                        ]
-                                                    )
-
-                                                Nothing ->
-                                                    ( { withHistory | builder = Nothing, viewMode = ViewSailing }, Cmd.map BuildMsg buildCmd )
-
-                                        Nothing ->
-                                            ( { withHistory | builder = Nothing }, Cmd.map BuildMsg buildCmd )
+                    applyBuilderOutcome nextBuild buildCmd outcome model
 
                 Nothing ->
                     ( model, Cmd.none )
@@ -1363,10 +1335,10 @@ update msg model =
                         releasedModel =
                             case sMsg of
                                 Sail.WindowBlurred ->
-                                    { model | gamepad = Gamepad.release model.gamepad }
+                                    { model | gamepad = Gamepad.release model.gamepad, gamepad2 = Gamepad.release model.gamepad2 }
 
                                 Sail.VisibilityChanged _ ->
-                                    { model | gamepad = Gamepad.release model.gamepad }
+                                    { model | gamepad = Gamepad.release model.gamepad, gamepad2 = Gamepad.release model.gamepad2 }
 
                                 _ ->
                                     model
@@ -1379,8 +1351,22 @@ update msg model =
                                 |> Maybe.map .cannons
                                 |> Maybe.withDefault []
 
+                        p2Synced =
+                            case sModel.player2 of
+                                Just p2 ->
+                                    let
+                                        c2 =
+                                            Dict.get p2.boat.name releasedModel.meshes
+                                                |> Maybe.map .cannons
+                                                |> Maybe.withDefault []
+                                    in
+                                    Sail.setCannons2 c2 { sModel | cannons = cannons }
+
+                                Nothing ->
+                                    { sModel | cannons = cannons }
+
                         ( steppedSail, sCmd ) =
-                            Sail.update sMsg { sModel | cannons = cannons }
+                            Sail.update sMsg p2Synced
 
                         nextSail =
                             case sMsg of
@@ -1398,7 +1384,35 @@ update msg model =
 
 handleGamepadUpdate : Gamepad.State -> Model -> ( Model, Cmd Msg )
 handleGamepadUpdate raw model =
-    if raw.slot /= 0 then
+    if raw.slot == 1 then
+        let
+            ( nextPad2, edges2 ) =
+                Gamepad.update raw model.gamepad2
+
+            m2 =
+                { model | gamepad2 = nextPad2 }
+        in
+        case ( m2.builder, m2.viewMode, m2.sailModel ) of
+            ( Nothing, ViewSailing, Just sModel ) ->
+                if m2.shipyardHelpOpen then
+                    ( m2, Cmd.none )
+
+                else
+                    case sModel.player2 of
+                        Just p2 ->
+                            if Hull.wrecked sModel.hull && Hull.wrecked p2.hull && edges2.b && not sModel.tradeOpen && not p2.tradeOpen then
+                                update ReturnToShipyard m2
+
+                            else
+                                update (SailMessage (Sail.GamepadInputP2 (Gamepad.state nextPad2) edges2)) m2
+
+                        Nothing ->
+                            ( m2, Cmd.none )
+
+            _ ->
+                ( m2, Cmd.none )
+
+    else if raw.slot /= 0 then
         ( model, Cmd.none )
 
     else
@@ -1406,15 +1420,59 @@ handleGamepadUpdate raw model =
             ( nextPad, edges ) =
                 Gamepad.update raw model.gamepad
 
+            xbox1 =
+                Gamepad.isConnected nextPad
+
             m1 =
                 { model | gamepad = nextPad }
+
+            nextCycle options current =
+                case options of
+                    [] ->
+                        current
+
+                    first :: _ ->
+                        let
+                            go list =
+                                case list of
+                                    x :: y :: rest ->
+                                        if x == current then
+                                            y
+
+                                        else
+                                            go (y :: rest)
+
+                                    _ ->
+                                        first
+                        in
+                        go options
+
+            shownSelection =
+                MapParams.resolve m1.selection
         in
         case ( m1.builder, m1.viewMode, m1.sailModel ) of
-            ( Just _, _, _ ) ->
-                ( m1, Cmd.none )
+            ( Just build, _, _ ) ->
+                let
+                    synced =
+                        Build.setXboxConnected xbox1 build
 
-            ( Nothing, ViewSailing, Just _ ) ->
-                update (SailMessage (Sail.GamepadInput (Gamepad.state nextPad) edges)) m1
+                    ( nextBuild, buildCmd, outcome ) =
+                        Build.handleGamepad (Gamepad.state nextPad) edges synced
+                in
+                applyBuilderOutcome nextBuild buildCmd outcome { m1 | builder = Just nextBuild }
+
+            ( Nothing, ViewSailing, Just sModel ) ->
+                if sModel.graphics.lost && GraphicsLoss.gaveUp sModel.graphics && (edges.b || edges.back) then
+                    update ReturnToShipyard m1
+
+                else if Hull.wrecked sModel.hull && edges.b && not sModel.showHelp && not sModel.showRoomQr && not sModel.tradeOpen then
+                    update ReturnToShipyard m1
+
+                else if sModel.anchored && sModel.landParty == Aboard && not sModel.showHelp && not sModel.showRoomQr && not sModel.tradeOpen && edges.back then
+                    update ReturnToShipyard m1
+
+                else
+                    update (SailMessage (Sail.GamepadInput (Gamepad.state nextPad) edges)) m1
 
             _ ->
                 if m1.shipyardHelpOpen then
@@ -1425,15 +1483,132 @@ handleGamepadUpdate raw model =
                         ( m1, Cmd.none )
 
                 else if not m1.seedEditing then
-                    if edges.a || edges.start then
-                        if m1.savedGame /= Nothing then
-                            update ContinueSavedGame m1
+                    let
+                        focusOrder =
+                            [ Shipyard.FocusBuild, Shipyard.FocusSail ]
+                                ++ (if m1.playMode == Shipyard.HotSeatTwoPlayer then
+                                        [ Shipyard.FocusSlotP1, Shipyard.FocusSlotP2 ]
 
-                        else
-                            update StartSailing m1
+                                    else
+                                        []
+                                   )
+                                ++ [ Shipyard.FocusBiome, Shipyard.FocusSeason, Shipyard.FocusWeather, Shipyard.FocusDifficulty ]
+                                ++ [ Shipyard.FocusMode1P, Shipyard.FocusMode2P ]
+                                ++ [ Shipyard.FocusMute, Shipyard.FocusHelp ]
+
+                        moveFocus dir =
+                            let
+                                curIdx =
+                                    focusOrder
+                                        |> List.indexedMap Tuple.pair
+                                        |> List.filter (\( _, f ) -> f == m1.shipyardFocus)
+                                        |> List.head
+                                        |> Maybe.map Tuple.first
+                                        |> Maybe.withDefault 0
+
+                                len =
+                                    max 1 (List.length focusOrder)
+
+                                nextFocus =
+                                    focusOrder
+                                        |> List.drop (modBy len (curIdx + dir))
+                                        |> List.head
+                                        |> Maybe.withDefault Shipyard.FocusSail
+                            in
+                            ( { m1 | shipyardFocus = nextFocus }, Cmd.none )
+
+                        openShipEditor m =
+                            case builderTarget m of
+                                Just _ ->
+                                    update EditShip m
+
+                                Nothing ->
+                                    case List.head Editor.bases of
+                                        Just b ->
+                                            update (StartBuild b.id) m
+
+                                        Nothing ->
+                                            ( m, Cmd.none )
+
+                        startOrContinue m =
+                            if m.savedGame /= Nothing then
+                                update ContinueSavedGame m
+
+                            else
+                                update StartSailing m
+
+                        activateFocused =
+                            case m1.shipyardFocus of
+                                Shipyard.FocusBuild ->
+                                    openShipEditor m1
+
+                                Shipyard.FocusSail ->
+                                    startOrContinue m1
+
+                                Shipyard.FocusBiome ->
+                                    update (PickBiome (Exactly (nextCycle MapParams.allBiomes shownSelection.biome))) m1
+
+                                Shipyard.FocusSeason ->
+                                    update (PickSeason (Exactly (nextCycle MapParams.allSeasons shownSelection.season))) m1
+
+                                Shipyard.FocusWeather ->
+                                    update (PickWeather (Exactly (nextCycle (MapParams.allowedWeathers shownSelection.biome shownSelection.season) shownSelection.weather))) m1
+
+                                Shipyard.FocusDifficulty ->
+                                    update (PickDifficulty (Difficulty.next m1.difficulty)) m1
+
+                                Shipyard.FocusMode1P ->
+                                    update (SetPlayMode Shipyard.SoloPlay) m1
+
+                                Shipyard.FocusMode2P ->
+                                    update (SetPlayMode Shipyard.HotSeatTwoPlayer) m1
+
+                                Shipyard.FocusSlotP1 ->
+                                    update (SelectPlayerSlot Shipyard.SlotPlayer1) m1
+
+                                Shipyard.FocusSlotP2 ->
+                                    update (SelectPlayerSlot Shipyard.SlotPlayer2) m1
+
+                                Shipyard.FocusMute ->
+                                    update ToggleMute m1
+
+                                Shipyard.FocusHelp ->
+                                    update ToggleShipyardHelp m1
+                    in
+                    if edges.start then
+                        update ToggleShipyardHelp m1
 
                     else if edges.back then
-                        update ToggleShipyardHelp m1
+                        update ToggleMute m1
+
+                    else if edges.x then
+                        openShipEditor m1
+
+                    else if edges.lb then
+                        if m1.playMode == Shipyard.HotSeatTwoPlayer then
+                            update (SelectPlayerSlot Shipyard.SlotPlayer1) m1
+
+                        else
+                            update (SetPlayMode Shipyard.SoloPlay) m1
+
+                    else if edges.rb then
+                        if m1.playMode == Shipyard.HotSeatTwoPlayer then
+                            update (SelectPlayerSlot Shipyard.SlotPlayer2) m1
+
+                        else
+                            update (SetPlayMode Shipyard.HotSeatTwoPlayer) m1
+
+                    else if edges.b then
+                        ( { m1 | shipyardFocus = Shipyard.FocusSail }, Cmd.none )
+
+                    else if Gamepad.navLeft edges || Gamepad.navUp edges then
+                        moveFocus -1
+
+                    else if Gamepad.navRight edges || Gamepad.navDown edges then
+                        moveFocus 1
+
+                    else if edges.a then
+                        activateFocused
 
                     else
                         ( m1, Cmd.none )
@@ -1601,20 +1776,170 @@ openBuilder base doc model =
                 base
                 doc
     in
-    ( { model | builder = Just (Build.setHistory model.buildHistory build |> Build.setShareBase model.baseUrl), loadError = Nothing }, Cmd.map BuildMsg buildCmd )
+    ( { model
+        | builder =
+            Just
+                (Build.setHistory model.buildHistory build
+                    |> Build.setShareBase model.baseUrl
+                    |> Build.setXboxConnected (Gamepad.isConnected model.gamepad)
+                )
+        , loadError = Nothing
+      }
+    , Cmd.map BuildMsg buildCmd
+    )
 
 
-{-| What the shipyard's editor button opens: the newest saved build
-(`draft`), else "Your ship" when it stands on a starter hull.
+applyBuilderOutcome : Build.Model -> Cmd Build.Msg -> Build.Outcome -> Model -> ( Model, Cmd Msg )
+applyBuilderOutcome nextBuild buildCmd outcome model =
+    let
+        withHistory =
+            if Build.isShipMode nextBuild then
+                { model | buildHistory = Build.history nextBuild }
+
+            else
+                { model | plotHistory = Build.history nextBuild }
+    in
+    case outcome of
+        Build.Stay ->
+            ( { withHistory | builder = Just nextBuild }, Cmd.map BuildMsg buildCmd )
+
+        Build.Quit ->
+            ( refreshDraft { withHistory | builder = Nothing }, Cmd.map BuildMsg buildCmd )
+
+        Build.Finished doc ->
+            case nextBuild.mode of
+                Build.ShipMode _ ->
+                    if model.playMode == Shipyard.HotSeatTwoPlayer && model.activeSlot == Shipyard.SlotPlayer2 then
+                        case Ingest.validateShip doc of
+                            Ok spec ->
+                                let
+                                    title =
+                                        "P2 " ++ hullName model.language nextBuild.base
+
+                                    p2Ship =
+                                        Boats.custom title (Handling.fromSpec spec)
+
+                                    ( nextModel, partsCmd ) =
+                                        requestParts
+                                            { withHistory
+                                                | playerTwoBoat = p2Ship
+                                                , documents = Dict.insert p2Ship.name doc withHistory.documents
+                                                , meshes = Dict.remove p2Ship.name withHistory.meshes
+                                                , builder = Nothing
+                                                , loadError = Nothing
+                                            }
+                                in
+                                ( nextModel, Cmd.batch [ partsCmd, Cmd.map BuildMsg buildCmd ] )
+
+                            Err _ ->
+                                ( { withHistory | builder = Just nextBuild }, Cmd.map BuildMsg buildCmd )
+
+                    else
+                        let
+                            ( next, cmd ) =
+                                useShip (Ingest.validateShip doc |> Result.map (\spec -> ( { document = doc, title = hullName model.language nextBuild.base }, spec ))) withHistory
+                        in
+                        case next.loadError of
+                            Nothing ->
+                                ( refreshDraft { next | builder = Nothing, linkedShip = Nothing }
+                                , Cmd.batch [ cmd, Cmd.map BuildMsg buildCmd, GamePorts.setUrlHash (Ingest.encodeMapHash next.course.map (Just doc)) ]
+                                )
+
+                            Just _ ->
+                                ( { withHistory | builder = Just nextBuild }, Cmd.map BuildMsg buildCmd )
+
+                Build.PlotMode plotCfg ->
+                    case model.sailModel of
+                        Just sModel ->
+                            let
+                                maybePlot =
+                                    sModel.islandMeshes
+                                        |> List.concatMap .plots
+                                        |> List.filter (\p -> p.id == plotCfg.plotId)
+                                        |> List.head
+                            in
+                            case maybePlot of
+                                Just plot ->
+                                    let
+                                        brickCount =
+                                            Editor.brickCount doc
+
+                                        deltaCost =
+                                            brickCount - plotCfg.existingBricks
+
+                                        ldraw =
+                                            Writer.writeDocument doc
+
+                                        built =
+                                            { doc = doc
+                                            , ldraw = ldraw
+                                            , brickCount = brickCount
+                                            }
+
+                                        propModel =
+                                            BrickProps.buildWith (Render.propDetailOptions "dec:house:cottage") ldraw model.partCache
+
+                                        progress =
+                                            sModel.progress
+
+                                        updatedSail =
+                                            { sModel | progress = { progress | coins = max 0 (progress.coins - deltaCost) } }
+                                                |> Sail.applyBuiltPlot plot built propModel
+
+                                        needed =
+                                            (BrickProps.progress ldraw model.partCache).needed
+                                    in
+                                    ( { withHistory
+                                        | sailModel = Just updatedSail
+                                        , builder = Nothing
+                                        , viewMode = ViewSailing
+                                        , partCache = Resolve.markLoading needed model.partCache
+                                      }
+                                    , Cmd.batch
+                                        [ Cmd.map BuildMsg buildCmd
+                                        , PartLoading.fetchParts model.resolver PartFetched needed
+                                        ]
+                                    )
+
+                                Nothing ->
+                                    ( { withHistory | builder = Nothing, viewMode = ViewSailing }, Cmd.map BuildMsg buildCmd )
+
+                        Nothing ->
+                            ( { withHistory | builder = Nothing }, Cmd.map BuildMsg buildCmd )
+
+
+attachHotSeat : Model -> Sail.SailModel -> Sail.SailModel
+attachHotSeat model sail =
+    let
+        p1Synced =
+            Sail.setGamepad (Gamepad.state model.gamepad) sail
+    in
+    if model.playMode == Shipyard.HotSeatTwoPlayer then
+        p1Synced
+            |> Sail.enableHotSeat model.playerTwoBoat
+            |> Sail.setGamepad2 (Gamepad.state model.gamepad2)
+            |> Sail.setCannons2 (Dict.get model.playerTwoBoat.name model.meshes |> Maybe.map .cannons |> Maybe.withDefault [])
+
+    else
+        p1Synced
+
+
+{-| What the shipyard's editor button opens: the active slot's editable ship
+or newest saved build.
 -}
 builderTarget : Model -> Maybe ( Editor.Base, Document )
 builderTarget model =
-    case model.draft of
-        Just found ->
-            Just found
+    if model.playMode == Shipyard.HotSeatTwoPlayer && model.activeSlot == Shipyard.SlotPlayer2 then
+        Dict.get model.playerTwoBoat.name model.documents
+            |> Maybe.andThen (\doc -> Editor.baseOf doc |> Maybe.map (\base -> ( base, doc )))
 
-        Nothing ->
-            editableShip model
+    else
+        case model.draft of
+            Just found ->
+                Just found
+
+            Nothing ->
+                editableShip model
 
 
 {-| Find the build the editor button resumes: the newest saved build, unless
@@ -1825,16 +2150,20 @@ sailRuleForBoat : String -> Document -> Model -> Document.Placement -> Bool
 sailRuleForBoat name doc model =
     let
         boat =
-            case model.customShip of
-                Just ship ->
-                    if ship.name == name then
-                        ship
+            if name == model.playerTwoBoat.name then
+                model.playerTwoBoat
 
-                    else
+            else
+                case model.customShip of
+                    Just ship ->
+                        if ship.name == name then
+                            ship
+
+                        else
+                            Boats.byName name
+
+                    Nothing ->
                         Boats.byName name
-
-                Nothing ->
-                    Boats.byName name
     in
     case boat.sailColour of
         Just code ->
@@ -1886,7 +2215,14 @@ subscriptions model =
         , Ports.savedGameLoaded SavedGameLoaded
         , case ( model.builder, model.viewMode, model.sailModel ) of
             ( Just build, _, _ ) ->
-                Sub.map BuildMsg (Build.subscriptions build)
+                if Gamepad.isConnected model.gamepad then
+                    Sub.batch
+                        [ Sub.map BuildMsg (Build.subscriptions build)
+                        , Browser.Events.onAnimationFrameDelta BuildTick
+                        ]
+
+                else
+                    Sub.map BuildMsg (Build.subscriptions build)
 
             ( Nothing, ViewSailing, Just sModel ) ->
                 Sub.map SailMessage (Sail.subscriptions sModel)
@@ -1900,7 +2236,7 @@ view : Model -> Html Msg
 view model =
     case ( model.builder, model.viewMode, model.sailModel ) of
         ( Just build, _, _ ) ->
-            Html.map BuildMsg (Build.view build)
+            Html.map BuildMsg (Build.view (Build.setXboxConnected (Gamepad.isConnected model.gamepad) build))
 
         ( Nothing, ViewSailing, Just sModel ) ->
             Html.map SailMessage
@@ -1915,10 +2251,18 @@ view model =
                 )
 
         _ ->
+            let
+                heroBoat =
+                    if model.playMode == Shipyard.HotSeatTwoPlayer && model.activeSlot == Shipyard.SlotPlayer2 then
+                        model.playerTwoBoat
+
+                    else
+                        model.boat
+            in
             Shipyard.viewShipyard
-                { boat = model.boat
-                , mesh = Dict.get model.boat.name model.meshes
-                , loading = loadingOf model model.boat
+                { boat = heroBoat
+                , mesh = Dict.get heroBoat.name model.meshes
+                , loading = loadingOf model heroBoat
                 , loadError = model.loadError
                 , course = model.course
                 , chart = model.chart
@@ -1937,6 +2281,12 @@ view model =
                 , hasSavedGame = model.savedGame /= Nothing
                 , motionPaused = model.shipyardMotionPaused
                 , helpOpen = model.shipyardHelpOpen
+                , playMode = model.playMode
+                , activeSlot = model.activeSlot
+                , playerOneName = SailsI18n.boatName model.language model.boat.name
+                , playerTwoName = SailsI18n.boatName model.language model.playerTwoBoat.name
+                , xboxConnected = Gamepad.isConnected model.gamepad
+                , xboxFocus = Just model.shipyardFocus
                 , actions =
                     { onStartSailing = StartSailing
                     , onContinueSavedGame = ContinueSavedGame
@@ -1959,5 +2309,7 @@ view model =
                     , onKeepFocus = NoOp
                     , onToggleMotion = ToggleShipyardMotion
                     , onToggleHelp = ToggleShipyardHelp
+                    , onSetPlayMode = SetPlayMode
+                    , onSelectPlayerSlot = SelectPlayerSlot
                     }
                 }

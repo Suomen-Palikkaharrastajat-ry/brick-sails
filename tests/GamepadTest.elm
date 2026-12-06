@@ -6,15 +6,22 @@ hoist/reef, firing cannons, anchor, harbour trading, landing party ashore walk,
 wrecked restart, help modal, WebGL-lost gating, and Shipyard start.
 -}
 
+import Dict
 import Expect
 import Game.Gamepad as Gamepad
+import Game.MoveMode exposing (StepSize(..))
+import Html exposing (Html)
 import Html.Attributes as Attr
 import I18n exposing (Language(..))
+import LDraw.Document as Document
 import Main exposing (Flags, Model, Msg(..))
 import Math.Vector3 as Vec3 exposing (vec3)
+import Pages.Build as Build exposing (BuilderTab(..))
 import Pages.Sail as Sail exposing (SailModel, SailMsg(..))
+import Pages.Shipyard as Shipyard exposing (PlayMode(..), ShipyardFocus(..))
 import Sails.Archipelago as Archipelago
 import Sails.Boats as Boats
+import Sails.Editor as Editor
 import Sails.HUD as HUD exposing (Side(..))
 import Sails.Hull as Hull
 import Sails.I18n as T
@@ -22,6 +29,8 @@ import Sails.LandParty as LandParty exposing (Party(..), Stage(..))
 import Sails.Physics as Physics
 import Sails.Trading as Trading
 import Sails.Types exposing (Island, IslandRole(..), ViewMode(..))
+import Set
+import Studio.Core as Core
 import Test exposing (Test, describe, test)
 import Test.Html.Query as Query
 import Test.Html.Selector as Selector
@@ -125,6 +134,8 @@ hudWithHelp lang =
     , canTrade = False
     , tradeModal = Nothing
     , canBuildPlot = Nothing
+    , xboxConnected = False
+    , tradeCursor = 0
     , actions =
         { onSteer = \_ _ -> ()
         , onRaiseSail = ()
@@ -147,6 +158,64 @@ hudWithHelp lang =
         , onBuildPlot = ()
         }
     }
+
+
+shipyardViewOf : Model -> Html Msg
+shipyardViewOf m =
+    Shipyard.viewShipyard
+        { boat = m.boat
+        , mesh = Dict.get m.boat.name m.meshes
+        , loading = Nothing
+        , loadError = m.loadError
+        , course = m.course
+        , chart = m.chart
+        , time = m.shipyardTime
+        , audioMuted = m.audioMuted
+        , viewportWidth = m.viewportWidth
+        , viewportHeight = m.viewportHeight
+        , roomCode = m.roomCodeInput
+        , language = m.language
+        , hulls = List.map (\b -> { id = b.id, name = b.id }) Editor.bases
+        , canEditShip = False
+        , selection = m.selection
+        , difficulty = m.difficulty
+        , seedText = m.seedText
+        , seedEditing = m.seedEditing
+        , hasSavedGame = m.savedGame /= Nothing
+        , motionPaused = m.shipyardMotionPaused
+        , helpOpen = m.shipyardHelpOpen
+        , playMode = m.playMode
+        , activeSlot = m.activeSlot
+        , playerOneName = T.boatName m.language m.boat.name
+        , playerTwoName = T.boatName m.language m.playerTwoBoat.name
+        , xboxConnected = Gamepad.isConnected m.gamepad
+        , xboxFocus = Just m.shipyardFocus
+        , actions =
+            { onStartSailing = StartSailing
+            , onContinueSavedGame = ContinueSavedGame
+            , onDeleteSavedGame = DeleteSavedGame
+            , onStartHostMultiplayer = StartHostMultiplayer
+            , onJoinMultiplayer = JoinMultiplayer
+            , onRoomCodeChanged = RoomCodeChanged
+            , onScanRoomCode = ScanRoomCode
+            , onToggleMute = Main.ToggleMute
+            , onStartBuild = StartBuild
+            , onEditShip = EditShip
+            , onPickBiome = PickBiome
+            , onPickSeason = PickSeason
+            , onPickWeather = PickWeather
+            , onPickDifficulty = PickDifficulty
+            , onEditSeed = EditSeed
+            , onSeedInput = SeedTyped
+            , onCommitSeed = CommitSeed
+            , onCopyMapLink = CopyMapLink
+            , onKeepFocus = NoOp
+            , onToggleMotion = ToggleShipyardMotion
+            , onToggleHelp = ToggleShipyardHelp
+            , onSetPlayMode = SetPlayMode
+            , onSelectPlayerSlot = SelectPlayerSlot
+            }
+        }
 
 
 suite : Test
@@ -423,6 +492,247 @@ suite =
                             Query.fromHtml (HUD.viewHud (hudWithHelp En))
                                 |> Query.find [ Selector.attribute (Attr.attribute "data-testid" "help-gamepad") ]
                                 |> Query.has [ Selector.text (T.gamepadHelp En) ]
+                        ]
+                        ()
+            ]
+        , describe "Shipyard Xbox hints and navigation"
+            [ test "Xbox hints render on Shipyard when connected and hide when disconnected" <|
+                \_ ->
+                    let
+                        baseModel =
+                            Tuple.first (Main.init flags)
+
+                        ( connectedModel, _ ) =
+                            Main.update (GamepadUpdated connectedPad) baseModel
+
+                        ( hotSeatConnected, _ ) =
+                            Main.update (SetPlayMode HotSeatTwoPlayer) connectedModel
+
+                        hint : String -> Selector.Selector
+                        hint code =
+                            Selector.attribute (Attr.attribute "data-xbox-hint" code)
+                    in
+                    Expect.all
+                        [ \_ ->
+                            Query.fromHtml (shipyardViewOf baseModel)
+                                |> Query.findAll [ Selector.attribute (Attr.attribute "data-xbox-hint" "A") ]
+                                |> Query.count (Expect.equal 0)
+                        , \_ ->
+                            Query.fromHtml (shipyardViewOf connectedModel)
+                                |> Query.has [ hint "A", hint "X", hint "View", hint "Start" ]
+                        , \_ ->
+                            Query.fromHtml (shipyardViewOf hotSeatConnected)
+                                |> Query.has [ hint "LB", hint "RB", hint "A" ]
+                        , \_ ->
+                            Query.fromHtml (shipyardViewOf connectedModel)
+                                |> Query.find [ Selector.attribute (Attr.attribute "data-testid" "sail-action-button") ]
+                                |> Query.has [ Selector.style "outline" "3px solid #FAC80A" ]
+                        ]
+                        ()
+            , test "D-Pad navigation moves Shipyard focus across controls" <|
+                \_ ->
+                    let
+                        baseModel =
+                            Tuple.first (Main.init flags)
+
+                        ( padOn, _ ) =
+                            Main.update (GamepadUpdated connectedPad) baseModel
+
+                        ( movedUp, _ ) =
+                            Main.update (GamepadUpdated { connectedPad | dpadUp = True }) padOn
+
+                        ( movedDown, _ ) =
+                            Main.update (GamepadUpdated { connectedPad | dpadDown = True }) (Tuple.first (Main.update (GamepadUpdated connectedPad) movedUp))
+                    in
+                    Expect.all
+                        [ \_ -> Expect.equal FocusSail padOn.shipyardFocus
+                        , \_ -> Expect.notEqual FocusSail movedUp.shipyardFocus
+                        , \_ -> Expect.notEqual movedUp.shipyardFocus movedDown.shipyardFocus
+                        ]
+                        ()
+            ]
+        , describe "HUD, Trade modal and Wrecked Xbox hints"
+            [ test "HUD shows Xbox badges, visible RT fire hint on desktop, Trade cursor outline & wrecked hints" <|
+                \_ ->
+                    let
+                        baseHud =
+                            hudWithHelp En
+
+                        xboxHud =
+                            { baseHud | showHelp = False, xboxConnected = True }
+
+                        anchoredLandHud =
+                            { xboxHud | isAnchored = True, canLand = True }
+
+                        wreckedHtml =
+                            HUD.viewWreckedWith True En { onRestart = (), onExit = () }
+
+                        tradeDocked =
+                            case List.head freshSail.course.waypoints of
+                                Nothing ->
+                                    { freshSail | tradeOpen = True }
+
+                                Just wp ->
+                                    let
+                                        st =
+                                            freshSail.state
+
+                                        prog =
+                                            freshSail.progress
+                                    in
+                                    { freshSail
+                                        | anchored = True
+                                        , state = { st | position = wp.position, speed = 0 }
+                                        , progress = { prog | coins = 120 }
+                                    }
+                                        |> applySail (GamepadInput { connectedPad | a = True } { noEdges | a = True })
+
+                        cursorMoved =
+                            applySail (GamepadInput { connectedPad | dpadRight = True } { noEdges | dpadRight = True }) tradeDocked
+
+                        boughtX =
+                            applySail (GamepadInput { connectedPad | x = True } { noEdges | x = True }) tradeDocked
+
+                        soldY =
+                            applySail (GamepadInput { connectedPad | y = True } { noEdges | y = True }) boughtX
+
+                        hint : String -> Selector.Selector
+                        hint code =
+                            Selector.attribute (Attr.attribute "data-xbox-hint" code)
+                    in
+                    Expect.all
+                        [ \_ ->
+                            Query.fromHtml (HUD.viewHud xboxHud)
+                                |> Query.has [ hint "B", hint "RT", hint "Start", hint "LS", hint "DPadLR" ]
+                        , \_ ->
+                            Query.fromHtml (HUD.viewHud anchoredLandHud)
+                                |> Query.has [ hint "View", hint "Y", hint "B" ]
+                        , \_ ->
+                            Query.fromHtml (HUD.viewHud xboxHud)
+                                |> Query.find [ Selector.attribute (Attr.attribute "data-testid" "fire-button") ]
+                                |> Query.has [ Selector.class "flex" ]
+                        , \_ ->
+                            Query.fromHtml wreckedHtml
+                                |> Query.has [ hint "A", hint "B" ]
+                        , \_ -> Expect.equal 1 cursorMoved.tradeCursor
+                        , \_ -> Expect.notEqual tradeDocked.trading boughtX.trading
+                        , \_ -> Expect.lessThan tradeDocked.progress.coins boughtX.progress.coins
+                        , \_ -> Expect.greaterThan boughtX.progress.coins soldY.progress.coins
+                        ]
+                        ()
+            ]
+        , describe "Builder Xbox controls in ShipMode and PlotMode"
+            [ test "ShipMode exposes Xbox hints, cycles tabs, adds/deletes bricks, cycles step size on L3, and orbits on RS" <|
+                \_ ->
+                    case Editor.bases of
+                        base :: _ ->
+                            let
+                                cfg =
+                                    { ldrawBase = ""
+                                    , ldrawFallbackBase = ""
+                                    , supportsPointerEvents = True
+                                    , language = En
+                                    , width = 1024
+                                    , height = 768
+                                    }
+
+                                initial =
+                                    Build.init cfg base base.document
+                                        |> Tuple.first
+                                        |> Build.setXboxConnected True
+
+                                ( tabbed, _, _ ) =
+                                    Build.handleGamepad connectedPad { noEdges | rb = True } initial
+
+                                ( added, _, _ ) =
+                                    Build.handleGamepad connectedPad { noEdges | a = True } initial
+
+                                ( step1, _, _ ) =
+                                    Build.handleGamepad connectedPad { noEdges | l3 = True } added
+
+                                ( step2, _, _ ) =
+                                    Build.handleGamepad connectedPad { noEdges | l3 = True } step1
+
+                                ( step3, _, _ ) =
+                                    Build.handleGamepad connectedPad { noEdges | l3 = True } step2
+
+                                ( deleted, _, _ ) =
+                                    Build.handleGamepad connectedPad { noEdges | x = True } added
+
+                                orbited =
+                                    Build.tickGamepad 0.2 { connectedPad | rightX = 0.8, rightY = -0.5 } initial
+
+                                countOf b =
+                                    List.length (Document.flattenedPlacements (Build.document b))
+
+                                hint : String -> Selector.Selector
+                                hint code =
+                                    Selector.attribute (Attr.attribute "data-xbox-hint" code)
+                            in
+                            Expect.all
+                                [ \_ ->
+                                    Query.fromHtml (Build.view initial)
+                                        |> Query.has [ hint "Start", hint "R3", hint "LB", hint "RB", hint "View", hint "Y", hint "RT", hint "LT", hint "X" ]
+                                , \_ -> Expect.equal AllBricksTab tabbed.activeTab
+                                , \_ -> Expect.equal (countOf initial + 1) (countOf added)
+                                , \_ -> Expect.equal (countOf initial) (countOf deleted)
+                                , \_ -> Expect.equal ( HalfStud, Bit, Stud ) ( step1.stepSize, step2.stepSize, step3.stepSize )
+                                , \_ -> Expect.greaterThan 0.01 (abs (orbited.studio.viewport.camera.azimuth - initial.studio.viewport.camera.azimuth))
+                                ]
+                                ()
+
+                        [] ->
+                            Expect.fail "expected at least one starter hull"
+            , test "PlotMode supports Xbox hints, adding parts, L3 step size cycling, and Finish on Start" <|
+                \_ ->
+                    let
+                        cfg =
+                            { ldrawBase = ""
+                            , ldrawFallbackBase = ""
+                            , supportsPointerEvents = True
+                            , language = En
+                            , width = 1024
+                            , height = 768
+                            }
+
+                        plotInitial =
+                            Build.initPlot cfg
+                                { plotId = "test-plot"
+                                , budgetCoins = 20
+                                , existingBricks = 0
+                                , footprintStuds = ( 6, 6 )
+                                , maxHeightPlates = 24
+                                }
+                                Nothing
+                                |> Tuple.first
+                                |> Build.setXboxConnected True
+
+                        ( addedPlotBrick, _, _ ) =
+                            Build.handleGamepad connectedPad { noEdges | a = True } plotInitial
+
+                        ( cycledStep, _, _ ) =
+                            Build.handleGamepad connectedPad { noEdges | l3 = True } addedPlotBrick
+
+                        ( _, _, finishOutcome ) =
+                            Build.handleGamepad connectedPad { noEdges | start = True } addedPlotBrick
+
+                        hint : String -> Selector.Selector
+                        hint code =
+                            Selector.attribute (Attr.attribute "data-xbox-hint" code)
+                    in
+                    Expect.all
+                        [ \_ ->
+                            Query.fromHtml (Build.view plotInitial)
+                                |> Query.has [ hint "Start", hint "LB", hint "RB", hint "View" ]
+                        , \_ -> Expect.equal 1 (Build.netCost addedPlotBrick)
+                        , \_ -> Expect.equal HalfStud cycledStep.stepSize
+                        , \_ ->
+                            case finishOutcome of
+                                Build.Finished _ ->
+                                    Expect.pass
+
+                                _ ->
+                                    Expect.fail "expected PlotMode Start button to finish build"
                         ]
                         ()
             ]

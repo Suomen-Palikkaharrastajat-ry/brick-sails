@@ -1,17 +1,21 @@
 module Pages.Sail exposing
     ( BuiltPlot
+    , PlayerTwo
     , PlotBuildRequest
     , SailModel
     , SailMsg(..)
     , applyBuiltPlot
     , captureSnapshot
+    , enableHotSeat
     , ensureRenderMeshes
     , graphicsGaveUp
     , initSail
     , multiplayerTelemetry
     , restoreSnapshot
+    , setCannons2
     , setDifficulty
     , setGamepad
+    , setGamepad2
     , setMusicMuted
     , setQuality
     , setSafeMode
@@ -74,6 +78,7 @@ import Game.Gamepad as Gamepad
 import Game.GraphicsLoss as GraphicsLoss exposing (Graphics)
 import Game.Multiplayer as Multiplayer exposing (Role(..), RoomState, RoomStatus(..))
 import Game.Ports as GamePorts
+import Game.XboxHints as XboxHints exposing (Button(..))
 import Html exposing (Html, button, div, span, text)
 import Html.Attributes as Attr
 import Html.Events exposing (on, onClick)
@@ -243,9 +248,42 @@ type alias SailModel =
       band : Maybe LandParty.Band
     , trading : Trading.TradingState
     , tradeOpen : Bool
+    , tradeCursor : Int
     , builtPlots : Dict String BuiltPlot
     , quality : QualityTier
     , frameMonitor : Quality.FrameMonitor
+    , player2 : Maybe PlayerTwo
+    }
+
+
+{-| Player 2's independent ship, ashore party, trade cursor, and input state
+during local 2-player hot-seat voyages.
+-}
+type alias PlayerTwo =
+    { boat : Boat
+    , state : SailingState
+    , follow : Follow
+    , hull : Hull
+    , sailLevel : Int
+    , anchored : Bool
+    , landParty : Party
+    , band : Maybe LandParty.Band
+    , tradeOpen : Bool
+    , tradeCursor : Int
+    , cannonCooldown : Float
+    , cannons : List Muzzle
+    , combatTurnTarget : Maybe Float
+    , keyLeft : Bool
+    , keyRight : Bool
+    , keyWalkForward : Bool
+    , keyWalkBack : Bool
+    , touchLeft : Bool
+    , touchRight : Bool
+    , touchWalk : Bool
+    , rockTimer : Float
+    , seaStrain : Float
+    , gamepad : Gamepad.State
+    , toast : Maybe ( String, Float )
     }
 
 
@@ -311,6 +349,22 @@ type SailMsg
     | SellGood Trading.Good
     | BuildPlot
     | OpenPlotBuilder PlotBuildRequest
+    | GamepadInputP2 Gamepad.State Gamepad.Edges
+    | P2Steer Side Bool
+    | P2DropAnchor
+    | P2FireCannons
+    | P2PointerFire { x : Float, y : Float, pointerType : String }
+    | P2RaiseSail
+    | P2LowerSail
+    | P2LandParty
+    | P2ReturnToShip
+    | P2Walk Bool
+    | P2OpenTrade
+    | P2CloseTrade
+    | P2ConfirmDefaultTrade
+    | P2BuyGood Trading.Good
+    | P2SellGood Trading.Good
+    | P2BuildPlot
 
 
 {-| Radius (m) the boat bumps off another player's ship or the ghost ship
@@ -605,6 +659,7 @@ initSailWith cachedIslands language boat baseCourse audioMuted maybeMulti tilt w
     , band = Nothing
     , trading = Trading.empty
     , tradeOpen = False
+    , tradeCursor = 0
     , builtPlots = Dict.empty
     , quality =
         Quality.initialTier
@@ -613,6 +668,7 @@ initSailWith cachedIslands language boat baseCourse audioMuted maybeMulti tilt w
             , detected = Nothing
             }
     , frameMonitor = Quality.initMonitor
+    , player2 = Nothing
     }
 
 
@@ -906,7 +962,28 @@ releaseControls model =
         , touchWalk = False
         , gamepad = Gamepad.empty
         , combatTurnTarget = Nothing
+        , player2 =
+            Maybe.map
+                (\p2 ->
+                    { p2
+                        | keyLeft = False
+                        , keyRight = False
+                        , keyWalkForward = False
+                        , keyWalkBack = False
+                        , touchLeft = False
+                        , touchRight = False
+                        , touchWalk = False
+                        , gamepad = Gamepad.empty
+                        , combatTurnTarget = Nothing
+                    }
+                )
+                model.player2
     }
+
+
+releaseP2SteerButtons : PlayerTwo -> PlayerTwo
+releaseP2SteerButtons p2 =
+    { p2 | touchLeft = False, touchRight = False }
 
 
 {-| Let go of the on-screen steering buttons. The HUD removes them when the
@@ -964,6 +1041,81 @@ already held from the shipyard is not treated as a fresh edge.
 setGamepad : Gamepad.State -> SailModel -> SailModel
 setGamepad pad model =
     { model | gamepad = pad }
+
+
+{-| Set Player 2's current gamepad snapshot on a newly opened hot-seat voyage.
+-}
+setGamepad2 : Gamepad.State -> SailModel -> SailModel
+setGamepad2 pad model =
+    { model | player2 = Maybe.map (\p2 -> { p2 | gamepad = pad }) model.player2 }
+
+
+{-| Update Player 2's built cannon muzzle list once its ship mesh settles.
+-}
+setCannons2 : List Muzzle -> SailModel -> SailModel
+setCannons2 cannons model =
+    { model | player2 = Maybe.map (\p2 -> { p2 | cannons = cannons }) model.player2 }
+
+
+{-| Enable 2-player local hot-seat split-screen on a voyage, giving Player 2
+an independent boat offset abeam of Player 1 and shared sea/land world state.
+-}
+enableHotSeat : Boat -> SailModel -> SailModel
+enableHotSeat p2Boat model =
+    let
+        p1Pos =
+            Vec3.toRecord model.state.position
+
+        hRad =
+            degrees model.state.heading
+
+        p2Start =
+            vec3 (p1Pos.x + 7.5 * sin hRad) p1Pos.y (p1Pos.z + 7.5 * cos hRad)
+
+        initState =
+            Physics.initSailingState model.course
+
+        p2State =
+            { initState | position = p2Start, heading = model.state.heading }
+
+        p2Follow =
+            CameraRig.initFollow p2State.position p2State.heading
+
+        existingPad =
+            model.player2 |> Maybe.map .gamepad |> Maybe.withDefault Gamepad.empty
+
+        existingCannons =
+            model.player2 |> Maybe.map .cannons |> Maybe.withDefault []
+    in
+    { model
+        | player2 =
+            Just
+                { boat = p2Boat
+                , state = p2State
+                , follow = p2Follow
+                , hull = Hull.fresh
+                , sailLevel = Physics.defaultSailLevel
+                , anchored = False
+                , landParty = LandParty.aboard
+                , band = Nothing
+                , tradeOpen = False
+                , tradeCursor = 0
+                , cannonCooldown = 0
+                , cannons = existingCannons
+                , combatTurnTarget = Nothing
+                , keyLeft = False
+                , keyRight = False
+                , keyWalkForward = False
+                , keyWalkBack = False
+                , touchLeft = False
+                , touchRight = False
+                , touchWalk = False
+                , rockTimer = 0
+                , seaStrain = 0
+                , gamepad = existingPad
+                , toast = Nothing
+                }
+    }
 
 
 steerInput : SailModel -> Float
@@ -1052,14 +1204,112 @@ foes of `aimPoints` while one is in range, else those and the other targets
 in range: the peaceful ships afloat, the buildings and town piers still
 standing and the harbours' piers.
 -}
-cannonTargets : SailModel -> List Vec3
-cannonTargets model =
-    Structures.cannonTargets model.state.position
+cannonTargetsAt : Vec3 -> SailModel -> List Vec3
+cannonTargetsAt fromPos model =
+    Structures.cannonTargets fromPos
         (aimPoints model)
         (List.map (Tuple.second >> .position) (trafficNow model)
             ++ Structures.pierAims Nothing (Harbours.intactFrom model.harbourDamage model.harbourFootprints)
             ++ List.map Structures.aimPoint (Structures.standing model.structures)
         )
+
+
+cannonTargets : SailModel -> List Vec3
+cannonTargets model =
+    cannonTargetsAt model.state.position model
+
+
+steerInputP2 : PlayerTwo -> Float
+steerInputP2 p2 =
+    let
+        touch =
+            if p2.touchRight && not p2.touchLeft then
+                1
+
+            else if p2.touchLeft && not p2.touchRight then
+                -1
+
+            else
+                0
+
+        keys =
+            if p2.keyRight && not p2.keyLeft then
+                1
+
+            else if p2.keyLeft && not p2.keyRight then
+                -1
+
+            else
+                0
+
+        padSteer =
+            Gamepad.steer p2.gamepad
+    in
+    if touch /= 0 then
+        touch
+
+    else if keys /= 0 then
+        keys
+
+    else if abs padSteer > 0.01 then
+        padSteer
+
+    else
+        case p2.combatTurnTarget of
+            Just targetH ->
+                let
+                    rawErr =
+                        targetH - p2.state.heading
+
+                    err =
+                        rawErr - 360.0 * toFloat (floor ((rawErr + 180.0) / 360.0))
+                in
+                clamp -1 1 (err / 25.0)
+
+            Nothing ->
+                0
+
+
+isP2Ashore : PlayerTwo -> Bool
+isP2Ashore p2 =
+    case p2.landParty of
+        Ashore _ ->
+            True
+
+        Aboard ->
+            False
+
+
+p2LandingFacts : SailModel -> PlayerTwo -> LandParty.LandingFacts
+p2LandingFacts model p2 =
+    { racing = not (Hull.wrecked p2.hull)
+    , anchored = p2.anchored
+    , wrecked = Hull.wrecked p2.hull
+    , boat = p2.state.position
+    , island = LandParty.landingIsland model.course.islands p2.state.position |> Maybe.map Tuple.second
+    }
+
+
+p2CanLand : SailModel -> PlayerTwo -> Bool
+p2CanLand model p2 =
+    p2.landParty == Aboard && LandParty.canLand (p2LandingFacts model p2)
+
+
+intactHarbourAtState : SailModel -> Bool -> SailingState -> Maybe Waypoint
+intactHarbourAtState model isAnchored state =
+    if isAnchored then
+        Physics.harbourAt model.course state
+            |> Maybe.andThen
+                (\wp ->
+                    if Harbours.isWrecked model.harbourDamage wp.index then
+                        Nothing
+
+                    else
+                        Just wp
+                )
+
+    else
+        Nothing
 
 
 {-| The pirates still afloat, with where they are now.
@@ -1376,6 +1626,54 @@ pausedWhileLost msg =
         OpenPlotBuilder _ ->
             False
 
+        GamepadInputP2 _ _ ->
+            True
+
+        P2Steer _ down ->
+            down
+
+        P2DropAnchor ->
+            True
+
+        P2FireCannons ->
+            True
+
+        P2PointerFire _ ->
+            True
+
+        P2RaiseSail ->
+            True
+
+        P2LowerSail ->
+            True
+
+        P2LandParty ->
+            True
+
+        P2ReturnToShip ->
+            True
+
+        P2Walk down ->
+            down
+
+        P2OpenTrade ->
+            False
+
+        P2CloseTrade ->
+            False
+
+        P2ConfirmDefaultTrade ->
+            False
+
+        P2BuyGood _ ->
+            False
+
+        P2SellGood _ ->
+            False
+
+        P2BuildPlot ->
+            False
+
 
 {-| Populate lazy WebGL island shells (`bareShell`, `far`, and near `studs`)
 before rendering in the browser. Headless tests that never render skip this
@@ -1389,12 +1687,24 @@ ensureRenderMeshes model =
 
         studRange =
             (Quality.settings model.quality).studRange
-    in
-    { model
-        | islandMeshes =
+
+        ensured1 =
             model.islandMeshes
                 |> IslandMesh.ensureNearShells (World.islandPalette model.course.map) studRange eye
-    }
+
+        ensured2 =
+            case model.player2 of
+                Just p2 ->
+                    let
+                        eye2 =
+                            (CameraRig.followView p2.follow).eye
+                    in
+                    IslandMesh.ensureNearShells (World.islandPalette model.course.map) studRange eye2 ensured1
+
+                Nothing ->
+                    ensured1
+    in
+    { model | islandMeshes = ensured2 }
 
 
 updateVoyage : SailMsg -> SailModel -> ( SailModel, Cmd SailMsg )
@@ -1507,6 +1817,382 @@ updateVoyage msg model =
 
         GamepadInput padState edges ->
             handleGamepadInput padState edges model
+
+        GamepadInputP2 padState edges ->
+            handleGamepadInputP2 padState edges model
+
+        P2Steer side down ->
+            case model.player2 of
+                Just p2 ->
+                    if down && not (isP2Ashore p2) && p2.anchored then
+                        ( model, Cmd.none )
+
+                    else
+                        let
+                            updatedP2 =
+                                case side of
+                                    Left ->
+                                        { p2 | touchLeft = down }
+
+                                    Right ->
+                                        { p2 | touchRight = down }
+                        in
+                        ( { model | player2 = Just updatedP2 }, Cmd.none )
+
+                Nothing ->
+                    ( model, Cmd.none )
+
+        P2RaiseSail ->
+            case model.player2 of
+                Just p2 ->
+                    if isP2Ashore p2 then
+                        ( model, Cmd.none )
+
+                    else
+                        ( { model | player2 = Just { p2 | sailLevel = stepSailLevel 1 p2.sailLevel } }, Cmd.none )
+
+                Nothing ->
+                    ( model, Cmd.none )
+
+        P2LowerSail ->
+            case model.player2 of
+                Just p2 ->
+                    if isP2Ashore p2 then
+                        ( model, Cmd.none )
+
+                    else
+                        ( { model | player2 = Just { p2 | sailLevel = stepSailLevel -1 p2.sailLevel } }, Cmd.none )
+
+                Nothing ->
+                    ( model, Cmd.none )
+
+        P2DropAnchor ->
+            case model.player2 of
+                Just p2 ->
+                    if isP2Ashore p2 then
+                        ( model, Cmd.none )
+
+                    else if p2.anchored then
+                        ( { model
+                            | player2 =
+                                Just
+                                    { p2
+                                        | anchored = False
+                                        , sailLevel = Physics.defaultSailLevel
+                                        , tradeOpen = False
+                                        , toast = Just ( T.anchorWeighedToast model.language, 1.5 )
+                                    }
+                          }
+                        , sfx Sound.AnchorWeigh
+                        )
+
+                    else if Physics.canDropAnchor (intactWaypoints model) model.progress p2.state then
+                        let
+                            ( newProgress, passed ) =
+                                Physics.dropAnchorProgress (intactWaypoints model) p2.state model.progress
+
+                            s =
+                                p2.state
+
+                            stoppedState =
+                                { s | speed = 0 }
+
+                            passedToast =
+                                case passed of
+                                    Just _ ->
+                                        Just ( T.harbourToast model.language (List.length newProgress.harboursVisited) (List.length model.course.waypoints) ++ " · " ++ T.coinsGained model.language Coins.harbourDocked, 2.0 )
+
+                                    Nothing ->
+                                        Nothing
+                        in
+                        ( { model
+                            | progress = newProgress
+                            , player2 =
+                                Just
+                                    ({ p2
+                                        | state = stoppedState
+                                        , sailLevel = 0
+                                        , anchored = True
+                                        , toast = passedToast
+                                     }
+                                        |> releaseP2SteerButtons
+                                    )
+                          }
+                        , Cmd.batch
+                            (sfx Sound.AnchorDrop
+                                :: (case passed of
+                                        Just _ ->
+                                            [ sfx (Sound.Coins Coins.harbourDocked), sfx Sound.Bell ]
+
+                                        Nothing ->
+                                            []
+                                   )
+                            )
+                        )
+
+                    else
+                        let
+                            s =
+                                p2.state
+                        in
+                        ( { model
+                            | player2 =
+                                Just
+                                    ({ p2
+                                        | anchored = True
+                                        , sailLevel = 0
+                                        , state = { s | speed = 0 }
+                                        , toast = Just ( T.anchorDroppedToast model.language, 1.5 )
+                                     }
+                                        |> releaseP2SteerButtons
+                                    )
+                          }
+                        , sfx Sound.AnchorDrop
+                        )
+
+                Nothing ->
+                    ( model, Cmd.none )
+
+        P2FireCannons ->
+            case model.player2 of
+                Just p2 ->
+                    if isP2Ashore p2 then
+                        ( model, Cmd.none )
+
+                    else
+                        fireP2Cannons (CannonPick.allCannons p2.cannons) False model p2
+
+                Nothing ->
+                    ( model, Cmd.none )
+
+        P2PointerFire tap ->
+            case model.player2 of
+                Just p2 ->
+                    if isP2Ashore p2 then
+                        ( model, Cmd.none )
+
+                    else
+                        let
+                            splitW =
+                                if model.viewportWidth >= model.viewportHeight then
+                                    max 1 (model.viewportWidth // 2)
+
+                                else
+                                    model.viewportWidth
+
+                            splitH =
+                                if model.viewportWidth >= model.viewportHeight then
+                                    model.viewportHeight
+
+                                else
+                                    max 1 (model.viewportHeight // 2)
+
+                            localX =
+                                if model.viewportWidth >= model.viewportHeight then
+                                    tap.x - toFloat splitW
+
+                                else
+                                    tap.x
+
+                            localY =
+                                if model.viewportWidth >= model.viewportHeight then
+                                    tap.y
+
+                                else
+                                    tap.y - toFloat splitH
+                        in
+                        case CannonPick.tapCandidates (CameraRig.followView p2.follow) splitW splitH p2.state p2.cannons { x = localX, y = localY } of
+                            [] ->
+                                ( model, Cmd.none )
+
+                            candidates ->
+                                fireP2Cannons candidates True model p2
+
+                Nothing ->
+                    ( model, Cmd.none )
+
+        P2LandParty ->
+            case model.player2 of
+                Just p2 ->
+                    case ( p2.landParty, LandParty.landingIsland model.course.islands p2.state.position ) of
+                        ( Aboard, Just ( index, isl ) ) ->
+                            if LandParty.canLand (p2LandingFacts model p2) then
+                                let
+                                    shore =
+                                        landOn index isl p2.state.position
+                                in
+                                ( { model
+                                    | player2 =
+                                        Just { p2 | landParty = Ashore shore, band = Just LandParty.newBand, tradeOpen = False }
+                                  }
+                                , Cmd.none
+                                )
+
+                            else
+                                ( model, Cmd.none )
+
+                        _ ->
+                            ( model, Cmd.none )
+
+                Nothing ->
+                    ( model, Cmd.none )
+
+        P2ReturnToShip ->
+            case model.player2 of
+                Just p2 ->
+                    case p2.landParty of
+                        Ashore shore ->
+                            case ( shore.stage, List.head (List.drop shore.island model.course.islands) ) of
+                                ( OnFoot, Just isl ) ->
+                                    ( { model
+                                        | player2 =
+                                            Just
+                                                ({ p2
+                                                    | landParty = Ashore (LandParty.startReturn isl p2.state.position shore)
+                                                    , keyWalkForward = False
+                                                    , keyWalkBack = False
+                                                    , touchWalk = False
+                                                 }
+                                                    |> releaseP2SteerButtons
+                                                )
+                                      }
+                                    , Cmd.none
+                                    )
+
+                                _ ->
+                                    ( model, Cmd.none )
+
+                        Aboard ->
+                            ( model, Cmd.none )
+
+                Nothing ->
+                    ( model, Cmd.none )
+
+        P2Walk down ->
+            case model.player2 of
+                Just p2 ->
+                    ( { model | player2 = Just { p2 | touchWalk = down && isP2Ashore p2 } }, Cmd.none )
+
+                Nothing ->
+                    ( model, Cmd.none )
+
+        P2OpenTrade ->
+            case model.player2 of
+                Just p2 ->
+                    if intactHarbourAtState model p2.anchored p2.state /= Nothing then
+                        ( { model | player2 = Just { p2 | tradeOpen = True, tradeCursor = 0 } }, Cmd.none )
+
+                    else
+                        ( model, Cmd.none )
+
+                Nothing ->
+                    ( model, Cmd.none )
+
+        P2CloseTrade ->
+            case model.player2 of
+                Just p2 ->
+                    ( { model | player2 = Just { p2 | tradeOpen = False } }, Cmd.none )
+
+                Nothing ->
+                    ( model, Cmd.none )
+
+        P2ConfirmDefaultTrade ->
+            case model.player2 of
+                Just p2 ->
+                    case intactHarbourAtState model p2.anchored p2.state of
+                        Just wp ->
+                            let
+                                mapSeed =
+                                    model.course.map.seed
+
+                                offer =
+                                    Trading.defaultOffer mapSeed wp.index model.trading model.progress.coins
+
+                                applyRes res =
+                                    case res of
+                                        Just ( nextTrading, nextCoins ) ->
+                                            let
+                                                progress =
+                                                    model.progress
+                                            in
+                                            ( { model
+                                                | trading = nextTrading
+                                                , progress = { progress | coins = nextCoins }
+                                                , player2 = Just { p2 | tradeOpen = False }
+                                              }
+                                            , Cmd.none
+                                            )
+
+                                        Nothing ->
+                                            ( { model | player2 = Just { p2 | tradeOpen = False } }, Cmd.none )
+                            in
+                            case offer of
+                                Trading.Buy good _ ->
+                                    applyRes (Trading.buy mapSeed wp.index good model.trading model.progress.coins)
+
+                                Trading.Sell good _ ->
+                                    applyRes (Trading.sell mapSeed wp.index good model.trading model.progress.coins)
+
+                                Trading.Close ->
+                                    ( { model | player2 = Just { p2 | tradeOpen = False } }, Cmd.none )
+
+                        Nothing ->
+                            ( { model | player2 = Just { p2 | tradeOpen = False } }, Cmd.none )
+
+                Nothing ->
+                    ( model, Cmd.none )
+
+        P2BuyGood good ->
+            case model.player2 of
+                Just p2 ->
+                    case intactHarbourAtState model p2.anchored p2.state of
+                        Just wp ->
+                            case Trading.buy model.course.map.seed wp.index good model.trading model.progress.coins of
+                                Just ( nextTrading, nextCoins ) ->
+                                    let
+                                        progress =
+                                            model.progress
+                                    in
+                                    ( { model | trading = nextTrading, progress = { progress | coins = nextCoins } }, Cmd.none )
+
+                                Nothing ->
+                                    ( model, Cmd.none )
+
+                        Nothing ->
+                            ( { model | player2 = Just { p2 | tradeOpen = False } }, Cmd.none )
+
+                Nothing ->
+                    ( model, Cmd.none )
+
+        P2SellGood good ->
+            case model.player2 of
+                Just p2 ->
+                    case intactHarbourAtState model p2.anchored p2.state of
+                        Just wp ->
+                            case Trading.sell model.course.map.seed wp.index good model.trading model.progress.coins of
+                                Just ( nextTrading, nextCoins ) ->
+                                    let
+                                        progress =
+                                            model.progress
+                                    in
+                                    ( { model | trading = nextTrading, progress = { progress | coins = nextCoins } }, Cmd.none )
+
+                                Nothing ->
+                                    ( model, Cmd.none )
+
+                        Nothing ->
+                            ( { model | player2 = Just { p2 | tradeOpen = False } }, Cmd.none )
+
+                Nothing ->
+                    ( model, Cmd.none )
+
+        P2BuildPlot ->
+            case model.player2 of
+                Just p2 ->
+                    openNearbyPlotBuilderFor p2.landParty model
+
+                Nothing ->
+                    ( model, Cmd.none )
 
         FireCannons ->
             -- A ship with built cannons fires one of them, chosen and
@@ -1716,151 +2402,322 @@ updateVoyage msg model =
             ( model, Cmd.none )
 
         KeyDown key ->
-            case key of
-                "ArrowLeft" ->
-                    ( { model | keyLeft = True }, Cmd.none )
+            case model.player2 of
+                Nothing ->
+                    case key of
+                        "ArrowLeft" ->
+                            ( { model | keyLeft = True }, Cmd.none )
 
-                "KeyA" ->
-                    ( { model | keyLeft = True }, Cmd.none )
+                        "KeyA" ->
+                            ( { model | keyLeft = True }, Cmd.none )
 
-                "ArrowRight" ->
-                    ( { model | keyRight = True }, Cmd.none )
+                        "ArrowRight" ->
+                            ( { model | keyRight = True }, Cmd.none )
 
-                "KeyD" ->
-                    ( { model | keyRight = True }, Cmd.none )
+                        "KeyD" ->
+                            ( { model | keyRight = True }, Cmd.none )
 
-                "KeyQ" ->
-                    update LowerSail model
+                        "KeyQ" ->
+                            update LowerSail model
 
-                "KeyE" ->
-                    update RaiseSail model
+                        "KeyE" ->
+                            update RaiseSail model
 
-                "KeyH" ->
-                    update ToggleHelp model
+                        "KeyH" ->
+                            update ToggleHelp model
 
-                -- Escape closes an open dialog (help, room QR, or harbour trade).
-                "Escape" ->
-                    if model.showHelp then
-                        update ToggleHelp model
+                        -- Escape closes an open dialog (help, room QR, or harbour trade).
+                        "Escape" ->
+                            if model.showHelp then
+                                update ToggleHelp model
 
-                    else if model.showRoomQr then
-                        update ToggleRoomQr model
+                            else if model.showRoomQr then
+                                update ToggleRoomQr model
 
-                    else if model.tradeOpen then
-                        update CloseTrade model
+                            else if model.tradeOpen then
+                                update CloseTrade model
 
-                    else
-                        ( model, Cmd.none )
+                            else
+                                ( model, Cmd.none )
 
-                "Slash" ->
-                    update ToggleHelp model
+                        "Slash" ->
+                            update ToggleHelp model
 
-                "Space" ->
-                    update DropAnchor model
+                        "Space" ->
+                            update DropAnchor model
 
-                "KeyB" ->
-                    update DropAnchor model
+                        "KeyB" ->
+                            update DropAnchor model
 
-                "KeyF" ->
-                    update FireCannons model
+                        "KeyF" ->
+                            update FireCannons model
 
-                "ArrowUp" ->
-                    if isAshore model then
-                        ( { model | keyWalkForward = True }, Cmd.none )
+                        "ArrowUp" ->
+                            if isAshore model then
+                                ( { model | keyWalkForward = True }, Cmd.none )
 
-                    else
-                        update RaiseSail model
+                            else
+                                update RaiseSail model
 
-                "ArrowDown" ->
-                    if isAshore model then
-                        ( { model | keyWalkBack = True }, Cmd.none )
+                        "ArrowDown" ->
+                            if isAshore model then
+                                ( { model | keyWalkBack = True }, Cmd.none )
 
-                    else
-                        update LowerSail model
+                            else
+                                update LowerSail model
 
-                "KeyW" ->
-                    if isAshore model then
-                        ( { model | keyWalkForward = True }, Cmd.none )
+                        "KeyW" ->
+                            if isAshore model then
+                                ( { model | keyWalkForward = True }, Cmd.none )
 
-                    else
-                        update RaiseSail model
+                            else
+                                update RaiseSail model
 
-                "KeyS" ->
-                    if isAshore model then
-                        ( { model | keyWalkBack = True }, Cmd.none )
+                        "KeyS" ->
+                            if isAshore model then
+                                ( { model | keyWalkBack = True }, Cmd.none )
 
-                    else
-                        update LowerSail model
+                            else
+                                update LowerSail model
 
-                "PageUp" ->
-                    update RaiseSail model
+                        "PageUp" ->
+                            update RaiseSail model
 
-                "PageDown" ->
-                    update LowerSail model
+                        "PageDown" ->
+                            update LowerSail model
 
-                "KeyM" ->
-                    update ToggleMute model
+                        "KeyM" ->
+                            update ToggleMute model
 
-                "KeyN" ->
-                    update ToggleMusic model
+                        "KeyN" ->
+                            update ToggleMusic model
 
-                "KeyL" ->
-                    update LandParty model
+                        "KeyL" ->
+                            update LandParty model
 
-                "KeyT" ->
-                    if model.tradeOpen then
-                        update CloseTrade model
+                        "KeyT" ->
+                            if model.tradeOpen then
+                                update CloseTrade model
 
-                    else
-                        update OpenTrade model
+                            else
+                                update OpenTrade model
 
-                "KeyP" ->
-                    openNearbyPlotBuilder model
+                        "KeyP" ->
+                            openNearbyPlotBuilder model
 
-                "KeyR" ->
-                    update RestartCourse model
+                        "KeyR" ->
+                            update RestartCourse model
 
-                "Enter" ->
-                    if Hull.wrecked model.hull then
-                        update RestartCourse model
+                        "Enter" ->
+                            if Hull.wrecked model.hull then
+                                update RestartCourse model
 
-                    else if Physics.canDropAnchor (intactWaypoints model) model.progress model.state then
-                        update DropAnchor model
+                            else if Physics.canDropAnchor (intactWaypoints model) model.progress model.state then
+                                update DropAnchor model
 
-                    else
-                        ( model, Cmd.none )
+                            else
+                                ( model, Cmd.none )
 
-                _ ->
-                    ( model, Cmd.none )
+                        _ ->
+                            ( model, Cmd.none )
+
+                Just p2 ->
+                    case key of
+                        -- P1 keys (WASD + Q/E + Space + F + L + T + P)
+                        "KeyA" ->
+                            ( { model | keyLeft = True }, Cmd.none )
+
+                        "KeyD" ->
+                            ( { model | keyRight = True }, Cmd.none )
+
+                        "KeyW" ->
+                            if isAshore model then
+                                ( { model | keyWalkForward = True }, Cmd.none )
+
+                            else
+                                update RaiseSail model
+
+                        "KeyS" ->
+                            if isAshore model then
+                                ( { model | keyWalkBack = True }, Cmd.none )
+
+                            else
+                                update LowerSail model
+
+                        "KeyQ" ->
+                            update LowerSail model
+
+                        "KeyE" ->
+                            update RaiseSail model
+
+                        "Space" ->
+                            update DropAnchor model
+
+                        "KeyB" ->
+                            update DropAnchor model
+
+                        "KeyF" ->
+                            update FireCannons model
+
+                        "KeyL" ->
+                            if isAshore model then
+                                update ReturnToShip model
+
+                            else
+                                update LandParty model
+
+                        "KeyT" ->
+                            if model.tradeOpen then
+                                update CloseTrade model
+
+                            else
+                                update OpenTrade model
+
+                        "KeyP" ->
+                            openNearbyPlotBuilder model
+
+                        -- P2 keys (Arrows + Comma/Period + ShiftRight + Enter + Slash + Quote)
+                        "ArrowLeft" ->
+                            ( { model | player2 = Just { p2 | keyLeft = True } }, Cmd.none )
+
+                        "ArrowRight" ->
+                            ( { model | player2 = Just { p2 | keyRight = True } }, Cmd.none )
+
+                        "ArrowUp" ->
+                            if isP2Ashore p2 then
+                                ( { model | player2 = Just { p2 | keyWalkForward = True } }, Cmd.none )
+
+                            else
+                                update P2RaiseSail model
+
+                        "ArrowDown" ->
+                            if isP2Ashore p2 then
+                                ( { model | player2 = Just { p2 | keyWalkBack = True } }, Cmd.none )
+
+                            else
+                                update P2LowerSail model
+
+                        "Comma" ->
+                            update P2LowerSail model
+
+                        "Period" ->
+                            update P2RaiseSail model
+
+                        "ShiftRight" ->
+                            update P2DropAnchor model
+
+                        "Enter" ->
+                            if Hull.wrecked model.hull && Hull.wrecked p2.hull then
+                                update RestartCourse model
+
+                            else
+                                update P2FireCannons model
+
+                        "Slash" ->
+                            if isP2Ashore p2 then
+                                update P2ReturnToShip model
+
+                            else
+                                update P2LandParty model
+
+                        "Quote" ->
+                            if p2.tradeOpen then
+                                update P2CloseTrade model
+
+                            else
+                                update P2OpenTrade model
+
+                        -- Shared meta keys
+                        "KeyH" ->
+                            update ToggleHelp model
+
+                        "KeyM" ->
+                            update ToggleMute model
+
+                        "KeyN" ->
+                            update ToggleMusic model
+
+                        "KeyR" ->
+                            update RestartCourse model
+
+                        "Escape" ->
+                            if model.showHelp then
+                                update ToggleHelp model
+
+                            else if model.showRoomQr then
+                                update ToggleRoomQr model
+
+                            else if model.tradeOpen then
+                                update CloseTrade model
+
+                            else if p2.tradeOpen then
+                                update P2CloseTrade model
+
+                            else
+                                ( model, Cmd.none )
+
+                        _ ->
+                            ( model, Cmd.none )
 
         KeyUp key ->
-            case key of
-                "ArrowLeft" ->
-                    ( { model | keyLeft = False }, Cmd.none )
+            case model.player2 of
+                Nothing ->
+                    case key of
+                        "ArrowLeft" ->
+                            ( { model | keyLeft = False }, Cmd.none )
 
-                "KeyA" ->
-                    ( { model | keyLeft = False }, Cmd.none )
+                        "KeyA" ->
+                            ( { model | keyLeft = False }, Cmd.none )
 
-                "ArrowRight" ->
-                    ( { model | keyRight = False }, Cmd.none )
+                        "ArrowRight" ->
+                            ( { model | keyRight = False }, Cmd.none )
 
-                "KeyD" ->
-                    ( { model | keyRight = False }, Cmd.none )
+                        "KeyD" ->
+                            ( { model | keyRight = False }, Cmd.none )
 
-                "ArrowUp" ->
-                    ( { model | keyWalkForward = False }, Cmd.none )
+                        "ArrowUp" ->
+                            ( { model | keyWalkForward = False }, Cmd.none )
 
-                "KeyW" ->
-                    ( { model | keyWalkForward = False }, Cmd.none )
+                        "KeyW" ->
+                            ( { model | keyWalkForward = False }, Cmd.none )
 
-                "ArrowDown" ->
-                    ( { model | keyWalkBack = False }, Cmd.none )
+                        "ArrowDown" ->
+                            ( { model | keyWalkBack = False }, Cmd.none )
 
-                "KeyS" ->
-                    ( { model | keyWalkBack = False }, Cmd.none )
+                        "KeyS" ->
+                            ( { model | keyWalkBack = False }, Cmd.none )
 
-                _ ->
-                    ( model, Cmd.none )
+                        _ ->
+                            ( model, Cmd.none )
+
+                Just p2 ->
+                    case key of
+                        "KeyA" ->
+                            ( { model | keyLeft = False }, Cmd.none )
+
+                        "KeyD" ->
+                            ( { model | keyRight = False }, Cmd.none )
+
+                        "KeyW" ->
+                            ( { model | keyWalkForward = False }, Cmd.none )
+
+                        "KeyS" ->
+                            ( { model | keyWalkBack = False }, Cmd.none )
+
+                        "ArrowLeft" ->
+                            ( { model | player2 = Just { p2 | keyLeft = False } }, Cmd.none )
+
+                        "ArrowRight" ->
+                            ( { model | player2 = Just { p2 | keyRight = False } }, Cmd.none )
+
+                        "ArrowUp" ->
+                            ( { model | player2 = Just { p2 | keyWalkForward = False } }, Cmd.none )
+
+                        "ArrowDown" ->
+                            ( { model | player2 = Just { p2 | keyWalkBack = False } }, Cmd.none )
+
+                        _ ->
+                            ( model, Cmd.none )
 
         RestartCourse ->
             let
@@ -1874,22 +2731,36 @@ updateVoyage msg model =
                 fresh =
                     initSailWith cachedMeshes model.language model.boat model.course model.audioMuted model.multiplayer model.tilt model.viewportWidth model.viewportHeight
                         |> setMusicMuted model.musicMuted
-            in
-            ( withSea (model.run + 1)
-                { fresh
-                    | multiplayer = model.multiplayer
-                    , run = model.run + 1
-                    , frameGuard = model.frameGuard
-                    , graphics = model.graphics
-                    , weather = Weather.init (World.weatherProfile model.course.map) (weatherSeed model.course model.multiplayer (model.run + 1))
-                    , difficulty = model.difficulty
-                    , sailLevel = model.sailLevel
-                    , tiltPitch = TiltPitch.calibrate model.tiltPitch
-                    , shareBase = model.shareBase
 
-                    -- Back to the start line alone: the crew's voyage goes on.
-                    , crewClock = model.crewClock
-                }
+                baseRestart =
+                    { fresh
+                        | multiplayer = model.multiplayer
+                        , run = model.run + 1
+                        , frameGuard = model.frameGuard
+                        , graphics = model.graphics
+                        , weather = Weather.init (World.weatherProfile model.course.map) (weatherSeed model.course model.multiplayer (model.run + 1))
+                        , difficulty = model.difficulty
+                        , sailLevel = model.sailLevel
+                        , tiltPitch = TiltPitch.calibrate model.tiltPitch
+                        , shareBase = model.shareBase
+
+                        -- Back to the start line alone: the crew's voyage goes on.
+                        , crewClock = model.crewClock
+                    }
+                        |> withSea (model.run + 1)
+
+                restarted =
+                    case model.player2 of
+                        Just p2 ->
+                            baseRestart
+                                |> enableHotSeat p2.boat
+                                |> setGamepad2 p2.gamepad
+                                |> setCannons2 p2.cannons
+
+                        Nothing ->
+                            baseRestart
+            in
+            ( restarted
             , Cmd.batch
                 [ GamePorts.calibrateTilt ()
                 , if isAshore model && model.multiplayer /= Nothing then
@@ -1945,7 +2816,7 @@ updateVoyage msg model =
 
         OpenTrade ->
             if intactHarbourAt model /= Nothing then
-                ( { model | tradeOpen = True }, Cmd.none )
+                ( { model | tradeOpen = True, tradeCursor = 0 }, Cmd.none )
 
             else
                 ( model, Cmd.none )
@@ -2037,7 +2908,12 @@ updateVoyage msg model =
 
 openNearbyPlotBuilder : SailModel -> ( SailModel, Cmd SailMsg )
 openNearbyPlotBuilder model =
-    case model.landParty of
+    openNearbyPlotBuilderFor model.landParty model
+
+
+openNearbyPlotBuilderFor : Party -> SailModel -> ( SailModel, Cmd SailMsg )
+openNearbyPlotBuilderFor party model =
+    case party of
         Ashore shore ->
             case LandParty.nearbyPlot (List.concatMap .plots model.islandMeshes) shore of
                 Just plot ->
@@ -2104,7 +2980,42 @@ handleGamepadInput padState edges model =
             ( m0, Cmd.none )
 
     else if m0.tradeOpen then
-        if edges.a then
+        let
+            moveTrade delta =
+                ( { m0 | tradeCursor = modBy 4 (m0.tradeCursor + delta) }, Cmd.none )
+
+            selectedGood =
+                Trading.allGoods |> List.drop (modBy 4 m0.tradeCursor) |> List.head
+        in
+        if Gamepad.navLeft edges then
+            moveTrade -1
+
+        else if Gamepad.navRight edges then
+            moveTrade 1
+
+        else if Gamepad.navUp edges then
+            moveTrade -2
+
+        else if Gamepad.navDown edges then
+            moveTrade 2
+
+        else if edges.x then
+            case selectedGood of
+                Just good ->
+                    update (BuyGood good) m0
+
+                Nothing ->
+                    ( m0, Cmd.none )
+
+        else if edges.y then
+            case selectedGood of
+                Just good ->
+                    update (SellGood good) m0
+
+                Nothing ->
+                    ( m0, Cmd.none )
+
+        else if edges.a then
             update ConfirmDefaultTrade m0
 
         else if edges.b then
@@ -2179,6 +3090,143 @@ handleGamepadInput padState edges model =
                     []
         in
         applySailMsgs (sailMsgs ++ fireMsgs ++ primaryMsgs) m0
+
+
+handleGamepadInputP2 : Gamepad.State -> Gamepad.Edges -> SailModel -> ( SailModel, Cmd SailMsg )
+handleGamepadInputP2 padState edges model =
+    case model.player2 of
+        Nothing ->
+            ( model, Cmd.none )
+
+        Just p2Raw ->
+            let
+                p2 =
+                    { p2Raw | gamepad = padState }
+
+                m0 =
+                    { model | player2 = Just p2 }
+            in
+            if m0.graphics.lost then
+                ( m0, Cmd.none )
+
+            else if m0.showHelp then
+                if edges.b || edges.start then
+                    update ToggleHelp m0
+
+                else
+                    ( m0, Cmd.none )
+
+            else if p2.tradeOpen then
+                let
+                    moveTrade delta =
+                        ( { m0 | player2 = Just { p2 | tradeCursor = modBy 4 (p2.tradeCursor + delta) } }, Cmd.none )
+
+                    selectedGood =
+                        Trading.allGoods |> List.drop (modBy 4 p2.tradeCursor) |> List.head
+                in
+                if Gamepad.navLeft edges then
+                    moveTrade -1
+
+                else if Gamepad.navRight edges then
+                    moveTrade 1
+
+                else if Gamepad.navUp edges then
+                    moveTrade -2
+
+                else if Gamepad.navDown edges then
+                    moveTrade 2
+
+                else if edges.x then
+                    case selectedGood of
+                        Just good ->
+                            update (P2BuyGood good) m0
+
+                        Nothing ->
+                            ( m0, Cmd.none )
+
+                else if edges.y then
+                    case selectedGood of
+                        Just good ->
+                            update (P2SellGood good) m0
+
+                        Nothing ->
+                            ( m0, Cmd.none )
+
+                else if edges.a then
+                    update P2ConfirmDefaultTrade m0
+
+                else if edges.b then
+                    update P2CloseTrade m0
+
+                else
+                    ( m0, Cmd.none )
+
+            else if Hull.wrecked p2.hull then
+                if edges.a || edges.start then
+                    update RestartCourse m0
+
+                else if edges.back then
+                    update ToggleHelp m0
+
+                else
+                    ( m0, Cmd.none )
+
+            else if isP2Ashore p2 then
+                if edges.y || edges.b then
+                    update P2ReturnToShip m0
+
+                else if edges.a then
+                    update P2BuildPlot m0
+
+                else if edges.back || edges.start then
+                    update ToggleHelp m0
+
+                else
+                    ( m0, Cmd.none )
+
+            else
+                let
+                    sailMsgs =
+                        if edges.rb || edges.dpadUp then
+                            [ P2RaiseSail ]
+
+                        else if edges.lb || edges.dpadDown then
+                            [ P2LowerSail ]
+
+                        else
+                            []
+
+                    fireMsgs =
+                        if edges.rt || edges.x then
+                            [ P2FireCannons ]
+
+                        else
+                            []
+
+                    primaryMsgs =
+                        if edges.b then
+                            [ P2DropAnchor ]
+
+                        else if edges.y then
+                            [ P2LandParty ]
+
+                        else if edges.a then
+                            if intactHarbourAtState m0 p2.anchored p2.state /= Nothing then
+                                [ P2OpenTrade ]
+
+                            else if p2.anchored && LandParty.canLand (p2LandingFacts m0 p2) then
+                                [ P2LandParty ]
+
+                            else
+                                [ P2DropAnchor ]
+
+                        else if edges.back || edges.start then
+                            [ ToggleHelp ]
+
+                        else
+                            []
+                in
+                applySailMsgs (sailMsgs ++ fireMsgs ++ primaryMsgs) m0
 
 
 intactHarbourAt : SailModel -> Maybe Waypoint
@@ -2332,6 +3380,102 @@ fireShotWith cannon shoot aimDir m =
         ( m, Cmd.none )
 
 
+fireP2Cannons : List ( Muzzle, Float ) -> Bool -> SailModel -> PlayerTwo -> ( SailModel, Cmd SailMsg )
+fireP2Cannons candidates _ model p2 =
+    if p2.cannonCooldown > 0 || Hull.wrecked p2.hull then
+        ( model, Cmd.none )
+
+    else
+        let
+            targets =
+                cannonTargetsAt p2.state.position model
+
+            foe =
+                CannonPick.nearestFoe p2.state targets
+        in
+        if List.isEmpty p2.cannons then
+            let
+                aimDir =
+                    case Physics.findBroadsideTarget p2.state targets of
+                        Just ( _, aim, _ ) ->
+                            let
+                                p =
+                                    Vec3.toRecord aim
+
+                                s =
+                                    Vec3.toRecord p2.state.position
+                            in
+                            vec3 (p.x - s.x) 0 (p.z - s.z)
+
+                        Nothing ->
+                            let
+                                rad =
+                                    degrees p2.state.heading
+                            in
+                            vec3 (cos rad) 0 (0 - sin rad)
+
+                ( balls, _, targetHeading ) =
+                    Physics.fireTowardsFrom p2.cannons 2 p2.state aimDir targets model.nextCannonId
+
+                aimRec =
+                    Vec3.toRecord aimDir
+
+                shotBearing =
+                    balls
+                        |> List.head
+                        |> Maybe.map (Physics.shotBearing p2.state)
+                        |> Maybe.withDefault (atan2 aimRec.x aimRec.z * 180.0 / pi)
+            in
+            ( { model
+                | cannonballs = model.cannonballs ++ balls
+                , nextCannonId = model.nextCannonId + List.length balls
+                , player2 =
+                    Just
+                        { p2
+                            | cannonCooldown = cannonReload
+                            , follow = CameraRig.setShootFocus shotBearing 1.8 p2.follow
+                            , combatTurnTarget = Just targetHeading
+                        }
+              }
+            , sfx Sound.CannonFire
+            )
+
+        else
+            case CannonPick.selectCannon p2.state foe candidates of
+                Just muzzle ->
+                    let
+                        ( balls, _, _ ) =
+                            Physics.fireCannonAt muzzle foe 2 p2.state model.nextCannonId
+
+                        aimDir =
+                            Vec3.sub (Physics.cannonShotVelocity p2.state muzzle foe) (Physics.shipVelocity p2.state)
+
+                        aimRec =
+                            Vec3.toRecord aimDir
+
+                        shotBearing =
+                            balls
+                                |> List.head
+                                |> Maybe.map (Physics.shotBearing p2.state)
+                                |> Maybe.withDefault (atan2 aimRec.x aimRec.z * 180.0 / pi)
+                    in
+                    ( { model
+                        | cannonballs = model.cannonballs ++ balls
+                        , nextCannonId = model.nextCannonId + List.length balls
+                        , player2 =
+                            Just
+                                { p2
+                                    | cannonCooldown = cannonReload
+                                    , follow = CameraRig.setCannonShotFocus shotBearing 1.8 p2.follow
+                                }
+                      }
+                    , sfx Sound.CannonFire
+                    )
+
+                Nothing ->
+                    ( model, Cmd.none )
+
+
 {-| The party ashore, on board once it has walked back to the ship's side
 (`LandParty.returned`).
 -}
@@ -2352,7 +3496,17 @@ boards once back (`reboard`). Aboard, nothing changes.
 -}
 walkParty : Float -> SailModel -> Party
 walkParty dt model =
-    case model.landParty of
+    walkPartyFor dt
+        model
+        model.landParty
+        (steerInput model)
+        (model.keyWalkForward || model.touchWalk || Gamepad.walkForward model.gamepad)
+        (model.keyWalkBack || Gamepad.walkBackward model.gamepad)
+
+
+walkPartyFor : Float -> SailModel -> Party -> Float -> Bool -> Bool -> Party
+walkPartyFor dt model party turn forward back =
+    case party of
         Ashore shore ->
             let
                 ground =
@@ -2368,16 +3522,16 @@ walkParty dt model =
                 Just g ->
                     reboard
                         (LandParty.step dt
-                            { forward = model.keyWalkForward || model.touchWalk || Gamepad.walkForward model.gamepad
-                            , back = model.keyWalkBack || Gamepad.walkBackward model.gamepad
-                            , turn = steerInput model
+                            { forward = forward
+                            , back = back
+                            , turn = turn
                             }
                             g
                             shore
                         )
 
                 Nothing ->
-                    model.landParty
+                    party
 
         Aboard ->
             Aboard
@@ -2424,54 +3578,117 @@ tick dt model =
         conditions =
             Weather.conditions model.course.wind weather
 
-        sailed =
-            if model.anchored then
-                let
-                    s =
-                        model.state
+        standingPiers =
+            Harbours.intactFrom model.harbourDamage model.harbourFootprints
 
-                    pos =
-                        Vec3.toRecord s.position
-                in
-                { s
-                    | speed = 0
-                    , position = vec3 pos.x (Physics.seaElevation conditions.sea pos.x pos.z time) pos.z
-                    , sail = Tuple.second (Physics.sailLevel nextSailLevel)
-                }
+        standingTownPiers =
+            Structures.standingTownPiers model.structures
 
-            else
-                Physics.stepBoat
-                    { dt = dt
-                    , time = time
-                    , steer = steerInput model
-                    , throttle =
-                        if racing then
-                            if model.anchored then
-                                0
+        solidDecor =
+            Physics.solidDecorOf model.course
 
-                            else
-                                1
+        stepMotion boat st anchored sailLvl steer isRacing othersList =
+            let
+                sailed =
+                    if anchored then
+                        let
+                            pos =
+                                Vec3.toRecord st.position
+                        in
+                        { st
+                            | speed = 0
+                            , position = vec3 pos.x (Physics.seaElevation conditions.sea pos.x pos.z time) pos.z
+                            , sail = Tuple.second (Physics.sailLevel sailLvl)
+                        }
 
-                        else
-                            0
-                    , sea = conditions.sea
-                    , sail = Tuple.second (Physics.sailLevel nextSailLevel)
-                    }
-                    conditions.wind
-                    model.boat
-                    model.course.islands
-                    model.state
+                    else
+                        Physics.stepBoat
+                            { dt = dt
+                            , time = time
+                            , steer = steer
+                            , throttle =
+                                if isRacing && not anchored then
+                                    1
 
-        -- Far off the course a current carries the boat back towards it, and
-        -- a pirate ship in its way bumps it off (`Physics.bumpShips`).
-        drifted =
-            if racing && not model.anchored then
-                Physics.driftWith dt (Physics.courseCurrent (Physics.courseRoute model.course) sailed.position) sailed
+                                else
+                                    0
+                            , sea = conditions.sea
+                            , sail = Tuple.second (Physics.sailLevel sailLvl)
+                            }
+                            conditions.wind
+                            boat
+                            model.course.islands
+                            st
 
-            else
-                sailed
+                drifted =
+                    if isRacing && not anchored then
+                        Physics.driftWith dt (Physics.courseCurrent (Physics.courseRoute model.course) sailed.position) sailed
 
-        otherShips =
+                    else
+                        sailed
+
+                bumped =
+                    Physics.bumpShips othersList drifted
+                        |> Physics.keepInArena dt (Physics.sailingArena model.course.arena model.course.islands)
+
+                ( afterHarbourPiers, rammedHarbs ) =
+                    if anchored then
+                        ( bumped, [] )
+
+                    else
+                        Harbours.collide standingPiers bumped
+
+                ( afterTownPiers, rammedTowns ) =
+                    if anchored then
+                        ( afterHarbourPiers, [] )
+
+                    else
+                        Harbours.collide standingTownPiers afterHarbourPiers
+
+                bumpedDrifted =
+                    if anchored then
+                        afterTownPiers
+
+                    else
+                        Physics.collideDecor solidDecor afterTownPiers
+
+                reefImp =
+                    Physics.checkReefGrounding (Physics.reefsOf model.course) boat st bumpedDrifted
+
+                decorImp =
+                    Physics.decorImpact solidDecor st bumpedDrifted
+
+                finalSt =
+                    case reefImp of
+                        Just _ ->
+                            { bumpedDrifted | bumped = True, speed = bumpedDrifted.speed * 0.6 }
+
+                        Nothing ->
+                            bumpedDrifted
+
+                rockHit =
+                    case Physics.rockImpact model.course.islands st finalSt of
+                        Just s ->
+                            Just s
+
+                        Nothing ->
+                            case decorImp of
+                                Just s ->
+                                    Just s
+
+                                Nothing ->
+                                    reefImp
+            in
+            { state = finalSt
+            , bumpedShips = bumped
+            , rammedHarbours = rammedHarbs
+            , rammedTownPiers = rammedTowns
+            , reefImpact = reefImp
+            , rock = rockHit
+            , roughSea = Physics.roughSeaStrain conditions.sea time boat finalSt
+            }
+
+        npcAndRemoteShips =
             List.map (\( p, ps ) -> { position = ps.position, radius = Pirates.collisionRadius p.kind }) (piratesNow ++ trafficNow { model | simTime = time })
                 ++ (remotePlayers model |> List.map (\rp -> { position = rp.position, radius = shipBumpRadius }))
                 ++ (if GhostShip.canTarget model.ghostShip then
@@ -2481,71 +3698,113 @@ tick dt model =
                         []
                    )
 
-        bumpedShips =
-            Physics.bumpShips otherShips drifted
-                |> Physics.keepInArena dt (Physics.sailingArena model.course.arena model.course.islands)
+        p1OtherShips =
+            npcAndRemoteShips
+                ++ (case model.player2 of
+                        Just p2 ->
+                            if not (Hull.wrecked p2.hull) then
+                                [ { position = p2.state.position, radius = shipBumpRadius } ]
 
-        -- The harbours' and towns' piers are solid (`Sails.Harbours`): slow, the boat
-        -- stops against one; at ramming speed it smashes it.
-        standingPiers =
-            Harbours.intactFrom model.harbourDamage model.harbourFootprints
-
-        standingTownPiers =
-            Structures.standingTownPiers model.structures
-
-        ( afterHarbourPiers, rammedHarbours ) =
-            if model.anchored then
-                ( bumpedShips, [] )
-
-            else
-                Harbours.collide standingPiers bumpedShips
-
-        ( afterTownPiers, rammedTownPiers ) =
-            if model.anchored then
-                ( afterHarbourPiers, [] )
-
-            else
-                Harbours.collide standingTownPiers afterHarbourPiers
-
-        solidDecor =
-            Physics.solidDecorOf model.course
-
-        bumpedDrifted =
-            if model.anchored then
-                afterTownPiers
-
-            else
-                Physics.collideDecor solidDecor afterTownPiers
-
-        reefImpact =
-            Physics.checkReefGrounding (Physics.reefsOf model.course) model.boat model.state bumpedDrifted
-
-        decorHit =
-            Physics.decorImpact solidDecor model.state bumpedDrifted
-
-        state =
-            case reefImpact of
-                Just _ ->
-                    { bumpedDrifted | bumped = True, speed = bumpedDrifted.speed * 0.6 }
-
-                Nothing ->
-                    bumpedDrifted
-
-        rock =
-            case Physics.rockImpact model.course.islands model.state state of
-                Just s ->
-                    Just s
-
-                Nothing ->
-                    case decorHit of
-                        Just s ->
-                            Just s
+                            else
+                                []
 
                         Nothing ->
-                            reefImpact
+                            []
+                   )
+
+        p1Motion =
+            stepMotion model.boat model.state model.anchored nextSailLevel (steerInput model) racing p1OtherShips
+
+        bumpedShips =
+            p1Motion.bumpedShips
+
+        rammedHarbours =
+            p1Motion.rammedHarbours
+
+        rammedTownPiers =
+            p1Motion.rammedTownPiers
+
+        reefImpact =
+            p1Motion.reefImpact
+
+        state =
+            p1Motion.state
+
+        rock =
+            p1Motion.rock
 
         roughSea =
-            Physics.roughSeaStrain conditions.sea time model.boat state
+            p1Motion.roughSea
+
+        p2WreckedBefore =
+            model.player2 |> Maybe.map (.hull >> Hull.wrecked) |> Maybe.withDefault True
+
+        p2Racing =
+            not p2WreckedBefore
+
+        p2MotionMaybe =
+            model.player2
+                |> Maybe.map
+                    (\p2 ->
+                        let
+                            p2Others =
+                                npcAndRemoteShips
+                                    ++ (if racing then
+                                            [ { position = state.position, radius = shipBumpRadius } ]
+
+                                        else
+                                            []
+                                       )
+                        in
+                        stepMotion p2.boat p2.state p2.anchored p2.sailLevel (steerInputP2 p2) p2Racing p2Others
+                    )
+
+        rammedHarboursAll =
+            rammedHarbours
+                ++ (p2MotionMaybe |> Maybe.map .rammedHarbours |> Maybe.withDefault [])
+
+        rammedTownPiersAll =
+            rammedTownPiers
+                ++ (p2MotionMaybe |> Maybe.map .rammedTownPiers |> Maybe.withDefault [])
+
+        p2BoardingPirate =
+            case ( model.player2, p2MotionMaybe ) of
+                ( Just p2, Just pm ) ->
+                    if p2Racing && model.pirateCooldown <= 0 then
+                        piratesNow
+                            |> List.filter (\( p, ps ) -> horizontal pm.state.position ps.position <= Pirates.boardingRange p.kind)
+                            |> List.map Tuple.first
+                            |> List.head
+
+                    else
+                        Nothing
+
+                _ ->
+                    Nothing
+
+        p2Hull =
+            case ( model.player2, p2MotionMaybe ) of
+                ( Just p2, Just pm ) ->
+                    Hull.step dt
+                        p2Racing
+                        { rock = pm.rock
+                        , cannonHits =
+                            (if p2BoardingPirate /= Nothing then
+                                1
+
+                             else
+                                0
+                            )
+                                + p2HitCount
+                        , roughSea = pm.roughSea
+                        }
+                        p2.hull
+
+                _ ->
+                    Hull.fresh
+
+        p2JustWrecked =
+            model.player2 /= Nothing && Hull.wrecked p2Hull && not p2WreckedBefore
 
         hull =
             Hull.step dt
@@ -2570,33 +3829,66 @@ tick dt model =
             hull.health < model.hull.health - 3
 
         steppedDebris =
-            if justWrecked then
-                Wreck.breakUp (Wreck.Ship { name = model.boat.name, scale = 1 }) state
+            let
+                baseDebris =
+                    if justWrecked then
+                        Wreck.breakUp (Wreck.Ship { name = model.boat.name, scale = 1 }) state
 
-            else
-                Wreck.step dt conditions.sea time model.debris
+                    else
+                        Wreck.step dt conditions.sea time model.debris
+            in
+            case ( model.player2, p2MotionMaybe ) of
+                ( Just p2, Just pm ) ->
+                    if p2JustWrecked then
+                        baseDebris ++ Wreck.breakUp (Wreck.Ship { name = p2.boat.name, scale = 1 }) pm.state
+
+                    else
+                        baseDebris
+
+                _ ->
+                    baseDebris
 
         -- Floating debris the boat sails through is fished out and patches
         -- the hull (`Sails.Wreck.salvage`), only while racing, as damage
         -- counts only while racing, and only while the hull is hurt and
         -- afloat (otherwise the pieces float on until they expire).
-        ( debrisCollected, repairedHull, debris ) =
+        ( debrisCollected, repairedHull, debrisAfterP1 ) =
             if racing then
                 Wreck.salvage state.position hull steppedDebris
 
             else
                 ( 0, hull, steppedDebris )
 
+        ( p2RepairedHull, debris ) =
+            case ( model.player2, p2MotionMaybe ) of
+                ( Just _, Just pm ) ->
+                    if p2Racing then
+                        let
+                            ( _, h2, d2 ) =
+                                Wreck.salvage pm.state.position p2Hull debrisAfterP1
+                        in
+                        ( h2, d2 )
+
+                    else
+                        ( p2Hull, debrisAfterP1 )
+
+                _ ->
+                    ( p2Hull, debrisAfterP1 )
+
         ( progressAfterHarbours, passed ) =
-            if racing then
+            if racing || p2Racing then
                 let
                     openHarbours =
                         intactWaypoints model
 
                     ( p, passedWp ) =
-                        Physics.stepProgress dt state openHarbours model.progress
+                        if racing then
+                            Physics.stepProgress dt state openHarbours model.progress
+
+                        else
+                            ( model.progress, Nothing )
                 in
-                if Physics.canDropAnchor openHarbours model.progress state then
+                if racing && Physics.canDropAnchor openHarbours model.progress state then
                     -- In interactive sailing, docking requires the anchor icon to drop anchor.
                     -- Time in berth accumulates for the mooring indicator, but the harbour does not mark visited until anchor is dropped:
                     -- Nor does it earn the harbour's coins before then.
@@ -2617,17 +3909,58 @@ tick dt model =
         ( flying, splashes ) =
             Physics.stepProjectiles conditions.sea dt time model.cannonballs
 
-        -- The boat's own balls go for pirates, ghost ship and other players;
-        -- balls from others (pirates or other players) can hit this boat.
-        ( ownFlying, othersFlying ) =
-            List.partition (\b -> b.sourceSlot == mySlot model) flying
+        -- The boat's (and in hot-seat P2's) own balls go for pirates, ghost ship and
+        -- other players; balls from others (pirates or online players) can hit either local boat.
+        isFriendlyBall b =
+            b.sourceSlot == mySlot model || (model.player2 /= Nothing && b.sourceSlot == 2)
 
-        ( afterBoatHits, boatFlashes, boatHitCount ) =
-            Physics.checkBoatHits state.position othersFlying
+        ( ownFlying, othersFlying ) =
+            List.partition isFriendlyBall flying
+
+        ( afterBoatHits1, boatFlashes1, boatHitCount ) =
+            if racing then
+                Physics.checkBoatHits state.position othersFlying
+
+            else
+                ( othersFlying, [], 0 )
+
+        ( afterBoatHits, boatFlashes2, p2HitCount ) =
+            case p2MotionMaybe of
+                Just pm ->
+                    if p2Racing then
+                        Physics.checkBoatHits pm.state.position afterBoatHits1
+
+                    else
+                        ( afterBoatHits1, [], 0 )
+
+                Nothing ->
+                    ( afterBoatHits1, [], 0 )
+
+        boatFlashes =
+            boatFlashes1 ++ boatFlashes2
+
+        activePlayerPositions =
+            (if racing then
+                [ state.position ]
+
+             else
+                []
+            )
+                ++ (case p2MotionMaybe of
+                        Just pm ->
+                            if p2Racing then
+                                [ pm.state.position ]
+
+                            else
+                                []
+
+                        Nothing ->
+                            []
+                   )
 
         ( pirateShots, nextShotId, pirateGuns ) =
-            if racing then
-                pirateVolleys dt state model.structures model.nextCannonId piratesNow model.pirateGuns
+            if not (List.isEmpty activePlayerPositions) then
+                pirateVolleys dt activePlayerPositions model.structures model.nextCannonId piratesNow model.pirateGuns
 
             else
                 ( [], model.nextCannonId, model.pirateGuns )
@@ -2664,16 +3997,30 @@ tick dt model =
         -- The boat's own balls hit the piers still standing, too: after
         -- `Harbours.hitsToDestroy` hits a pier is smashed.
         ( afterPirates, harbourFlashes, harbourHits ) =
-            Harbours.checkHits (List.filter (\( i, _ ) -> not (List.member i rammedHarbours)) standingPiers) afterShipHits
+            Harbours.checkHits (List.filter (\( i, _ ) -> not (List.member i rammedHarboursAll)) standingPiers) afterShipHits
 
         ( harbourDamage, shotDownHarbours ) =
-            Harbours.recordHits harbourHits (List.foldl Harbours.wreck model.harbourDamage rammedHarbours)
+            Harbours.recordHits harbourHits (List.foldl Harbours.wreck model.harbourDamage rammedHarboursAll)
+
+        rammedHeading =
+            if not (List.isEmpty rammedHarbours) then
+                bumpedShips.heading
+
+            else
+                p2MotionMaybe |> Maybe.map (.bumpedShips >> .heading) |> Maybe.withDefault bumpedShips.heading
+
+        rammedSpeed =
+            if not (List.isEmpty rammedHarbours) then
+                bumpedShips.speed
+
+            else
+                p2MotionMaybe |> Maybe.map (.bumpedShips >> .speed) |> Maybe.withDefault bumpedShips.speed
 
         pierDebris =
             List.concatMap
                 (\( i, fp ) ->
-                    if List.member i rammedHarbours then
-                        Harbours.ram fp bumpedShips.heading bumpedShips.speed
+                    if List.member i rammedHarboursAll then
+                        Harbours.ram fp rammedHeading rammedSpeed
 
                     else if List.member i shotDownHarbours then
                         Harbours.smash fp 0 0
@@ -2684,14 +4031,14 @@ tick dt model =
                 standingPiers
 
         smashedHarbours =
-            rammedHarbours ++ shotDownHarbours
+            rammedHarboursAll ++ shotDownHarbours
 
         -- Balls hitting the buildings and town piers still standing
         -- (`Sails.Structures`): the boat's own balls hit both, the patrol
         -- ships' balls only buildings. At its durability one falls.
         standingStructures =
             Structures.standing model.structures
-                |> List.filter (\s -> not (List.member s.id rammedTownPiers))
+                |> List.filter (\s -> not (List.member s.id rammedTownPiersAll))
 
         ( afterStructures, structureFlashes, ownStructureHits ) =
             Structures.checkHits standingStructures afterPirates
@@ -2700,7 +4047,7 @@ tick dt model =
             Structures.checkHits (List.filter (.kind >> Structures.isBuilding) standingStructures) afterBoatHits
 
         rammedTownPierHits =
-            List.concatMap (List.repeat (Structures.durability Structures.TownPier)) rammedTownPiers
+            List.concatMap (List.repeat (Structures.durability Structures.TownPier)) rammedTownPiersAll
 
         ( structures, fallen ) =
             Structures.recordHits (World.islandPalette model.course.map) model.islandMeshes (rammedTownPierHits ++ ownStructureHits ++ otherStructureHits) model.structures
@@ -3039,12 +4386,27 @@ tick dt model =
         countedHits =
             List.length sunkNow
 
-        treasure =
+        treasure1 =
             if racing then
                 Physics.reachedTreasure state model.course.treasures progressAfterHarbours.treasureFound
 
             else
                 []
+
+        treasure2 =
+            case p2MotionMaybe of
+                Just pm ->
+                    if p2Racing then
+                        Physics.reachedTreasure pm.state model.course.treasures (progressAfterHarbours.treasureFound ++ List.map .id treasure1)
+
+                    else
+                        []
+
+                Nothing ->
+                    []
+
+        treasure =
+            treasure1 ++ treasure2
 
         -- The coins of this frame (`Sails.Coins`); the harbour's coins
         -- are already in `progressAfterHarbours`.
@@ -3052,7 +4414,7 @@ tick dt model =
             Coins.pirateSunk * List.length sunkNow
 
         boardingCoins =
-            if boarding then
+            if boarding || p2BoardingPirate /= Nothing then
                 Coins.pirateBoarded
 
             else
@@ -3073,18 +4435,43 @@ tick dt model =
 
         -- The land party on foot digs up an X it walks onto: the party's
         -- position counts, never the boat's (`LandParty.collectLandTreasure`).
-        ( landScored, landDug ) =
+        ( landScored1, landDug1 ) =
             if racing then
                 LandParty.collectLandTreasure walked model.landTreasures seaScored
 
             else
                 ( seaScored, [] )
 
+        ( landScored, landDug2 ) =
+            if p2Racing then
+                LandParty.collectLandTreasure p2Walked model.landTreasures landScored1
+
+            else
+                ( landScored1, [] )
+
+        landDug =
+            landDug1 ++ landDug2
+
         -- Caught by the pirate band: they take `Coins.pirateBoarded` of
         -- the coins, never below 0; treasure already dug up stays.
         progress =
-            if caught then
-                { landScored | coins = max 0 (landScored.coins - Coins.pirateBoarded) }
+            let
+                penaltyCount =
+                    (if caught then
+                        1
+
+                     else
+                        0
+                    )
+                        + (if p2Caught then
+                            1
+
+                           else
+                            0
+                          )
+            in
+            if penaltyCount > 0 then
+                { landScored | coins = max 0 (landScored.coins - penaltyCount * Coins.pirateBoarded) }
 
             else
                 landScored
@@ -3107,11 +4494,22 @@ tick dt model =
              else
                 []
             )
-                ++ (if boardingCoins + treasureCoins > 0 then
+                ++ (if boardingCoins + List.length treasure1 * Coins.treasureChest > 0 then
                         Coins.pop coinSeed (Physics.shipVelocity state) state.position
 
                     else
                         []
+                   )
+                ++ (case p2MotionMaybe of
+                        Just pm ->
+                            if not (List.isEmpty treasure2) || p2BoardingPirate /= Nothing then
+                                Coins.pop (coinSeed + 17) (Physics.shipVelocity pm.state) pm.state.position
+
+                            else
+                                []
+
+                        Nothing ->
+                            []
                    )
                 ++ List.concatMap (\t -> Coins.pop (coinSeed + t.id) (vec3 0 0 0) t.position) landDug
 
@@ -3319,7 +4717,15 @@ tick dt model =
             ]
 
         aspect =
-            toFloat (max 1 model.viewportWidth) / toFloat (max 1 model.viewportHeight)
+            if model.player2 /= Nothing then
+                if model.viewportWidth >= model.viewportHeight then
+                    (toFloat (max 1 model.viewportWidth) * 0.5) / toFloat (max 1 model.viewportHeight)
+
+                else
+                    toFloat (max 1 model.viewportWidth) / (toFloat (max 1 model.viewportHeight) * 0.5)
+
+            else
+                toFloat (max 1 model.viewportWidth) / toFloat (max 1 model.viewportHeight)
 
         -- A hard knock on rock jolts the camera by how hard it was; the
         -- boat breaking up jolts it fully. Nudges do not.
@@ -3340,73 +4746,110 @@ tick dt model =
                     0
                   )
 
-        -- The land party ashore after this frame's walk (`walkParty`);
-        -- back on board at once when the ship is wrecked (also mid-way
-        -- through the walk there or back).
-        walked =
-            if Hull.wrecked hull then
-                Aboard
+        stepLandAndBand isNowRacing curWrecked walkingParty existingBand =
+            let
+                w =
+                    if curWrecked then
+                        Aboard
 
-            else
-                walkParty dt model
+                    else
+                        walkingParty
 
-        -- The pirate band (`LandParty.Band`) after this frame, while the
-        -- race is on: its clock runs while the party is on foot; when due
-        -- (`LandParty.bandDue`) the nearest hostile ship afloat lands it
-        -- (`bandLanding`, none once every hostile ship is sunk; a sea
-        -- without hostile ships, `Sails.Difficulty` NoNpcs, never lands
-        -- the band, so nothing comes from the island); landed, it
-        -- walks at the party, and catches it (`caught`) from the next frame.
-        ( steppedBand, bandLanding, caught ) =
-            case ( walked, model.band ) of
-                ( Ashore shore, Just b ) ->
-                    case ( racing, List.head (List.drop shore.island model.course.islands) ) of
-                        ( True, Just isl ) ->
-                            let
-                                stepped =
-                                    LandParty.pirateStep dt isl shore b
+                ( stepped, landing, gotCaught ) =
+                    case ( w, existingBand ) of
+                        ( Ashore shore, Just b ) ->
+                            case ( isNowRacing, List.head (List.drop shore.island model.course.islands) ) of
+                                ( True, Just isl ) ->
+                                    let
+                                        s =
+                                            LandParty.pirateStep dt isl shore b
 
-                                landing =
-                                    if not (LandParty.bandDue shore stepped) then
-                                        Nothing
+                                        lnd =
+                                            if not (LandParty.bandDue shore s) then
+                                                Nothing
 
-                                    else if List.isEmpty model.pirates then
-                                        Nothing
+                                            else if List.isEmpty model.pirates then
+                                                Nothing
 
-                                    else
-                                        LandParty.pirateLanding model.playerFaction
-                                            isl
-                                            shore.position
-                                            (List.map (\( p, ps ) -> ( p.faction, ps.position )) piratesNow)
-                            in
-                            case landing of
-                                Just l ->
-                                    ( Just (LandParty.landBand isl shore.position l stepped), landing, False )
+                                            else
+                                                LandParty.pirateLanding model.playerFaction
+                                                    isl
+                                                    shore.position
+                                                    (List.map (\( p, ps ) -> ( p.faction, ps.position )) piratesNow)
+                                    in
+                                    case lnd of
+                                        Just l ->
+                                            ( Just (LandParty.landBand isl shore.position l s), lnd, False )
 
-                                Nothing ->
-                                    ( Just stepped, Nothing, LandParty.captured shore stepped )
+                                        Nothing ->
+                                            ( Just s, Nothing, LandParty.captured shore s )
+
+                                _ ->
+                                    ( Just b, Nothing, False )
 
                         _ ->
-                            ( Just b, Nothing, False )
+                            ( existingBand, Nothing, False )
 
-                _ ->
-                    ( model.band, Nothing, False )
+                finalParty =
+                    if gotCaught then
+                        Aboard
 
-        -- Caught, the party is taken back to the ship at once.
+                    else
+                        w
+
+                finalBand =
+                    if finalParty == Aboard then
+                        Nothing
+
+                    else
+                        stepped
+            in
+            { walked = w, landing = landing, caught = gotCaught, landParty = finalParty, band = finalBand }
+
+        p1Land =
+            stepLandAndBand racing (Hull.wrecked hull) (walkParty dt model) model.band
+
+        walked =
+            p1Land.walked
+
+        bandLanding =
+            p1Land.landing
+
+        caught =
+            p1Land.caught
+
         landParty =
-            if caught then
-                Aboard
+            p1Land.landParty
 
-            else
-                walked
-
-        -- No band while the party is aboard: the next landing starts afresh.
         band =
-            if landParty == Aboard then
-                Nothing
+            p1Land.band
 
-            else
-                steppedBand
+        p2WalkedInput =
+            case model.player2 of
+                Just p2 ->
+                    walkPartyFor dt
+                        model
+                        p2.landParty
+                        (steerInputP2 p2)
+                        (p2.keyWalkForward || p2.touchWalk || Gamepad.walkForward p2.gamepad)
+                        (p2.keyWalkBack || Gamepad.walkBackward p2.gamepad)
+
+                Nothing ->
+                    Aboard
+
+        p2Land =
+            case model.player2 of
+                Just p2 ->
+                    stepLandAndBand p2Racing (Hull.wrecked p2Hull) p2WalkedInput p2.band
+
+                Nothing ->
+                    { walked = Aboard, landing = Nothing, caught = False, landParty = Aboard, band = Nothing }
+
+        p2Walked =
+            p2Land.walked
+
+        p2Caught =
+            p2Land.caught
 
         -- Back on board this frame: the HUD hides the steering and Walk
         -- buttons at anchor, so their pointer-up never comes.
@@ -3424,13 +4867,16 @@ tick dt model =
             )
                 |> CameraRig.jolt shake
 
+        anyBoatActive =
+            not (Hull.wrecked hull) || (model.player2 /= Nothing && not (Hull.wrecked p2RepairedHull))
+
         audioCmd =
             if model.audioMuted then
                 Cmd.none
 
             else
                 Ports.updateAudioState
-                    { active = not (Hull.wrecked hull)
+                    { active = anyBoatActive
                     , windGain = clamp 0 0.9 ((0.15 + 0.35 * state.sailPower) * (0.6 + 0.4 * conditions.wind.speed / model.course.wind.speed) + 0.2 * conditions.rain)
                     , windHz = 300 + 200 * state.sailPower + 120 * conditions.gloom
                     , washGain = clamp 0 0.6 (state.speed / 14)
@@ -3526,12 +4972,112 @@ tick dt model =
         , trafficRespawnAt = trafficRespawnAtAfter
         , standards = regalia.standards
         , pirateCooldown =
-            if boarding then
+            if boarding || p2BoardingPirate /= Nothing then
                 Pirates.boardingCooldown
 
             else
                 max 0 (model.pirateCooldown - dt)
         , cannonCooldown = newCooldown
+        , player2 =
+            case ( model.player2, p2MotionMaybe ) of
+                ( Just p2, Just pm ) ->
+                    let
+                        p2Boarded =
+                            isP2Ashore p2 && p2Land.landParty == Aboard
+
+                        p2Shake =
+                            (if p2Racing then
+                                Maybe.withDefault 0 (Maybe.map CameraRig.knockShake pm.rock)
+
+                             else
+                                0
+                            )
+                                + (if p2JustWrecked then
+                                    1
+
+                                   else if not (List.isEmpty pm.rammedHarbours) then
+                                    0.6
+
+                                   else
+                                    0
+                                  )
+
+                        p2Follow =
+                            (case p2Land.landParty of
+                                Ashore shore ->
+                                    CameraRig.stepFollow dt aspect shore.position shore.heading shore.speed Nothing p2.follow
+
+                                Aboard ->
+                                    CameraRig.stepFollow dt aspect pm.state.position pm.state.heading pm.state.speed Nothing p2.follow
+                            )
+                                |> CameraRig.jolt p2Shake
+
+                        p2NextToast =
+                            if p2JustWrecked then
+                                Just ( T.shipwrecked model.language, 2.0 )
+
+                            else if p2Land.caught then
+                                Just ( T.partyCaughtToast model.language caughtCoins, 2.2 )
+
+                            else
+                                p2.toast
+                                    |> Maybe.andThen
+                                        (\( s, left ) ->
+                                            if left - dt > 0 then
+                                                Just ( s, left - dt )
+
+                                            else
+                                                Nothing
+                                        )
+                    in
+                    Just
+                        { p2
+                            | state = pm.state
+                            , follow = p2Follow
+                            , hull = p2RepairedHull
+                            , cannonCooldown = max 0 (p2.cannonCooldown - dt)
+                            , rockTimer =
+                                if p2Racing && pm.rock /= Nothing then
+                                    rockWarningSeconds
+
+                                else
+                                    max 0 (p2.rockTimer - dt)
+                            , seaStrain =
+                                if p2Racing then
+                                    pm.roughSea
+
+                                else
+                                    0
+                            , landParty = p2Land.landParty
+                            , band = p2Land.band
+                            , keyWalkForward = p2.keyWalkForward && not p2Boarded
+                            , keyWalkBack = p2.keyWalkBack && not p2Boarded
+                            , touchLeft = p2.touchLeft && not p2Boarded
+                            , touchRight = p2.touchRight && not p2Boarded
+                            , touchWalk = p2.touchWalk && not p2Boarded
+                            , toast = p2NextToast
+                            , combatTurnTarget =
+                                case p2.combatTurnTarget of
+                                    Just targetH ->
+                                        let
+                                            rawErr =
+                                                targetH - pm.state.heading
+
+                                            err =
+                                                rawErr - 360.0 * toFloat (floor ((rawErr + 180.0) / 360.0))
+                                        in
+                                        if abs err < 3.0 || p2.touchLeft || p2.touchRight || p2.keyLeft || p2.keyRight || abs (Gamepad.steer p2.gamepad) > 0.01 || p2.anchored then
+                                            Nothing
+
+                                        else
+                                            Just targetH
+
+                                    Nothing ->
+                                        Nothing
+                        }
+
+                _ ->
+                    model.player2
         , nextCannonId = nextShotId
         , pirateGuns = pirateGuns
         , toast = toast
@@ -3625,19 +5171,25 @@ nearest building in reach on a rival faction's island instead
 (`Structures.npcTarget`). Returns the new balls, the next ball id and how
 long each pirate's gun has left to reload.
 -}
-pirateVolleys : Float -> SailingState -> Structures.State -> Int -> List ( Pirate, SailingState ) -> Dict Int Float -> ( List Cannonball, Int, Dict Int Float )
-pirateVolleys dt boat structures nextId pirates guns =
+pirateVolleys : Float -> List Vec3 -> Structures.State -> Int -> List ( Pirate, SailingState ) -> Dict Int Float -> ( List Cannonball, Int, Dict Int Float )
+pirateVolleys dt boatPositions structures nextId pirates guns =
     List.foldl
         (\( pirate, ps ) ( balls, id, reload ) ->
             let
                 left =
                     (Dict.get pirate.id reload |> Maybe.withDefault 0) - dt
 
+                nearestBoatPos =
+                    boatPositions
+                        |> List.sortBy (\bp -> horizontal ps.position bp)
+                        |> List.head
+                        |> Maybe.withDefault (vec3 9999 0 9999)
+
                 target =
                     if left <= 0 then
                         Structures.npcTarget Pirates.reach
                             ps.position
-                            boat.position
+                            nearestBoatPos
                             (List.map Structures.aimPoint (Structures.rivalBuildings pirate.faction structures))
 
                     else
@@ -3712,7 +5264,11 @@ keep their own white.
 -}
 ownSailTint : SailModel -> Maybe Vec3
 ownSailTint model =
-    model.multiplayer |> Maybe.map (\r -> slotTint r.mySlot)
+    if model.player2 /= Nothing then
+        Just (slotTint 1)
+
+    else
+        model.multiplayer |> Maybe.map (\r -> slotTint r.mySlot)
 
 
 slotTint : Int -> Vec3
@@ -3839,6 +5395,18 @@ viewRace model callbacks maybeRoom =
             else
                 [ { mesh = callbacks.meshFor model.boat.name, state = model.state, sailTint = ownSailTint model, isGhost = False, anchored = model.anchored, scale = 1 } ]
 
+        p2Boat =
+            case model.player2 of
+                Just p2 ->
+                    if Hull.wrecked p2.hull then
+                        []
+
+                    else
+                        [ ( 2, { mesh = callbacks.meshFor p2.boat.name, state = p2.state, sailTint = Just (slotTint 2), isGhost = False, anchored = p2.anchored, scale = 1 } ) ]
+
+                Nothing ->
+                    []
+
         ghostBoat =
             if model.ghostShip.active then
                 [ Render.ghostBoat (callbacks.meshFor NpcShips.frigateName) model.ghostShip.state ]
@@ -3850,6 +5418,7 @@ viewRace model callbacks maybeRoom =
         -- to follow (`shipMarksFollow`).
         slottedBoats =
             List.map (\b -> ( mySlot model, b )) ownBoat
+                ++ p2Boat
                 ++ List.map (\rp -> ( rp.slot, remoteBoat model.standards callbacks.remoteShip rp )) (remotePlayers model)
                 ++ List.map (\( p, ps ) -> ( Pirates.shipSlot p.id, pirateBoat model.standards callbacks.meshFor ( p, ps ) )) (afloatPirates model)
                 ++ List.map (\( p, ps ) -> ( Pirates.shipSlot p.id, peacefulBoat callbacks.meshFor ( p, ps ) )) (trafficNow model)
@@ -3876,93 +5445,8 @@ viewRace model callbacks maybeRoom =
                 Wreck.HarbourPier ->
                     callbacks.meshFor (Scenery.key Scenery.pier)
 
-        worldArgs =
-            { course = model.course
-            , harboursVisited = model.progress.harboursVisited
-            , boats = boats
-            , balls = model.cannonballs
-            , impacts = model.impacts
-            , time = model.simTime
-            , weather = conditions
-            , scenery = callbacks.meshFor
-            , treasureFound = model.progress.treasureFound
-            , landTreasures = List.filter (\t -> not (List.member t.id model.progress.landFound)) model.landTreasures
-            , props = callbacks.props
-            , islandMeshes = model.islandMeshes
-            , debris = model.debris
-            , coins = model.flyingCoins
-            , shipMeshOf = shipMeshOf
-            , standards = model.standards
-            , harbourDamage = model.harbourDamage
-            , structures = model.structures
-            , damageMarks = shipMarksFollow (CameraRig.followView model.follow) slottedBoats model.damageMarks
-            , landParty = model.landParty
-            , remoteCrews =
-                if model.multiplayer == Nothing then
-                    []
-
-                else
-                    Dict.values model.remoteCrews
-            , band = model.band
-            , quality = model.quality
-            , renderScale = toFloat (FrameGuard.scaled model.frameGuard 1000) / 1000
-            }
-    in
-    div
-        [ Attr.class "is-racing fixed inset-0 overflow-hidden bg-brand select-none font-sans"
-
-        -- A tap anywhere in the race starts tilt steering where the phone
-        -- still has to ask for the sensor (iOS), see tilt-steer.js.
-        , Attr.attribute "data-tilt-start" ""
-        ]
-        [ -- Alone or in an online room, the player's own follow view fills
-          -- the screen; the other players' boats sail in it. Keyed by the
-          -- graphics generation, see `GraphicsRestored`.
-          Keyed.node "div"
-            [ Attr.class "absolute inset-0 z-0"
-            , on "pointerdown"
-                (Decode.map3 (\x y pt -> PointerFire { x = x, y = y, pointerType = pt })
-                    (Decode.field "clientX" Decode.float)
-                    (Decode.field "clientY" Decode.float)
-                    (Decode.at [ "pointerType" ] Decode.string)
-                )
-            ]
-            [ ( GraphicsLoss.canvasKey "world" model.graphics
-              , Render.renderWorld
-                    (GraphicsLoss.canvasEvents { onLost = GraphicsLost, onRestored = GraphicsRestored })
-                    (CameraRig.followView model.follow)
-                    worldArgs
-                    (FrameGuard.scaled model.frameGuard model.viewportWidth)
-                    (FrameGuard.scaled model.frameGuard model.viewportHeight)
-              )
-            ]
-        , if wrecked then
-            HUD.viewWrecked model.language { onRestart = callbacks.onRestartCourse, onExit = callbacks.onReturnToShipyard }
-
-          else
+        p1Actions =
             let
-                harbourAtBoat =
-                    intactHarbourAt model
-
-                tradeModal =
-                    if model.tradeOpen then
-                        harbourAtBoat
-                            |> Maybe.map
-                                (\wp ->
-                                    let
-                                        mapSeed =
-                                            model.course.map.seed
-                                    in
-                                    { market = Trading.harbourMarketFor mapSeed wp.index model.trading
-                                    , trading = model.trading
-                                    , coins = model.progress.coins
-                                    , defaultOffer = Trading.defaultOffer mapSeed wp.index model.trading model.progress.coins
-                                    }
-                                )
-
-                    else
-                        Nothing
-
                 nearbyPlot =
                     case model.landParty of
                         Ashore shore ->
@@ -3970,15 +5454,6 @@ viewRace model callbacks maybeRoom =
 
                         Aboard ->
                             Nothing
-
-                canBuildPlot =
-                    nearbyPlot
-                        |> Maybe.map
-                            (\plot ->
-                                { plotId = plot.id
-                                , isBuilt = Dict.member plot.id model.builtPlots
-                                }
-                            )
 
                 onBuildPlotMsg =
                     case nearbyPlot of
@@ -3996,95 +5471,423 @@ viewRace model callbacks maybeRoom =
                         Nothing ->
                             BuildPlot
             in
-            HUD.viewHud
-                { progress = model.progress
-                , course = model.course
-                , state = model.state
-                , cameraYaw = model.follow.yaw
-                , cannonReady = model.cannonCooldown <= 0
-                , touchShoot = model.touchShoot
-                , audioMuted = model.audioMuted
-                , musicMuted = model.musicMuted
-                , tilt = model.tilt
-                , toast =
-                    if graphicsGaveUp model.graphics then
-                        Just (T.graphicsFailed model.language)
+            { nearbyPlot = nearbyPlot
+            , hudActions =
+                { onSteer = Steer
+                , onRaiseSail = RaiseSail
+                , onLowerSail = LowerSail
+                , onToggleMute = ToggleMute
+                , onToggleMusic = ToggleMusic
+                , onToggleHelp = ToggleHelp
+                , onRestart = callbacks.onRestartCourse
+                , onExit = callbacks.onReturnToShipyard
+                , onDropAnchor = DropAnchor
+                , onFire = FireCannons
+                , onLandParty = LandParty
+                , onReturnToShip = ReturnToShip
+                , onWalk = Walk
+                , onOpenTrade = OpenTrade
+                , onCloseTrade = CloseTrade
+                , onConfirmDefaultTrade = ConfirmDefaultTrade
+                , onBuyGood = BuyGood
+                , onSellGood = SellGood
+                , onBuildPlot = onBuildPlotMsg
+                }
+            }
 
-                    else if model.graphics.lost then
-                        Just (T.graphicsRestoring model.language)
+        renderPlayerHalf cfg =
+            let
+                worldArgs =
+                    { course = model.course
+                    , harboursVisited = model.progress.harboursVisited
+                    , boats = boats
+                    , balls = model.cannonballs
+                    , impacts = model.impacts
+                    , time = model.simTime
+                    , weather = conditions
+                    , scenery = callbacks.meshFor
+                    , treasureFound = model.progress.treasureFound
+                    , landTreasures = List.filter (\t -> not (List.member t.id model.progress.landFound)) model.landTreasures
+                    , props = callbacks.props
+                    , islandMeshes = model.islandMeshes
+                    , debris = model.debris
+                    , coins = model.flyingCoins
+                    , shipMeshOf = shipMeshOf
+                    , standards = model.standards
+                    , harbourDamage = model.harbourDamage
+                    , structures = model.structures
+                    , damageMarks = shipMarksFollow (CameraRig.followView cfg.follow) slottedBoats model.damageMarks
+                    , landParty = cfg.landParty
+                    , remoteCrews = cfg.remoteCrews
+                    , band = cfg.band
+                    , quality = model.quality
+                    , renderScale = toFloat (FrameGuard.scaled model.frameGuard 1000) / 1000
+                    }
+
+                harbourAtBoat =
+                    intactHarbourAtState model cfg.anchored cfg.state
+
+                tradeModal =
+                    if cfg.tradeOpen then
+                        harbourAtBoat
+                            |> Maybe.map
+                                (\wp ->
+                                    let
+                                        mapSeed =
+                                            model.course.map.seed
+                                    in
+                                    { market = Trading.harbourMarketFor mapSeed wp.index model.trading
+                                    , trading = model.trading
+                                    , coins = model.progress.coins
+                                    , defaultOffer = Trading.defaultOffer mapSeed wp.index model.trading model.progress.coins
+                                    }
+                                )
 
                     else
-                        Maybe.map Tuple.first model.toast
-                , sailLevel = model.sailLevel
-                , wind = conditions.wind
-                , weather = Weather.label model.weather
-                , flash = conditions.flash
-                , hull = model.hull
-                , hazards = { rocks = model.rockTimer > 0, pounding = model.seaStrain > poundingStrain }
-                , language = model.language
-                , isMobile = isMobileViewport model.tilt model.viewportWidth
-                , canAnchor = Physics.canDropAnchor (intactWaypoints model) model.progress model.state
-                , isAnchored = model.anchored
-                , canLand = partyCanLand model
-                , ashore = isAshore model
-                , showHelp = model.showHelp
-                , room =
-                    maybeRoom
+                        Nothing
+
+                canBuildPlot =
+                    cfg.nearbyPlot
                         |> Maybe.map
-                            (\room ->
-                                { code = room.roomId
-                                , link = QrShare.shareUrl model.shareBase (roomHash room.roomId)
-                                , showQr = model.showRoomQr
-                                , onToggleQr = ToggleRoomQr
-                                , onCopyLink = CopyShareUrl
+                            (\plot ->
+                                { plotId = plot.id
+                                , isBuilt = Dict.member plot.id model.builtPlots
                                 }
                             )
-                , canTrade = harbourAtBoat /= Nothing
-                , tradeModal = tradeModal
-                , canBuildPlot = canBuildPlot
-                , actions =
-                    { onSteer = Steer
-                    , onRaiseSail = RaiseSail
-                    , onLowerSail = LowerSail
-                    , onToggleMute = ToggleMute
-                    , onToggleMusic = ToggleMusic
-                    , onToggleHelp = ToggleHelp
-                    , onRestart = callbacks.onRestartCourse
-                    , onExit = callbacks.onReturnToShipyard
-                    , onDropAnchor = DropAnchor
-                    , onFire = FireCannons
-                    , onLandParty = LandParty
-                    , onReturnToShip = ReturnToShip
-                    , onWalk = Walk
-                    , onOpenTrade = OpenTrade
-                    , onCloseTrade = CloseTrade
-                    , onConfirmDefaultTrade = ConfirmDefaultTrade
-                    , onBuyGood = BuyGood
-                    , onSellGood = SellGood
-                    , onBuildPlot = onBuildPlotMsg
-                    }
-                }
-        , if graphicsGaveUp model.graphics then
-            div [ Attr.class "absolute left-0 right-0 top-[52%] flex justify-center pointer-events-auto z-10" ]
-                [ button
-                    [ onClick callbacks.onReturnToShipyard
-                    , Attr.class "px-4 h-11 rounded-xl bg-slate-800 border border-white/10 text-white font-bold"
-                    , Attr.attribute "data-testid" "graphics-exit"
+
+                ashoreFlag =
+                    case cfg.landParty of
+                        Ashore _ ->
+                            True
+
+                        Aboard ->
+                            False
+
+                canLandFlag =
+                    cfg.landParty == Aboard && LandParty.canLand { racing = not (Hull.wrecked cfg.hull), anchored = cfg.anchored, wrecked = Hull.wrecked cfg.hull, boat = cfg.state.position, island = LandParty.landingIsland model.course.islands cfg.state.position |> Maybe.map Tuple.second }
+
+                badgeHtml =
+                    case cfg.badge of
+                        Just b ->
+                            div
+                                [ Attr.attribute "data-testid" b.testId
+                                , Attr.class "absolute top-14 left-2 z-30 flex items-center gap-1.5 px-2.5 py-1 rounded-lg border bg-slate-950/80 shadow-lg pointer-events-none"
+                                , Attr.style "border-color" b.color
+                                ]
+                                [ span [ Attr.class "w-2.5 h-2.5 rounded-full", Attr.style "background" b.color ] []
+                                , span [ Attr.class "text-xs font-black text-white" ] [ text b.label ]
+                                , XboxHints.smallHintOrIcon cfg.xboxConnected
+                                    BtnLS
+                                    (span [ Attr.class "text-xs font-mono text-slate-400" ] [ text ("[" ++ b.fallback ++ "]") ])
+                                ]
+
+                        Nothing ->
+                            text ""
+            in
+            div [ Attr.class cfg.containerClass ]
+                [ Keyed.node "div"
+                    [ Attr.class "absolute inset-0 z-0"
+                    , on "pointerdown"
+                        (Decode.map3 (\x y pt -> cfg.pointerFire { x = x, y = y, pointerType = pt })
+                            (Decode.field "clientX" Decode.float)
+                            (Decode.field "clientY" Decode.float)
+                            (Decode.at [ "pointerType" ] Decode.string)
+                        )
                     ]
-                    [ text (T.backToBoats model.language) ]
+                    [ ( GraphicsLoss.canvasKey cfg.canvasKey model.graphics
+                      , Render.renderWorld
+                            (GraphicsLoss.canvasEvents { onLost = GraphicsLost, onRestored = GraphicsRestored })
+                            (CameraRig.followView cfg.follow)
+                            worldArgs
+                            (FrameGuard.scaled model.frameGuard cfg.vpWidth)
+                            (FrameGuard.scaled model.frameGuard cfg.vpHeight)
+                      )
+                    ]
+                , badgeHtml
+                , if Hull.wrecked cfg.hull then
+                    HUD.viewWreckedWith cfg.xboxConnected model.language { onRestart = callbacks.onRestartCourse, onExit = callbacks.onReturnToShipyard }
+
+                  else
+                    HUD.viewHud
+                        { progress = model.progress
+                        , course = model.course
+                        , state = cfg.state
+                        , cameraYaw = cfg.follow.yaw
+                        , cannonReady = cfg.cannonCooldown <= 0
+                        , touchShoot = cfg.touchShoot
+                        , audioMuted = model.audioMuted
+                        , musicMuted = model.musicMuted
+                        , tilt = cfg.tilt
+                        , toast =
+                            if graphicsGaveUp model.graphics then
+                                Just (T.graphicsFailed model.language)
+
+                            else if model.graphics.lost then
+                                Just (T.graphicsRestoring model.language)
+
+                            else
+                                cfg.toast
+                        , sailLevel = cfg.sailLevel
+                        , wind = conditions.wind
+                        , weather = Weather.label model.weather
+                        , flash = conditions.flash
+                        , hull = cfg.hull
+                        , hazards = { rocks = cfg.rockTimer > 0, pounding = cfg.seaStrain > poundingStrain }
+                        , language = model.language
+                        , isMobile = isMobileViewport cfg.tilt cfg.vpWidth
+                        , canAnchor = Physics.canDropAnchor (intactWaypoints model) model.progress cfg.state
+                        , isAnchored = cfg.anchored
+                        , canLand = canLandFlag
+                        , ashore = ashoreFlag
+                        , showHelp = cfg.showHelp
+                        , room = cfg.room
+                        , canTrade = harbourAtBoat /= Nothing
+                        , tradeModal = tradeModal
+                        , canBuildPlot = canBuildPlot
+                        , xboxConnected = cfg.xboxConnected
+                        , tradeCursor = cfg.tradeCursor
+                        , actions = cfg.hudActions
+                        }
                 ]
 
-          else
-            text ""
+        isWide =
+            model.viewportWidth >= model.viewportHeight
 
-        -- Hidden under the open room QR dialog, which sits in the HUD's
-        -- lower layer: the roster would cover its QR code.
-        , if model.showRoomQr then
-            text ""
+        halfW =
+            if isWide then
+                max 1 (model.viewportWidth // 2)
 
-          else
-            lobbyRoster model.language maybeRoom
+            else
+                model.viewportWidth
+
+        halfH =
+            if isWide then
+                model.viewportHeight
+
+            else
+                max 1 (model.viewportHeight // 2)
+
+        viewportNodes =
+            case model.player2 of
+                Nothing ->
+                    [ renderPlayerHalf
+                        { containerClass = "relative w-full h-full overflow-hidden"
+                        , canvasKey = "world"
+                        , pointerFire = PointerFire
+                        , vpWidth = model.viewportWidth
+                        , vpHeight = model.viewportHeight
+                        , state = model.state
+                        , follow = model.follow
+                        , hull = model.hull
+                        , sailLevel = model.sailLevel
+                        , anchored = model.anchored
+                        , landParty = model.landParty
+                        , remoteCrews =
+                            if model.multiplayer == Nothing then
+                                []
+
+                            else
+                                Dict.values model.remoteCrews
+                        , band = model.band
+                        , cannonCooldown = model.cannonCooldown
+                        , touchShoot = model.touchShoot
+                        , tilt = model.tilt
+                        , toast = Maybe.map Tuple.first model.toast
+                        , rockTimer = model.rockTimer
+                        , seaStrain = model.seaStrain
+                        , showHelp = model.showHelp
+                        , room =
+                            maybeRoom
+                                |> Maybe.map
+                                    (\room ->
+                                        { code = room.roomId
+                                        , link = QrShare.shareUrl model.shareBase (roomHash room.roomId)
+                                        , showQr = model.showRoomQr
+                                        , onToggleQr = ToggleRoomQr
+                                        , onCopyLink = CopyShareUrl
+                                        }
+                                    )
+                        , tradeOpen = model.tradeOpen
+                        , tradeCursor = model.tradeCursor
+                        , xboxConnected = model.gamepad.connected
+                        , nearbyPlot = p1Actions.nearbyPlot
+                        , hudActions = p1Actions.hudActions
+                        , badge = Nothing
+                        }
+                    ]
+
+                Just p2 ->
+                    let
+                        p2NearbyPlot =
+                            case p2.landParty of
+                                Ashore shore ->
+                                    LandParty.nearbyPlot (List.concatMap .plots model.islandMeshes) shore
+
+                                Aboard ->
+                                    Nothing
+
+                        p2OnBuildPlotMsg =
+                            case p2NearbyPlot of
+                                Just plot ->
+                                    let
+                                        existing =
+                                            Dict.get plot.id model.builtPlots
+                                    in
+                                    OpenPlotBuilder
+                                        { plot = plot
+                                        , existingDoc = Maybe.map .doc existing
+                                        , existingBricks = Maybe.map .brickCount existing |> Maybe.withDefault 0
+                                        }
+
+                                Nothing ->
+                                    P2BuildPlot
+
+                        p2HudActions =
+                            { onSteer = P2Steer
+                            , onRaiseSail = P2RaiseSail
+                            , onLowerSail = P2LowerSail
+                            , onToggleMute = ToggleMute
+                            , onToggleMusic = ToggleMusic
+                            , onToggleHelp = ToggleHelp
+                            , onRestart = callbacks.onRestartCourse
+                            , onExit = callbacks.onReturnToShipyard
+                            , onDropAnchor = P2DropAnchor
+                            , onFire = P2FireCannons
+                            , onLandParty = P2LandParty
+                            , onReturnToShip = P2ReturnToShip
+                            , onWalk = P2Walk
+                            , onOpenTrade = P2OpenTrade
+                            , onCloseTrade = P2CloseTrade
+                            , onConfirmDefaultTrade = P2ConfirmDefaultTrade
+                            , onBuyGood = P2BuyGood
+                            , onSellGood = P2SellGood
+                            , onBuildPlot = p2OnBuildPlotMsg
+                            }
+
+                        crewOf party =
+                            case party of
+                                Ashore shore ->
+                                    [ shore ]
+
+                                Aboard ->
+                                    []
+
+                        half1Class =
+                            if isWide then
+                                "relative w-1/2 h-full overflow-hidden border-r-2 border-brand-yellow"
+
+                            else
+                                "relative w-full h-1/2 overflow-hidden border-b-2 border-brand-yellow"
+
+                        half2Class =
+                            if isWide then
+                                "relative w-1/2 h-full overflow-hidden"
+
+                            else
+                                "relative w-full h-1/2 overflow-hidden"
+                    in
+                    [ renderPlayerHalf
+                        { containerClass = half1Class
+                        , canvasKey = "world-p1"
+                        , pointerFire = PointerFire
+                        , vpWidth = halfW
+                        , vpHeight = halfH
+                        , state = model.state
+                        , follow = model.follow
+                        , hull = model.hull
+                        , sailLevel = model.sailLevel
+                        , anchored = model.anchored
+                        , landParty = model.landParty
+                        , remoteCrews = crewOf p2.landParty
+                        , band = model.band
+                        , cannonCooldown = model.cannonCooldown
+                        , touchShoot = model.touchShoot
+                        , tilt = model.tilt
+                        , toast = Maybe.map Tuple.first model.toast
+                        , rockTimer = model.rockTimer
+                        , seaStrain = model.seaStrain
+                        , showHelp = model.showHelp
+                        , room = Nothing
+                        , tradeOpen = model.tradeOpen
+                        , tradeCursor = model.tradeCursor
+                        , xboxConnected = model.gamepad.connected
+                        , nearbyPlot = p1Actions.nearbyPlot
+                        , hudActions = p1Actions.hudActions
+                        , badge = Just { testId = "p1-badge", label = "P1", color = "#38bdf8", fallback = "WASD" }
+                        }
+                    , renderPlayerHalf
+                        { containerClass = half2Class
+                        , canvasKey = "world-p2"
+                        , pointerFire = P2PointerFire
+                        , vpWidth = halfW
+                        , vpHeight = halfH
+                        , state = p2.state
+                        , follow = p2.follow
+                        , hull = p2.hull
+                        , sailLevel = p2.sailLevel
+                        , anchored = p2.anchored
+                        , landParty = p2.landParty
+                        , remoteCrews = crewOf model.landParty
+                        , band = p2.band
+                        , cannonCooldown = p2.cannonCooldown
+                        , touchShoot = False
+                        , tilt = { available = False, enabled = False }
+                        , toast = Maybe.map Tuple.first p2.toast
+                        , rockTimer = p2.rockTimer
+                        , seaStrain = p2.seaStrain
+                        , showHelp = False
+                        , room = Nothing
+                        , tradeOpen = p2.tradeOpen
+                        , tradeCursor = p2.tradeCursor
+                        , xboxConnected = p2.gamepad.connected
+                        , nearbyPlot = p2NearbyPlot
+                        , hudActions = p2HudActions
+                        , badge = Just { testId = "p2-badge", label = "P2", color = "#f43f5e", fallback = "ARROWS" }
+                        }
+                    ]
+    in
+    div
+        [ Attr.class
+            ("is-racing fixed inset-0 overflow-hidden bg-brand select-none font-sans"
+                ++ (if model.player2 /= Nothing then
+                        if isWide then
+                            " flex flex-row"
+
+                        else
+                            " flex flex-col"
+
+                    else
+                        ""
+                   )
+            )
+
+        -- A tap anywhere in the race starts tilt steering where the phone
+        -- still has to ask for the sensor (iOS), see tilt-steer.js.
+        , Attr.attribute "data-tilt-start" ""
         ]
+        (viewportNodes
+            ++ [ if graphicsGaveUp model.graphics then
+                    div [ Attr.class "absolute left-0 right-0 top-[52%] flex justify-center pointer-events-auto z-10" ]
+                        [ button
+                            [ onClick callbacks.onReturnToShipyard
+                            , Attr.class "px-4 h-11 rounded-xl bg-slate-800 border border-white/10 text-white font-bold"
+                            , Attr.attribute "data-testid" "graphics-exit"
+                            ]
+                            [ text (T.backToBoats model.language) ]
+                        ]
+
+                 else
+                    text ""
+
+               -- Hidden under the open room QR dialog, which sits in the HUD's
+               -- lower layer: the roster would cover its QR code.
+               , if model.showRoomQr then
+                    text ""
+
+                 else
+                    lobbyRoster model.language maybeRoom
+               ]
+        )
 
 
 {-| Who is in the room, while it waits in its lobby: every seat, with the

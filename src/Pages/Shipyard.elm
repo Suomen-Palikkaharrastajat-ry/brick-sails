@@ -1,5 +1,8 @@
 module Pages.Shipyard exposing
-    ( ShipyardActions
+    ( PlayMode(..)
+    , PlayerSlot(..)
+    , ShipyardActions
+    , ShipyardFocus(..)
     , sailButtonId
     , seedInputId
     , viewShipyard
@@ -20,6 +23,7 @@ import DesignTokens.Colors as Brand
 import FeatherIcons
 import Game.MapParams as MapParams exposing (Biome, Pick(..), Season, Selection, WeatherKind)
 import Game.Multiplayer as Multiplayer exposing (SessionMode(..))
+import Game.XboxHints as XboxHints exposing (Button(..))
 import Html exposing (Html, button, div, input, p, section, span, text)
 import Html.Attributes as Attr
 import Html.Events exposing (onBlur, onClick, onInput)
@@ -33,6 +37,31 @@ import Sails.Render as Render
 import Sails.ShipMesh exposing (ShipMesh)
 import Sails.Types exposing (Boat, Course)
 import Svg.Attributes as SA
+
+
+type PlayMode
+    = SoloPlay
+    | HotSeatTwoPlayer
+
+
+type PlayerSlot
+    = SlotPlayer1
+    | SlotPlayer2
+
+
+type ShipyardFocus
+    = FocusBuild
+    | FocusSail
+    | FocusBiome
+    | FocusSeason
+    | FocusWeather
+    | FocusDifficulty
+    | FocusMode1P
+    | FocusMode2P
+    | FocusSlotP1
+    | FocusSlotP2
+    | FocusMute
+    | FocusHelp
 
 
 type alias ShipyardActions msg =
@@ -57,6 +86,8 @@ type alias ShipyardActions msg =
     , onKeepFocus : msg
     , onToggleMotion : msg
     , onToggleHelp : msg
+    , onSetPlayMode : PlayMode -> msg
+    , onSelectPlayerSlot : PlayerSlot -> msg
     }
 
 
@@ -103,6 +134,12 @@ viewShipyard :
     , hasSavedGame : Bool
     , motionPaused : Bool
     , helpOpen : Bool
+    , playMode : PlayMode
+    , activeSlot : PlayerSlot
+    , playerOneName : String
+    , playerTwoName : String
+    , xboxConnected : Bool
+    , xboxFocus : Maybe ShipyardFocus
     , actions : ShipyardActions msg
     }
     -> Html msg
@@ -121,7 +158,8 @@ viewShipyard cfg =
             , Attr.style "padding-bottom" "max(16px, env(safe-area-inset-bottom))"
             ]
             [ div [ Attr.class "w-full max-w-5xl flex flex-col gap-5", Attr.attribute "data-testid" "main-content" ]
-                [ viewHero cfg
+                [ viewPlayerSlotSelector cfg
+                , viewHero cfg
                 , viewActionButtons cfg
                 , case cfg.loadError of
                     Just err ->
@@ -134,19 +172,91 @@ viewShipyard cfg =
                     , Attr.class "w-full grid grid-cols-1 md:grid-cols-2 gap-4 items-stretch"
                     ]
                     [ viewTrackSection cfg
-                    , viewCrew cfg.language cfg.roomCode cfg.actions
+                    , viewCrew cfg
                     ]
                 ]
             ]
-        , viewHelpModal cfg.language cfg.helpOpen cfg.actions.onToggleHelp
+        , viewHelpModal cfg.language cfg.xboxConnected cfg.helpOpen cfg.actions.onToggleHelp
         ]
+
+
+focusAttrs : Bool -> List (Html.Attribute msg)
+focusAttrs focused =
+    if focused then
+        [ Attr.style "outline" ("3px solid " ++ Brand.legoYellow)
+        , Attr.style "outline-offset" "2px"
+        , Attr.style "box-shadow" "0 0 14px rgba(250, 200, 10, 0.55)"
+        ]
+
+    else
+        []
+
+
+isFocusedTarget : { a | xboxConnected : Bool, xboxFocus : Maybe ShipyardFocus } -> ShipyardFocus -> Bool
+isFocusedTarget cfg target =
+    cfg.xboxConnected && cfg.xboxFocus == Just target
+
+
+{-| Dual-player ship switcher shown when 2-player hot-seat mode is active.
+-}
+viewPlayerSlotSelector :
+    { a
+        | playMode : PlayMode
+        , activeSlot : PlayerSlot
+        , playerOneName : String
+        , playerTwoName : String
+        , xboxConnected : Bool
+        , xboxFocus : Maybe ShipyardFocus
+        , actions : ShipyardActions msg
+    }
+    -> Html msg
+viewPlayerSlotSelector cfg =
+    let
+        slotButton isSelected btn prefix title slot target =
+            button
+                ([ Attr.type_ "button"
+                 , onClick (cfg.actions.onSelectPlayerSlot slot)
+                 , Attr.class
+                    ("flex-1 flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl font-bold text-sm cursor-pointer transition-all border "
+                        ++ (if isSelected then
+                                "bg-brand-yellow text-brand border-brand-yellow"
+
+                            else
+                                "bg-white/10 text-white border-white/15"
+                           )
+                    )
+                 ]
+                    ++ focusAttrs (isFocusedTarget cfg target)
+                )
+                [ XboxHints.smallHintOrIcon cfg.xboxConnected btn (span [] [ text prefix ])
+                , span [ Attr.class "truncate" ] [ text title ]
+                ]
+    in
+    if cfg.playMode == HotSeatTwoPlayer then
+        div [ Attr.attribute "data-testid" "player-slot-selector", Attr.class "flex gap-3 w-full" ]
+            [ slotButton (cfg.activeSlot == SlotPlayer1) BtnLB "⛵ P1:" cfg.playerOneName SlotPlayer1 FocusSlotP1
+            , slotButton (cfg.activeSlot == SlotPlayer2) BtnRB "⚓ P2:" cfg.playerTwoName SlotPlayer2 FocusSlotP2
+            ]
+
+    else
+        text ""
 
 
 {-| The shared app header (as Brick Racer's): the title, then the mute
 button.
 -}
-viewHeader : { a | audioMuted : Bool, language : Language, actions : ShipyardActions msg } -> Html msg
-viewHeader { audioMuted, language, actions } =
+viewHeader : { a | audioMuted : Bool, language : Language, xboxConnected : Bool, xboxFocus : Maybe ShipyardFocus, actions : ShipyardActions msg } -> Html msg
+viewHeader cfg =
+    let
+        audioMuted =
+            cfg.audioMuted
+
+        language =
+            cfg.language
+
+        actions =
+            cfg.actions
+    in
     div
         [ Attr.class "bg-brand"
         , Attr.attribute "data-testid" "header-navbar"
@@ -167,32 +277,42 @@ viewHeader { audioMuted, language, actions } =
             , trailing =
                 [ div [ Attr.class "flex gap-1.5" ]
                     [ button
-                        [ Attr.type_ "button"
-                        , onClick actions.onToggleMute
-                        , Attr.title (T.muteLabel language audioMuted)
-                        , Attr.attribute "aria-label" (T.muteLabel language audioMuted)
-                        , Attr.class "w-11 h-11 flex items-center justify-center rounded-lg text-white cursor-pointer hover:bg-brand-yellow hover:text-brand"
-                        ]
-                        [ (if audioMuted then
-                            FeatherIcons.volumeX
+                        ([ Attr.type_ "button"
+                         , onClick actions.onToggleMute
+                         , Attr.title (T.muteLabel language audioMuted)
+                         , Attr.attribute "aria-label" (T.muteLabel language audioMuted)
+                         , Attr.class "w-11 h-11 flex items-center justify-center rounded-lg text-white cursor-pointer hover:bg-brand-yellow hover:text-brand"
+                         ]
+                            ++ focusAttrs (isFocusedTarget cfg FocusMute)
+                        )
+                        [ XboxHints.hintOrIcon cfg.xboxConnected
+                            BtnView
+                            ((if audioMuted then
+                                FeatherIcons.volumeX
 
-                           else
-                            FeatherIcons.volume2
-                          )
-                            |> FeatherIcons.withSize 20
-                            |> FeatherIcons.toHtml [ Attr.attribute "aria-hidden" "true" ]
+                              else
+                                FeatherIcons.volume2
+                             )
+                                |> FeatherIcons.withSize 20
+                                |> FeatherIcons.toHtml [ Attr.attribute "aria-hidden" "true" ]
+                            )
                         ]
                     , button
-                        [ Attr.type_ "button"
-                        , onClick actions.onToggleHelp
-                        , Attr.attribute "data-testid" "shipyard-help"
-                        , Attr.title (T.helpLabel language)
-                        , Attr.attribute "aria-label" (T.helpLabel language)
-                        , Attr.class "w-11 h-11 flex items-center justify-center rounded-lg text-white cursor-pointer hover:bg-brand-yellow hover:text-brand"
-                        ]
-                        [ FeatherIcons.helpCircle
-                            |> FeatherIcons.withSize 20
-                            |> FeatherIcons.toHtml [ Attr.attribute "aria-hidden" "true" ]
+                        ([ Attr.type_ "button"
+                         , onClick actions.onToggleHelp
+                         , Attr.attribute "data-testid" "shipyard-help"
+                         , Attr.title (T.helpLabel language)
+                         , Attr.attribute "aria-label" (T.helpLabel language)
+                         , Attr.class "w-11 h-11 flex items-center justify-center rounded-lg text-white cursor-pointer hover:bg-brand-yellow hover:text-brand"
+                         ]
+                            ++ focusAttrs (isFocusedTarget cfg FocusHelp)
+                        )
+                        [ XboxHints.hintOrIcon cfg.xboxConnected
+                            BtnStart
+                            (FeatherIcons.helpCircle
+                                |> FeatherIcons.withSize 20
+                                |> FeatherIcons.toHtml [ Attr.attribute "aria-hidden" "true" ]
+                            )
                         ]
                     ]
                 ]
@@ -342,28 +462,50 @@ viewActionButtons :
         , hulls : List { id : String, name : String }
         , canEditShip : Bool
         , hasSavedGame : Bool
+        , playMode : PlayMode
+        , activeSlot : PlayerSlot
+        , xboxConnected : Bool
+        , xboxFocus : Maybe ShipyardFocus
         , actions : ShipyardActions msg
     }
     -> Html msg
-viewActionButtons { language, hulls, canEditShip, hasSavedGame, actions } =
+viewActionButtons cfg =
     let
-        builderButton =
-            if canEditShip then
-                Just ( actions.onEditShip, T.editShipButton language )
+        language =
+            cfg.language
+
+        actions =
+            cfg.actions
+
+        slotSuffix =
+            if cfg.playMode == HotSeatTwoPlayer then
+                case cfg.activeSlot of
+                    SlotPlayer1 ->
+                        " (P1)"
+
+                    SlotPlayer2 ->
+                        " (P2)"
 
             else
-                List.head hulls |> Maybe.map (\hull -> ( actions.onStartBuild hull.id, T.buildOwnShip language ))
+                ""
+
+        builderButton =
+            if cfg.canEditShip then
+                Just ( actions.onEditShip, T.editShipButton language ++ slotSuffix )
+
+            else
+                List.head cfg.hulls |> Maybe.map (\hull -> ( actions.onStartBuild hull.id, T.buildOwnShip language ++ slotSuffix ))
 
         -- With a saved game waiting, the set-sail button continues it.
         sailMsg =
-            if hasSavedGame then
+            if cfg.hasSavedGame then
                 actions.onContinueSavedGame
 
             else
                 actions.onStartSailing
 
         sailLabel =
-            if hasSavedGame then
+            if cfg.hasSavedGame then
                 T.continueSavedGame language
 
             else
@@ -373,30 +515,34 @@ viewActionButtons { language, hulls, canEditShip, hasSavedGame, actions } =
         [ case builderButton of
             Just ( msg, label ) ->
                 button
-                    [ Attr.type_ "button"
-                    , onClick msg
-                    , Attr.title label
-                    , Attr.attribute "aria-label" label
-                    , Attr.attribute "data-testid" "build-action-button"
-                    , Attr.class "flex-1 min-h-[52px] flex items-center justify-center gap-2.5 py-3.5 px-6 rounded-xl bg-white/10 border border-white/25 text-white font-extrabold text-base cursor-pointer transition-colors active:bg-white/20"
-                    ]
-                    [ FeatherIcons.tool |> FeatherIcons.withSize 22 |> FeatherIcons.toHtml []
+                    ([ Attr.type_ "button"
+                     , onClick msg
+                     , Attr.title label
+                     , Attr.attribute "aria-label" label
+                     , Attr.attribute "data-testid" "build-action-button"
+                     , Attr.class "flex-1 min-h-[52px] flex items-center justify-center gap-2.5 py-3.5 px-6 rounded-xl bg-white/10 border border-white/25 text-white font-extrabold text-base cursor-pointer transition-colors active:bg-white/20"
+                     ]
+                        ++ focusAttrs (isFocusedTarget cfg FocusBuild)
+                    )
+                    [ XboxHints.hintOrIcon cfg.xboxConnected BtnX (FeatherIcons.tool |> FeatherIcons.withSize 22 |> FeatherIcons.toHtml [])
                     , span [] [ text label ]
                     ]
 
             Nothing ->
                 text ""
         , button
-            [ Attr.type_ "button"
-            , onClick sailMsg
-            , Attr.title sailLabel
-            , Attr.attribute "aria-label" sailLabel
-            , Attr.attribute "data-tilt-start" ""
-            , Attr.attribute "data-testid" "sail-action-button"
-            , Attr.id sailButtonId
-            , Attr.class "flex-1 min-h-[52px] flex items-center justify-center gap-2.5 py-3.5 px-6 rounded-xl bg-brand-yellow text-brand font-extrabold text-base uppercase tracking-widest cursor-pointer transition-colors shadow-lg shadow-brand-yellow/30 active:brightness-110"
-            ]
-            [ FeatherIcons.play |> FeatherIcons.withSize 22 |> FeatherIcons.toHtml []
+            ([ Attr.type_ "button"
+             , onClick sailMsg
+             , Attr.title sailLabel
+             , Attr.attribute "aria-label" sailLabel
+             , Attr.attribute "data-tilt-start" ""
+             , Attr.attribute "data-testid" "sail-action-button"
+             , Attr.id sailButtonId
+             , Attr.class "flex-1 min-h-[52px] flex items-center justify-center gap-2.5 py-3.5 px-6 rounded-xl bg-brand-yellow text-brand font-extrabold text-base uppercase tracking-widest cursor-pointer transition-colors shadow-lg shadow-brand-yellow/30 active:brightness-110"
+             ]
+                ++ focusAttrs (isFocusedTarget cfg FocusSail)
+            )
+            [ XboxHints.hintOrIcon cfg.xboxConnected BtnA (FeatherIcons.play |> FeatherIcons.withSize 22 |> FeatherIcons.toHtml [])
             , span [] [ text sailLabel ]
             ]
         ]
@@ -416,6 +562,8 @@ viewTrackSection :
         , seedText : String
         , seedEditing : Bool
         , chart : Chart.Chart
+        , xboxConnected : Bool
+        , xboxFocus : Maybe ShipyardFocus
         , actions : ShipyardActions msg
     }
     -> Html msg
@@ -462,6 +610,7 @@ viewTrackSection cfg =
                     , pick = cfg.selection.biome
                     , icon = MenuIcons.biome world.biome
                     , onPick = cfg.actions.onPickBiome (cycle MapParams.allBiomes cfg.selection.biome world.biome)
+                    , focused = isFocusedTarget cfg FocusBiome
                     }
                 , worldButton cfg.language
                     { label = labels.season
@@ -469,6 +618,7 @@ viewTrackSection cfg =
                     , pick = cfg.selection.season
                     , icon = MenuIcons.season world.season
                     , onPick = cfg.actions.onPickSeason (cycle MapParams.allSeasons cfg.selection.season world.season)
+                    , focused = isFocusedTarget cfg FocusSeason
                     }
                 , worldButton cfg.language
                     { label = labels.weather
@@ -476,9 +626,10 @@ viewTrackSection cfg =
                     , pick = cfg.selection.weather
                     , icon = MenuIcons.weather world.weather
                     , onPick = cfg.actions.onPickWeather (cycle (MapParams.allowedWeathers world.biome world.season) cfg.selection.weather world.weather)
+                    , focused = isFocusedTarget cfg FocusWeather
                     }
                 , span [ Attr.class "w-px h-8 bg-white/15 mx-1", Attr.attribute "aria-hidden" "true" ] []
-                , difficultyButton cfg.language cfg.difficulty cfg.actions.onPickDifficulty
+                , difficultyButton cfg.language (isFocusedTarget cfg FocusDifficulty) cfg.difficulty cfg.actions.onPickDifficulty
                 ]
             , Chart.view (T.nauticalChartLabel cfg.language) cfg.chart
             , div [ Attr.class "flex items-center justify-end gap-1.5 pt-1", Attr.attribute "data-testid" "track-seed-row" ]
@@ -534,9 +685,10 @@ worldButton :
         , pick : Pick a
         , icon : FeatherIcons.Icon
         , onPick : msg
+        , focused : Bool
         }
     -> Html msg
-worldButton language { label, valueName, pick, icon, onPick } =
+worldButton language { label, valueName, pick, icon, onPick, focused } =
     let
         ( description, look ) =
             case pick of
@@ -551,12 +703,14 @@ worldButton language { label, valueName, pick, icon, onPick } =
                     )
     in
     button
-        [ Attr.type_ "button"
-        , onClick onPick
-        , Attr.title description
-        , Attr.attribute "aria-label" description
-        , Attr.class ("w-12 h-12 flex items-center justify-center rounded-xl border cursor-pointer transition-colors " ++ look)
-        ]
+        ([ Attr.type_ "button"
+         , onClick onPick
+         , Attr.title description
+         , Attr.attribute "aria-label" description
+         , Attr.class ("w-12 h-12 flex items-center justify-center rounded-xl border cursor-pointer transition-colors " ++ look)
+         ]
+            ++ focusAttrs focused
+        )
         [ icon |> FeatherIcons.withSize 22 |> FeatherIcons.toHtml [ Attr.attribute "aria-hidden" "true" ] ]
 
 
@@ -565,20 +719,22 @@ shows the setting, from an empty sea to the full hostile fleet. It is always
 the player's choice, never left to chance, so it has the chosen look. A
 press steps to the next setting, wrapping round to an empty sea.
 -}
-difficultyButton : Language -> Difficulty -> (Difficulty -> msg) -> Html msg
-difficultyButton language difficulty onPick =
+difficultyButton : Language -> Bool -> Difficulty -> (Difficulty -> msg) -> Html msg
+difficultyButton language focused difficulty onPick =
     let
         description =
             T.difficultyLabel language ++ ": " ++ T.difficultyName language difficulty
     in
     button
-        [ Attr.type_ "button"
-        , onClick (onPick (Difficulty.next difficulty))
-        , Attr.title description
-        , Attr.attribute "aria-label" description
-        , Attr.attribute "data-testid" "track-difficulty-button"
-        , Attr.class "w-12 h-12 flex items-center justify-center rounded-xl border cursor-pointer transition-colors bg-brand-yellow/20 border-brand-yellow/60 text-brand-yellow"
-        ]
+        ([ Attr.type_ "button"
+         , onClick (onPick (Difficulty.next difficulty))
+         , Attr.title description
+         , Attr.attribute "aria-label" description
+         , Attr.attribute "data-testid" "track-difficulty-button"
+         , Attr.class "w-12 h-12 flex items-center justify-center rounded-xl border cursor-pointer transition-colors bg-brand-yellow/20 border-brand-yellow/60 text-brand-yellow"
+         ]
+            ++ focusAttrs focused
+        )
         [ MenuIcons.difficulty difficulty |> FeatherIcons.withSize 22 |> FeatherIcons.toHtml [ Attr.attribute "aria-hidden" "true" ] ]
 
 
@@ -626,9 +782,27 @@ enterKey msg =
 room code (or paste a link, or scan a room QR code with the camera) and join
 it.
 -}
-viewCrew : Language -> String -> ShipyardActions msg -> Html msg
-viewCrew language roomCode actions =
+viewCrew :
+    { a
+        | language : Language
+        , roomCode : String
+        , playMode : PlayMode
+        , xboxConnected : Bool
+        , xboxFocus : Maybe ShipyardFocus
+        , actions : ShipyardActions msg
+    }
+    -> Html msg
+viewCrew cfg =
     let
+        language =
+            cfg.language
+
+        roomCode =
+            cfg.roomCode
+
+        actions =
+            cfg.actions
+
         labelText =
             case language of
                 I18n.Fi ->
@@ -636,6 +810,37 @@ viewCrew language roomCode actions =
 
                 I18n.En ->
                     "Crew"
+
+        modeBtn mode icon label target =
+            let
+                isSelected =
+                    cfg.playMode == mode
+            in
+            button
+                ([ Attr.type_ "button"
+                 , onClick (actions.onSetPlayMode mode)
+                 , Attr.title label
+                 , Attr.attribute "aria-label" label
+                 , Attr.attribute "aria-pressed"
+                    (if isSelected then
+                        "true"
+
+                     else
+                        "false"
+                    )
+                 , Attr.class
+                    ("w-11 h-11 flex items-center justify-center rounded-xl border cursor-pointer transition-colors "
+                        ++ (if isSelected then
+                                "bg-brand-yellow text-brand border-brand-yellow"
+
+                            else
+                                "bg-slate-900/65 text-white border-white/15"
+                           )
+                    )
+                 ]
+                    ++ focusAttrs (isFocusedTarget cfg target)
+                )
+                [ icon |> FeatherIcons.withSize 20 |> FeatherIcons.toHtml [ Attr.attribute "aria-hidden" "true" ] ]
     in
     section
         [ Attr.attribute "aria-label" (T.crewHeading language)
@@ -656,7 +861,12 @@ viewCrew language roomCode actions =
         , div
             [ Attr.class "flex-1 flex flex-col justify-between gap-2 min-w-0" ]
             [ div [ Attr.class "flex flex-wrap items-center gap-2", Attr.attribute "data-testid" "crew-controls-row" ]
-                [ hostButton language actions TwoPlayers FeatherIcons.users
+                [ div [ Attr.attribute "data-testid" "hotseat-options", Attr.attribute "role" "group", Attr.class "flex rounded-xl p-1 gap-1 bg-slate-900/85" ]
+                    [ modeBtn SoloPlay FeatherIcons.user (T.soloModeLabel language) FocusMode1P
+                    , modeBtn HotSeatTwoPlayer FeatherIcons.users (T.hotSeatModeLabel language) FocusMode2P
+                    ]
+                , span [ Attr.class "w-px h-8 bg-white/15 mx-1", Attr.attribute "aria-hidden" "true" ] []
+                , hostButton language actions TwoPlayers FeatherIcons.users
                 , hostButton language actions GridSession FeatherIcons.tv
                 , span [ Attr.class "w-px h-8 bg-white/15 mx-1", Attr.attribute "aria-hidden" "true" ] []
                 , div [ Attr.class "flex flex-1 items-center gap-2 min-w-[180px]", Attr.attribute "data-testid" "crew-join-row" ]
@@ -675,15 +885,15 @@ viewCrew language roomCode actions =
                     , iconButton (actions.onJoinMultiplayer roomCode) (T.joinRace language) FeatherIcons.logIn
                     ]
                 ]
-            , viewCrewStatusRow language roomCode
+            , viewCrewStatusRow language cfg.playMode roomCode
             ]
         ]
 
 
 {-| A written description of the chosen gameplay combination under the crew controls.
 -}
-viewCrewStatusRow : Language -> String -> Html msg
-viewCrewStatusRow language roomCode =
+viewCrewStatusRow : Language -> PlayMode -> String -> Html msg
+viewCrewStatusRow language playMode roomCode =
     let
         desc =
             if not (String.isEmpty (String.trim roomCode)) then
@@ -693,6 +903,14 @@ viewCrewStatusRow language roomCode =
 
                     I18n.En ->
                         "Joining room: " ++ String.trim roomCode
+
+            else if playMode == HotSeatTwoPlayer then
+                case language of
+                    I18n.Fi ->
+                        "Jaettu ruutu (2 pelaajaa tällä laitteella)"
+
+                    I18n.En ->
+                        "Hot-seat split screen (2 players on this device)"
 
             else
                 case language of
@@ -784,8 +1002,8 @@ statBar icon label v =
 {-| Shipyard help modal explaining ship choice/building, map options,
 multiplayer room sharing and continuing a saved voyage.
 -}
-viewHelpModal : Language -> Bool -> msg -> Html msg
-viewHelpModal language isOpen onClose =
+viewHelpModal : Language -> Bool -> Bool -> msg -> Html msg
+viewHelpModal language xboxConnected isOpen onClose =
     if isOpen then
         div
             [ Attr.class "fixed inset-0 z-50 flex items-center justify-center p-4"
@@ -818,7 +1036,7 @@ viewHelpModal language isOpen onClose =
                         , Attr.attribute "aria-label" (T.closeDialog language)
                         , onClick onClose
                         ]
-                        [ FeatherIcons.x |> FeatherIcons.withSize 18 |> FeatherIcons.toHtml [ Attr.attribute "aria-hidden" "true" ] ]
+                        [ XboxHints.smallHintOrIcon xboxConnected BtnB (FeatherIcons.x |> FeatherIcons.withSize 18 |> FeatherIcons.toHtml [ Attr.attribute "aria-hidden" "true" ]) ]
                     ]
                 , helpRow FeatherIcons.anchor "text-sky-300" "shipyard-help-ships" (T.shipyardShipsHelp language)
                 , helpRow FeatherIcons.map "text-amber-300" "shipyard-help-map" (T.shipyardMapHelp language)

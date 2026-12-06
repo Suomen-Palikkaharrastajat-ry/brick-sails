@@ -70,6 +70,8 @@ hudConfig showHelp =
     , canTrade = False
     , tradeModal = Nothing
     , canBuildPlot = Nothing
+    , xboxConnected = False
+    , tradeCursor = 0
     , actions =
         { onSteer = \_ _ -> Other
         , onRaiseSail = Other
@@ -294,6 +296,12 @@ shipyardView helpOpen =
         , hasSavedGame = False
         , motionPaused = False
         , helpOpen = helpOpen
+        , playMode = Shipyard.SoloPlay
+        , activeSlot = Shipyard.SlotPlayer1
+        , playerOneName = "Sloop"
+        , playerTwoName = "Cutter"
+        , xboxConnected = False
+        , xboxFocus = Nothing
         , actions =
             { onStartSailing = Other
             , onContinueSavedGame = Other
@@ -316,6 +324,8 @@ shipyardView helpOpen =
             , onKeepFocus = Other
             , onToggleMotion = Other
             , onToggleHelp = Help
+            , onSetPlayMode = \_ -> Other
+            , onSelectPlayerSlot = \_ -> Other
             }
         }
 

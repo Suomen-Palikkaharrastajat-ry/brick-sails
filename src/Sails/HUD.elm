@@ -13,6 +13,7 @@ module Sails.HUD exposing
     , viewMinimalHealth
     , viewSailBadge
     , viewWrecked
+    , viewWreckedWith
     , wreckedSailAgainId
     )
 
@@ -43,7 +44,9 @@ in the HUD.
 
 -}
 
+import DesignTokens.Colors as Brand
 import FeatherIcons
+import Game.XboxHints as XboxHints exposing (Button(..))
 import Html exposing (Html, button, div, span, text)
 import Html.Attributes as Attr
 import Html.Events as Events
@@ -131,6 +134,8 @@ type alias HudConfig msg =
     , canTrade : Bool
     , tradeModal : Maybe TradeModalView
     , canBuildPlot : Maybe { plotId : String, isBuilt : Bool }
+    , xboxConnected : Bool
+    , tradeCursor : Int
     , actions : HudActions msg
     }
 
@@ -165,7 +170,7 @@ viewHud cfg =
                 , Attr.attribute "data-testid" "hud-top-bar"
                 ]
                 [ viewTopLeftButtons cfg
-                , Html.Lazy.lazy5 viewTopRightButtons cfg.language cfg.audioMuted cfg.musicMuted cfg.room cfg.actions
+                , viewTopRightButtons cfg.xboxConnected cfg.language cfg.audioMuted cfg.musicMuted cfg.room cfg.actions
                 ]
             , viewToast cfg.toast
             , div
@@ -173,7 +178,7 @@ viewHud cfg =
                 , Attr.attribute "data-testid" "hud-steer-controls"
                 ]
                 [ if showSteerButtons cfg.tilt && (cfg.ashore || not cfg.isAnchored) then
-                    Html.Lazy.lazy2 viewSteerButtons cfg.language cfg.actions
+                    viewSteerButtons cfg.xboxConnected cfg.language cfg.actions
 
                   else
                     text ""
@@ -190,7 +195,7 @@ viewHud cfg =
                             ( case cfg.canBuildPlot of
                                 Just plot ->
                                     [ div [ Attr.class "flex flex-col items-center gap-2 pointer-events-none" ]
-                                        [ buildPlotButton cfg.language plot.isBuilt cfg.actions.onBuildPlot
+                                        [ buildPlotButton cfg.xboxConnected cfg.language plot.isBuilt cfg.actions.onBuildPlot
                                         , returnToShipButton cfg
                                         ]
                                     ]
@@ -228,14 +233,14 @@ viewHud cfg =
                  in
                  anchorSlot ++ trade ++ exit ++ rest
                 )
-            , Html.Lazy.lazy4 viewHelpModal cfg.language cfg.isMobile cfg.showHelp cfg.actions.onToggleHelp
+            , viewHelpModal cfg.xboxConnected cfg.language cfg.isMobile cfg.showHelp cfg.actions.onToggleHelp
             , case cfg.room of
                 Just room ->
                     viewRoomQrModal cfg.language room
 
                 Nothing ->
                     text ""
-            , viewTradeModal cfg.language cfg.actions cfg.tradeModal
+            , viewTradeModal cfg.xboxConnected cfg.tradeCursor cfg.language cfg.actions cfg.tradeModal
             ]
         ]
 
@@ -537,13 +542,14 @@ it): the mute flipped back at once. `touch-action: manipulation` (in
 
 -}
 viewTopRightButtons :
-    Language
+    Bool
+    -> Language
     -> Bool
     -> Bool
     -> Maybe (RoomShare msg)
     -> HudActions msg
     -> Html msg
-viewTopRightButtons language audioMuted musicMuted room actions =
+viewTopRightButtons xboxConnected language audioMuted musicMuted room actions =
     div [ Attr.class "flex items-center gap-1.5 pointer-events-auto shrink-0", Attr.attribute "data-testid" "hud-top-right" ]
         [ case room of
             Just r ->
@@ -569,12 +575,16 @@ viewTopRightButtons language audioMuted musicMuted room actions =
              else
                 FeatherIcons.volume2
             )
-        , iconButton
-            [ Events.onClick actions.onToggleHelp
+        , button
+            [ Attr.type_ "button"
+            , Events.onClick actions.onToggleHelp
             , Attr.attribute "data-testid" "hud-help"
+            , Attr.title (T.helpLabel language)
+            , Attr.attribute "aria-label" (T.helpLabel language)
+            , Attr.style "touch-action" "manipulation"
+            , Attr.class "w-11 h-11 flex items-center justify-center rounded-full bg-slate-900/75 border border-white/15 text-white cursor-pointer hover:bg-slate-800 active:scale-95 transition-transform"
             ]
-            (T.helpLabel language)
-            FeatherIcons.helpCircle
+            [ XboxHints.hintOrIcon xboxConnected BtnStart (FeatherIcons.helpCircle |> FeatherIcons.withSize 20 |> FeatherIcons.toHtml [ Attr.attribute "aria-hidden" "true" ]) ]
         ]
 
 
@@ -678,16 +688,16 @@ holdEvents press release =
     ]
 
 
-steerButton : Language -> HudActions msg -> Side -> Html msg
-steerButton language actions side =
+steerButton : Bool -> Language -> HudActions msg -> Side -> Html msg
+steerButton xboxConnected language actions side =
     let
-        ( label, icon ) =
+        ( label, icon, btn ) =
             case side of
                 Left ->
-                    ( T.steerLabel language True, FeatherIcons.chevronLeft )
+                    ( T.steerLabel language True, FeatherIcons.chevronLeft, BtnLS )
 
                 Right ->
-                    ( T.steerLabel language False, FeatherIcons.chevronRight )
+                    ( T.steerLabel language False, FeatherIcons.chevronRight, BtnDPadLR )
     in
     button
         ([ Attr.type_ "button"
@@ -709,7 +719,7 @@ steerButton language actions side =
          ]
             ++ holdEvents (actions.onSteer side True) (actions.onSteer side False)
         )
-        [ icon |> FeatherIcons.withSize 40 |> FeatherIcons.toHtml [] ]
+        [ XboxHints.largeHintOrIcon xboxConnected btn (icon |> FeatherIcons.withSize 40 |> FeatherIcons.toHtml []) ]
 
 
 {-| Anchor button for dropping and raising anchor: bottom right on a computer,
@@ -723,10 +733,11 @@ anchorButton :
         | canAnchor : Bool
         , isAnchored : Bool
         , language : Language
+        , xboxConnected : Bool
         , actions : HudActions msg
     }
     -> Html msg
-anchorButton { canAnchor, isAnchored, language, actions } =
+anchorButton { canAnchor, isAnchored, language, xboxConnected, actions } =
     let
         label =
             if isAnchored then
@@ -758,9 +769,12 @@ anchorButton { canAnchor, isAnchored, language, actions } =
                    )
             )
         ]
-        [ FeatherIcons.anchor
-            |> FeatherIcons.withSize 32
-            |> FeatherIcons.toHtml []
+        [ XboxHints.largeHintOrIcon xboxConnected
+            BtnB
+            (FeatherIcons.anchor
+                |> FeatherIcons.withSize 32
+                |> FeatherIcons.toHtml []
+            )
         ]
 
 
@@ -768,8 +782,8 @@ anchorButton { canAnchor, isAnchored, language, actions } =
 on the side towards the centre. Left of the anchor on a computer (`order-first`),
 right of it on a phone (`pointer-coarse:order-none`, its place in the row).
 -}
-exitButton : { a | language : Language, actions : HudActions msg } -> Html msg
-exitButton { language, actions } =
+exitButton : { a | language : Language, xboxConnected : Bool, actions : HudActions msg } -> Html msg
+exitButton { language, xboxConnected, actions } =
     button
         [ Attr.type_ "button"
         , Events.onClick actions.onExit
@@ -781,7 +795,7 @@ exitButton { language, actions } =
         , Attr.style "user-select" "none"
         , Attr.class "order-first pointer-coarse:order-none w-16 h-16 flex items-center justify-center rounded-2xl border-2 shadow-xl transition-transform active:scale-95 pointer-events-auto cursor-pointer bg-slate-900/80 border-white/20 text-white active:bg-slate-800"
         ]
-        [ FeatherIcons.logOut |> FeatherIcons.withSize 32 |> FeatherIcons.toHtml [] ]
+        [ XboxHints.largeHintOrIcon xboxConnected BtnView (FeatherIcons.logOut |> FeatherIcons.withSize 32 |> FeatherIcons.toHtml []) ]
 
 
 {-| The "Land party" button, stacked above the anchor button while the
@@ -789,8 +803,8 @@ party may go ashore (`canLand`): it sends the party to the nearest island.
 Icon only (a flag), as wide as the anchor button under it; "Land party" is
 its aria-label, and its title says what going ashore is for.
 -}
-landPartyButton : { a | language : Language, actions : HudActions msg } -> Html msg
-landPartyButton { language, actions } =
+landPartyButton : { a | language : Language, xboxConnected : Bool, actions : HudActions msg } -> Html msg
+landPartyButton { language, xboxConnected, actions } =
     button
         [ Attr.type_ "button"
         , Events.onClick actions.onLandParty
@@ -802,15 +816,15 @@ landPartyButton { language, actions } =
         , Attr.style "user-select" "none"
         , Attr.class "w-16 h-16 flex items-center justify-center rounded-2xl border-2 shadow-xl transition-transform active:scale-95 pointer-events-auto cursor-pointer bg-sky-600/90 border-sky-300 text-white"
         ]
-        [ FeatherIcons.flag |> FeatherIcons.withSize 32 |> FeatherIcons.toHtml [] ]
+        [ XboxHints.largeHintOrIcon xboxConnected BtnY (FeatherIcons.flag |> FeatherIcons.withSize 32 |> FeatherIcons.toHtml []) ]
 
 
 {-| The "Return to ship" button, in the anchor button's place while the land
 party is ashore (the anchor cannot be weighed meanwhile). Icon only, in the
 anchor button's size; "Return to ship" is its title and aria-label.
 -}
-returnToShipButton : { a | language : Language, actions : HudActions msg } -> Html msg
-returnToShipButton { language, actions } =
+returnToShipButton : { a | language : Language, xboxConnected : Bool, actions : HudActions msg } -> Html msg
+returnToShipButton { language, xboxConnected, actions } =
     button
         [ Attr.type_ "button"
         , Events.onClick actions.onReturnToShip
@@ -822,7 +836,7 @@ returnToShipButton { language, actions } =
         , Attr.style "user-select" "none"
         , Attr.class "w-16 h-16 flex items-center justify-center rounded-2xl border-2 shadow-xl transition-transform active:scale-95 pointer-events-auto cursor-pointer bg-amber-500 text-white border-amber-300"
         ]
-        [ FeatherIcons.cornerDownLeft |> FeatherIcons.withSize 32 |> FeatherIcons.toHtml [] ]
+        [ XboxHints.largeHintOrIcon xboxConnected BtnY (FeatherIcons.cornerDownLeft |> FeatherIcons.withSize 32 |> FeatherIcons.toHtml []) ]
 
 
 {-| The fire button's place while the land party is ashore: the "Walk"
@@ -831,8 +845,8 @@ False` on release, as the steering buttons). Phones only (`pointer-coarse`),
 as the fire button: a keyboard walks with W / S or Up / Down. Icon only, in
 the fire button's size; "Walk" is its title and aria-label.
 -}
-walkButton : { a | language : Language, actions : HudActions msg } -> Html msg
-walkButton { language, actions } =
+walkButton : { a | language : Language, xboxConnected : Bool, actions : HudActions msg } -> Html msg
+walkButton { language, xboxConnected, actions } =
     button
         ([ Attr.type_ "button"
          , Attr.title (T.walkButton language)
@@ -842,26 +856,32 @@ walkButton { language, actions } =
          , Attr.style "touch-action" "none"
          , Attr.style "-webkit-user-select" "none"
          , Attr.style "user-select" "none"
-         , Attr.class "hidden pointer-coarse:flex w-20 h-20 items-center justify-center rounded-2xl border-2 shadow-xl pointer-events-auto cursor-pointer bg-sky-600/90 border-sky-300 text-white active:bg-sky-500"
+         , Attr.class
+            ((if xboxConnected then
+                "flex"
+
+              else
+                "hidden pointer-coarse:flex"
+             )
+                ++ " w-20 h-20 items-center justify-center rounded-2xl border-2 shadow-xl pointer-events-auto cursor-pointer bg-sky-600/90 border-sky-300 text-white active:bg-sky-500"
+            )
          ]
             ++ holdEvents (actions.onWalk True) (actions.onWalk False)
         )
-        [ FeatherIcons.navigation |> FeatherIcons.withSize 32 |> FeatherIcons.toHtml [] ]
+        [ XboxHints.largeHintOrIcon xboxConnected BtnLS (FeatherIcons.navigation |> FeatherIcons.withSize 32 |> FeatherIcons.toHtml []) ]
 
 
-{-| Fire button for phones, bottom right (`pointer-coarse`; hidden elsewhere,
-where the F key and a click or tap on the sea fire). It sends the same
-`onFire` as the F key and takes a pointer down, so it fires as the finger
-lands; it dims while the guns reload, as the shoot hint did.
+{-| Fire button for phones and Xbox hints, bottom right.
 -}
 fireButton :
     { a
         | cannonReady : Bool
         , language : Language
+        , xboxConnected : Bool
         , actions : HudActions msg
     }
     -> Html msg
-fireButton { cannonReady, language, actions } =
+fireButton { cannonReady, language, xboxConnected, actions } =
     button
         [ Attr.type_ "button"
         , Attr.title (T.fireTitle language)
@@ -873,7 +893,13 @@ fireButton { cannonReady, language, actions } =
         , Attr.style "user-select" "none"
         , Events.on "pointerdown" (Decode.succeed actions.onFire)
         , Attr.class
-            ("hidden pointer-coarse:flex w-20 h-20 items-center justify-center rounded-2xl border-2 shadow-xl transition-transform active:scale-95 pointer-events-auto cursor-pointer "
+            ((if xboxConnected then
+                "flex"
+
+              else
+                "hidden pointer-coarse:flex"
+             )
+                ++ " w-20 h-20 items-center justify-center rounded-2xl border-2 shadow-xl transition-transform active:scale-95 pointer-events-auto cursor-pointer "
                 ++ (if cannonReady then
                         "bg-brand-red/90 border-brand-red/60 text-white ring-4 ring-brand-red/40"
 
@@ -882,14 +908,17 @@ fireButton { cannonReady, language, actions } =
                    )
             )
         ]
-        [ (if cannonReady then
-            FeatherIcons.crosshair
+        [ XboxHints.largeHintOrIcon xboxConnected
+            BtnRT
+            ((if cannonReady then
+                FeatherIcons.crosshair
 
-           else
-            FeatherIcons.clock
-          )
-            |> FeatherIcons.withSize 32
-            |> FeatherIcons.toHtml []
+              else
+                FeatherIcons.clock
+             )
+                |> FeatherIcons.withSize 32
+                |> FeatherIcons.toHtml []
+            )
         ]
 
 
@@ -900,8 +929,8 @@ on the backdrop closes the help, a tap inside the panel (`help-panel`) does
 not, as only the panel's own close button does.
 
 -}
-viewHelpModal : Language -> Bool -> Bool -> msg -> Html msg
-viewHelpModal language isMobile isOpen onClose =
+viewHelpModal : Bool -> Language -> Bool -> Bool -> msg -> Html msg
+viewHelpModal xboxConnected language isMobile isOpen onClose =
     if isOpen then
         let
             desktopRows =
@@ -911,19 +940,19 @@ viewHelpModal language isMobile isOpen onClose =
                 else
                     [ div [ Attr.class "grid grid-cols-2 gap-3 text-sm font-semibold" ]
                         [ div [ Attr.class "flex items-center justify-between p-3 rounded-2xl bg-white/5 border border-white/10" ]
-                            [ span [ Attr.class "px-2 py-1 rounded-lg bg-white/15 font-mono text-xs font-bold" ] [ text "A / D" ]
+                            [ XboxHints.smallHintOrIcon xboxConnected BtnLS (span [ Attr.class "px-2 py-1 rounded-lg bg-white/15 font-mono text-xs font-bold" ] [ text "A / D" ])
                             , FeatherIcons.navigation |> FeatherIcons.withSize 20 |> FeatherIcons.toHtml (SA.class "text-sky-300" :: iconLabel (T.steerLabel language True ++ " / " ++ T.steerLabel language False))
                             ]
                         , div [ Attr.class "flex items-center justify-between p-3 rounded-2xl bg-white/5 border border-white/10" ]
-                            [ span [ Attr.class "px-2 py-1 rounded-lg bg-white/15 font-mono text-xs font-bold" ] [ text "Q / E" ]
+                            [ XboxHints.smallHintOrIcon xboxConnected BtnLB (span [ Attr.class "px-2 py-1 rounded-lg bg-white/15 font-mono text-xs font-bold" ] [ text "Q / E" ])
                             , FeatherIcons.wind |> FeatherIcons.withSize 20 |> FeatherIcons.toHtml (SA.class "text-sky-300" :: iconLabel (T.sailStatusLabel language))
                             ]
                         , div [ Attr.class "flex items-center justify-between p-3 rounded-2xl bg-white/5 border border-white/10" ]
-                            [ span [ Attr.class "px-2 py-1 rounded-lg bg-white/15 font-mono text-xs font-bold" ] [ text "Space" ]
+                            [ XboxHints.smallHintOrIcon xboxConnected BtnB (span [ Attr.class "px-2 py-1 rounded-lg bg-white/15 font-mono text-xs font-bold" ] [ text "Space" ])
                             , FeatherIcons.anchor |> FeatherIcons.withSize 20 |> FeatherIcons.toHtml (SA.class "text-amber-300" :: iconLabel (T.dropAnchor language ++ " / " ++ T.weighAnchor language))
                             ]
                         , div [ Attr.class "flex items-center justify-between p-3 rounded-2xl bg-white/5 border border-white/10" ]
-                            [ span [ Attr.class "px-2 py-1 rounded-lg bg-white/15 font-mono text-xs font-bold" ] [ text (T.cannonKeyBadge language) ]
+                            [ XboxHints.smallHintOrIcon xboxConnected BtnRT (span [ Attr.class "px-2 py-1 rounded-lg bg-white/15 font-mono text-xs font-bold" ] [ text (T.cannonKeyBadge language) ])
                             , FeatherIcons.crosshair |> FeatherIcons.withSize 20 |> FeatherIcons.toHtml (SA.class "text-red-400" :: iconLabel (T.fireTitle language))
                             ]
                         ]
@@ -1012,7 +1041,7 @@ viewHelpModal language isMobile isOpen onClose =
                         , Attr.attribute "aria-label" (T.closeDialog language)
                         , Events.onClick onClose
                         ]
-                        [ FeatherIcons.x |> FeatherIcons.withSize 18 |> FeatherIcons.toHtml [ Attr.attribute "aria-hidden" "true" ] ]
+                        [ XboxHints.smallHintOrIcon xboxConnected BtnB (FeatherIcons.x |> FeatherIcons.withSize 18 |> FeatherIcons.toHtml [ Attr.attribute "aria-hidden" "true" ]) ]
                     ]
                  ]
                     ++ desktopRows
@@ -1021,28 +1050,28 @@ viewHelpModal language isMobile isOpen onClose =
                             [ Attr.class "flex items-center gap-2 text-xs text-slate-300 bg-white/5 p-3 rounded-xl border border-white/10"
                             , Attr.attribute "data-testid" "help-land-party"
                             ]
-                            [ FeatherIcons.cornerDownLeft |> FeatherIcons.withSize 18 |> FeatherIcons.toHtml [ SA.class "text-amber-300 shrink-0", Attr.attribute "aria-hidden" "true" ]
+                            [ XboxHints.smallHintOrIcon xboxConnected BtnY (FeatherIcons.cornerDownLeft |> FeatherIcons.withSize 18 |> FeatherIcons.toHtml [ SA.class "text-amber-300 shrink-0", Attr.attribute "aria-hidden" "true" ])
                             , span [] [ text (T.landPartyHelp language) ]
                             ]
                        , div
                             [ Attr.class "flex items-center gap-2 text-xs text-slate-300 bg-white/5 p-3 rounded-xl border border-white/10"
                             , Attr.attribute "data-testid" "help-harbour-trade"
                             ]
-                            [ FeatherIcons.shoppingBag |> FeatherIcons.withSize 18 |> FeatherIcons.toHtml [ SA.class "text-emerald-300 shrink-0", Attr.attribute "aria-hidden" "true" ]
+                            [ XboxHints.smallHintOrIcon xboxConnected BtnA (FeatherIcons.shoppingBag |> FeatherIcons.withSize 18 |> FeatherIcons.toHtml [ SA.class "text-emerald-300 shrink-0", Attr.attribute "aria-hidden" "true" ])
                             , span [] [ text (T.harbourTradeHelp language) ]
                             ]
                        , div
                             [ Attr.class "flex items-center gap-2 text-xs text-slate-300 bg-white/5 p-3 rounded-xl border border-white/10"
                             , Attr.attribute "data-testid" "help-plot-build"
                             ]
-                            [ FeatherIcons.home |> FeatherIcons.withSize 18 |> FeatherIcons.toHtml [ SA.class "text-amber-300 shrink-0", Attr.attribute "aria-hidden" "true" ]
+                            [ XboxHints.smallHintOrIcon xboxConnected BtnA (FeatherIcons.home |> FeatherIcons.withSize 18 |> FeatherIcons.toHtml [ SA.class "text-amber-300 shrink-0", Attr.attribute "aria-hidden" "true" ])
                             , span [] [ text (T.plotBuildHelp language) ]
                             ]
                        , div
                             [ Attr.class "flex items-center gap-2 text-xs text-slate-300 bg-white/5 p-3 rounded-xl border border-white/10"
                             , Attr.attribute "data-testid" "help-gamepad"
                             ]
-                            [ FeatherIcons.sliders |> FeatherIcons.withSize 18 |> FeatherIcons.toHtml [ SA.class "text-sky-300 shrink-0", Attr.attribute "aria-hidden" "true" ]
+                            [ XboxHints.smallHintOrIcon xboxConnected BtnStart (FeatherIcons.sliders |> FeatherIcons.withSize 18 |> FeatherIcons.toHtml [ SA.class "text-sky-300 shrink-0", Attr.attribute "aria-hidden" "true" ])
                             , span [] [ text (T.gamepadHelp language) ]
                             ]
                        ]
@@ -1207,7 +1236,15 @@ wreckedSailAgainId =
 {-| The boat broke up: the run is lost. Sail again or pick another boat.
 -}
 viewWrecked : Language -> { onRestart : msg, onExit : msg } -> Html msg
-viewWrecked language actions =
+viewWrecked =
+    viewWreckedWith False
+
+
+{-| Same as `viewWrecked`, adding Xbox button badges when a controller is
+connected.
+-}
+viewWreckedWith : Bool -> Language -> { onRestart : msg, onExit : msg } -> Html msg
+viewWreckedWith xboxConnected language actions =
     div
         [ Attr.class "absolute inset-0 z-30 flex items-center justify-center bg-slate-950/45 pointer-events-auto select-none"
         , Attr.attribute "data-testid" "wrecked"
@@ -1224,30 +1261,40 @@ viewWrecked language actions =
                     [ Attr.type_ "button"
                     , Attr.id wreckedSailAgainId
                     , Events.onClick actions.onRestart
-                    , Attr.class "px-4 h-11 rounded-xl bg-brand-yellow text-brand font-black"
+                    , Attr.class "px-4 h-11 rounded-xl bg-brand-yellow text-brand font-black inline-flex items-center gap-2"
                     ]
-                    [ text (T.sailAgain language) ]
+                    (if xboxConnected then
+                        [ XboxHints.badgeSmall BtnA, text (T.sailAgain language) ]
+
+                     else
+                        [ text (T.sailAgain language) ]
+                    )
                 , button
                     [ Attr.type_ "button"
                     , Events.onClick actions.onExit
-                    , Attr.class "px-4 h-11 rounded-xl bg-slate-800 border border-white/10 text-white font-bold"
+                    , Attr.class "px-4 h-11 rounded-xl bg-slate-800 border border-white/10 text-white font-bold inline-flex items-center gap-2"
                     ]
-                    [ text (T.backToBoats language) ]
+                    (if xboxConnected then
+                        [ XboxHints.badgeSmall BtnB, text (T.backToBoats language) ]
+
+                     else
+                        [ text (T.backToBoats language) ]
+                    )
                 ]
             ]
         ]
 
 
-viewSteerButtons : Language -> HudActions msg -> Html msg
-viewSteerButtons language actions =
+viewSteerButtons : Bool -> Language -> HudActions msg -> Html msg
+viewSteerButtons xboxConnected language actions =
     div [ Attr.class "flex gap-3" ]
-        [ steerButton language actions Left
-        , steerButton language actions Right
+        [ steerButton xboxConnected language actions Left
+        , steerButton xboxConnected language actions Right
         ]
 
 
-tradeButton : { a | language : Language, actions : HudActions msg, tradeModal : Maybe TradeModalView } -> Html msg
-tradeButton { language, actions, tradeModal } =
+tradeButton : { a | language : Language, xboxConnected : Bool, actions : HudActions msg, tradeModal : Maybe TradeModalView } -> Html msg
+tradeButton { language, xboxConnected, actions, tradeModal } =
     button
         [ Attr.type_ "button"
         , Events.onClick actions.onOpenTrade
@@ -1259,28 +1306,32 @@ tradeButton { language, actions, tradeModal } =
         , Attr.style "user-select" "none"
         , Attr.class "w-16 h-16 flex items-center justify-center rounded-2xl border-2 shadow-xl transition-transform active:scale-95 pointer-events-auto cursor-pointer bg-amber-500 border-amber-300 text-slate-950"
         ]
-        (case Maybe.map .defaultOffer tradeModal of
-            Just (Sell good _) ->
-                [ div [ Attr.class "relative flex items-center justify-center" ]
-                    [ goodIcon good |> FeatherIcons.withSize 28 |> FeatherIcons.toHtml [ Attr.attribute "aria-hidden" "true" ]
-                    , div [ Attr.class "absolute -bottom-1.5 -right-2" ] [ coinBadgeIcon ]
-                    ]
-                ]
+        (if xboxConnected then
+            [ XboxHints.badgeLarge BtnA ]
 
-            Just (Buy good _) ->
-                [ div [ Attr.class "relative flex items-center justify-center" ]
-                    [ goodIcon good |> FeatherIcons.withSize 28 |> FeatherIcons.toHtml [ Attr.attribute "aria-hidden" "true" ]
-                    , div [ Attr.class "absolute -bottom-1.5 -right-2" ] [ coinBadgeIcon ]
+         else
+            case Maybe.map .defaultOffer tradeModal of
+                Just (Sell good _) ->
+                    [ div [ Attr.class "relative flex items-center justify-center" ]
+                        [ goodIcon good |> FeatherIcons.withSize 28 |> FeatherIcons.toHtml [ Attr.attribute "aria-hidden" "true" ]
+                        , div [ Attr.class "absolute -bottom-1.5 -right-2" ] [ coinBadgeIcon ]
+                        ]
                     ]
-                ]
 
-            _ ->
-                [ FeatherIcons.shoppingBag |> FeatherIcons.withSize 30 |> FeatherIcons.toHtml [ Attr.attribute "aria-hidden" "true" ] ]
+                Just (Buy good _) ->
+                    [ div [ Attr.class "relative flex items-center justify-center" ]
+                        [ goodIcon good |> FeatherIcons.withSize 28 |> FeatherIcons.toHtml [ Attr.attribute "aria-hidden" "true" ]
+                        , div [ Attr.class "absolute -bottom-1.5 -right-2" ] [ coinBadgeIcon ]
+                        ]
+                    ]
+
+                _ ->
+                    [ FeatherIcons.shoppingBag |> FeatherIcons.withSize 30 |> FeatherIcons.toHtml [ Attr.attribute "aria-hidden" "true" ] ]
         )
 
 
-buildPlotButton : Language -> Bool -> msg -> Html msg
-buildPlotButton language isBuilt onBuildPlot =
+buildPlotButton : Bool -> Language -> Bool -> msg -> Html msg
+buildPlotButton xboxConnected language isBuilt onBuildPlot =
     button
         [ Attr.type_ "button"
         , Events.onClick onBuildPlot
@@ -1292,7 +1343,7 @@ buildPlotButton language isBuilt onBuildPlot =
         , Attr.style "user-select" "none"
         , Attr.class "w-16 h-16 flex items-center justify-center rounded-2xl border-2 shadow-xl transition-transform active:scale-95 pointer-events-auto cursor-pointer bg-emerald-500 border-emerald-300 text-slate-950"
         ]
-        [ FeatherIcons.home |> FeatherIcons.withSize 30 |> FeatherIcons.toHtml [] ]
+        [ XboxHints.largeHintOrIcon xboxConnected BtnA (FeatherIcons.home |> FeatherIcons.withSize 30 |> FeatherIcons.toHtml []) ]
 
 
 goodIcon : Good -> FeatherIcons.Icon
@@ -1363,8 +1414,8 @@ goodColorClass good =
             "bg-slate-400/20 text-slate-200"
 
 
-viewTradeModal : Language -> HudActions msg -> Maybe TradeModalView -> Html msg
-viewTradeModal language actions maybeModal =
+viewTradeModal : Bool -> Int -> Language -> HudActions msg -> Maybe TradeModalView -> Html msg
+viewTradeModal xboxConnected tradeCursor language actions maybeModal =
     case maybeModal of
         Nothing ->
             text ""
@@ -1437,10 +1488,10 @@ viewTradeModal language actions maybeModal =
                             , Attr.attribute "aria-label" (T.closeDialog language)
                             , Events.onClick actions.onCloseTrade
                             ]
-                            [ FeatherIcons.x |> FeatherIcons.withSize 18 |> FeatherIcons.toHtml [ Attr.attribute "aria-hidden" "true" ] ]
+                            [ XboxHints.smallHintOrIcon xboxConnected BtnB (FeatherIcons.x |> FeatherIcons.withSize 18 |> FeatherIcons.toHtml [ Attr.attribute "aria-hidden" "true" ]) ]
                         ]
                     , div [ Attr.class "grid grid-cols-2 gap-2" ]
-                        (List.map (viewTradeTile language actions modal) modal.market.quotes)
+                        (List.indexedMap (\idx quote -> viewTradeTile xboxConnected (idx == tradeCursor) language actions modal quote) modal.market.quotes)
                     , button
                         [ Attr.type_ "button"
                         , Attr.attribute "data-testid" "trade-ok"
@@ -1449,13 +1500,20 @@ viewTradeModal language actions maybeModal =
                         , Events.onClick actions.onConfirmDefaultTrade
                         , Attr.class "w-full h-11 rounded-2xl bg-emerald-500 active:bg-emerald-400 text-slate-950 font-black text-base flex items-center justify-center gap-2 shadow-lg cursor-pointer"
                         ]
-                        (viewDefaultOfferLabel modal.defaultOffer)
+                        ((if xboxConnected then
+                            [ XboxHints.badgeSmall BtnA ]
+
+                          else
+                            []
+                         )
+                            ++ viewDefaultOfferLabel modal.defaultOffer
+                        )
                     ]
                 ]
 
 
-viewTradeTile : Language -> HudActions msg -> TradeModalView -> Trading.Quote -> Html msg
-viewTradeTile language actions modal quote =
+viewTradeTile : Bool -> Bool -> Language -> HudActions msg -> TradeModalView -> Trading.Quote -> Html msg
+viewTradeTile xboxConnected isCursor language actions modal quote =
     let
         owned =
             Trading.countOf quote.good modal.trading
@@ -1471,9 +1529,19 @@ viewTradeTile language actions modal quote =
 
         gName =
             T.goodName language quote.good
+
+        focusStyles =
+            if xboxConnected && isCursor then
+                [ Attr.style "outline" ("3px solid " ++ Brand.legoYellow)
+                , Attr.style "outline-offset" "1px"
+                , Attr.style "box-shadow" "0 0 12px rgba(250, 200, 10, 0.45)"
+                ]
+
+            else
+                []
     in
     div
-        [ Attr.class
+        ([ Attr.class
             ("flex flex-col gap-2 p-2 rounded-2xl border "
                 ++ (if quote.isExport then
                         "bg-amber-500/10 border-amber-400/30"
@@ -1482,8 +1550,10 @@ viewTradeTile language actions modal quote =
                         "bg-white/5 border-white/10"
                    )
             )
-        , Attr.attribute "data-testid" ("trade-row-" ++ gId)
-        ]
+         , Attr.attribute "data-testid" ("trade-row-" ++ gId)
+         ]
+            ++ focusStyles
+        )
         [ div [ Attr.class "flex items-center justify-between gap-2" ]
             [ div
                 [ Attr.class ("w-9 h-9 rounded-xl flex items-center justify-center shrink-0 " ++ goodColorClass quote.good)
@@ -1511,7 +1581,7 @@ viewTradeTile language actions modal quote =
                            )
                     )
                 ]
-                [ FeatherIcons.arrowUp |> FeatherIcons.withSize 12 |> FeatherIcons.toHtml [ Attr.attribute "aria-hidden" "true" ]
+                [ XboxHints.smallHintOrIcon (xboxConnected && isCursor) BtnY (FeatherIcons.arrowUp |> FeatherIcons.withSize 12 |> FeatherIcons.toHtml [ Attr.attribute "aria-hidden" "true" ])
                 , text ("+" ++ String.fromInt quote.sellPrice)
                 , coinBadgeIcon
                 ]
@@ -1532,7 +1602,7 @@ viewTradeTile language actions modal quote =
                            )
                     )
                 ]
-                [ FeatherIcons.arrowDown |> FeatherIcons.withSize 12 |> FeatherIcons.toHtml [ Attr.attribute "aria-hidden" "true" ]
+                [ XboxHints.smallHintOrIcon (xboxConnected && isCursor) BtnX (FeatherIcons.arrowDown |> FeatherIcons.withSize 12 |> FeatherIcons.toHtml [ Attr.attribute "aria-hidden" "true" ])
                 , text ("-" ++ String.fromInt quote.buyPrice)
                 , coinBadgeIcon
                 ]

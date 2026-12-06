@@ -75,6 +75,7 @@ module Sails.I18n exposing
     , helpLabel
     , hitToast
     , hostTitle
+    , hotSeatModeLabel
     , hullDamagedToast
     , hullLabel
     , hullStateText
@@ -100,6 +101,8 @@ module Sails.I18n exposing
     , peacefulSunkToast
     , personalBestShort
     , playPreviewLabel
+    , playerOneLabel
+    , playerTwoLabel
     , plotBuildHelp
     , qrCameraFailed
     , qrScanButton
@@ -146,6 +149,7 @@ module Sails.I18n exposing
     , shipyardShipsHelp
     , slotLabel
     , slotOpen
+    , soloModeLabel
     , speedLabel
     , standardDroppedToast
     , standardRepatriatedToast
@@ -1427,6 +1431,10 @@ allPhrases =
     , ( "buildShipModeHelp", buildShipModeHelp )
     , ( "buildPlotModeHelp", buildPlotModeHelp )
     , ( "buildControlsHelp", buildControlsHelp )
+    , ( "soloModeLabel", soloModeLabel )
+    , ( "hotSeatModeLabel", hotSeatModeLabel )
+    , ( "playerOneLabel", playerOneLabel )
+    , ( "playerTwoLabel", playerTwoLabel )
     ]
 
 
@@ -2075,3 +2083,31 @@ buildControlsHelp lang =
     pick lang
         "Vedä palikkaa siirtääksesi, tyhjää tilaa panoroidaksesi, kahta sormea pyörittääksesi."
         "Drag a brick to move, empty space to pan, two fingers or right drag to orbit."
+
+
+{-| Solo 1-player mode toggle label.
+-}
+soloModeLabel : Language -> String
+soloModeLabel lang =
+    pick lang "Yksinpurjehdus (1P)" "Solo (1P)"
+
+
+{-| Local 2-player hot-seat split-screen toggle label.
+-}
+hotSeatModeLabel : Language -> String
+hotSeatModeLabel lang =
+    pick lang "Jaettu ruutu (2P)" "Hot seat (2P)"
+
+
+{-| Player 1 slot label in 2-player hot-seat mode.
+-}
+playerOneLabel : Language -> String
+playerOneLabel lang =
+    pick lang "Pelaaja 1" "Player 1"
+
+
+{-| Player 2 slot label in 2-player hot-seat mode.
+-}
+playerTwoLabel : Language -> String
+playerTwoLabel lang =
+    pick lang "Pelaaja 2" "Player 2"
