@@ -57,6 +57,7 @@ module Sails.I18n exposing
     , fireButton
     , fireTitle
     , fromFlag
+    , gamepadHelp
     , ghostShipAppearedToast
     , ghostShipBanishedToast
     , goBanner
@@ -1413,6 +1414,7 @@ allPhrases =
     , ( "bricksReadyLabel", bricksReadyLabel )
     , ( "helpLabel", helpLabel )
     , ( "extraKeysHelp", extraKeysHelp )
+    , ( "gamepadHelp", gamepadHelp )
     , ( "harbourTradeHelp", harbourTradeHelp )
     , ( "plotBuildHelp", plotBuildHelp )
     , ( "tiltSailHelp", tiltSailHelp )
@@ -1978,6 +1980,15 @@ extraKeysHelp lang =
     pick lang
         "Muut näppäimet: M äänet, N musiikki, R uusi matka, ? / H ohje, Esc sulje"
         "More keys: M sound, N music, R restart, ? / H help, Esc close"
+
+
+{-| Sailing HUD help row describing Xbox / standard gamepad controls.
+-}
+gamepadHelp : Language -> String
+gamepadHelp lang =
+    pick lang
+        "Peliohjain (Xbox): vasen sauva ohjaa/kävelee, LB/RB purjeet, RT/X tykit, B ankkuri, A satama/kauppa, Y maihinnousu"
+        "Controller (Xbox): Left stick steer/walk, LB/RB sails, RT/X cannons, B anchor, A dock/trade, Y land/board"
 
 
 {-| Sailing HUD help row on mobile forward/backward tilt to raise/lower sails.

@@ -71,6 +71,7 @@ import Browser.Events
 import Dict exposing (Dict)
 import Game.BrickProps as BrickProps
 import Game.BuildHistory as BuildHistory exposing (History)
+import Game.Gamepad as Gamepad
 import Game.MapParams as MapParams exposing (Biome, MapParams, Pick(..), Season, Selection, WeatherKind)
 import Game.Multiplayer as Multiplayer
 import Game.PartLoading as PartLoading
@@ -156,6 +157,7 @@ type alias Model =
     , audioMuted : Bool
     , musicMuted : Bool
     , tilt : { available : Bool, enabled : Bool }
+    , gamepad : Gamepad.Pad
     , shipyardTime : Float
     , shipyardMotionPaused : Bool
     , shipyardHelpOpen : Bool
@@ -203,6 +205,7 @@ type Msg
     | ToggleMusic
     | MusicMutedLoaded Bool
     | TiltStatusChanged { available : Bool, enabled : Bool }
+    | GamepadUpdated Gamepad.State
     | ShipyardTick Float
     | ToggleShipyardMotion
     | ToggleShipyardHelp
@@ -284,6 +287,7 @@ init flags =
             , audioMuted = flags.savedAudioMuted
             , musicMuted = False
             , tilt = { available = False, enabled = False }
+            , gamepad = Gamepad.init
             , shipyardTime = 0
             , shipyardMotionPaused = flags.reducedMotion
             , shipyardHelpOpen = False
@@ -468,6 +472,7 @@ newSail room model =
     let
         sail0 =
             Sail.initSail model.language model.boat model.course model.audioMuted room model.tilt model.viewportWidth model.viewportHeight
+                |> Sail.setGamepad (Gamepad.state model.gamepad)
                 |> Sail.setMusicMuted model.musicMuted
                 |> Sail.setShareBase model.baseUrl
                 |> Sail.setDifficulty model.difficulty
@@ -1145,6 +1150,9 @@ update msg model =
                 Cmd.none
             )
 
+        GamepadUpdated raw ->
+            handleGamepadUpdate raw model
+
         ShipyardTick dt ->
             if model.shipyardMotionPaused then
                 ( model, Cmd.none )
@@ -1352,11 +1360,22 @@ update msg model =
             case model.sailModel of
                 Just sModel ->
                     let
+                        releasedModel =
+                            case sMsg of
+                                Sail.WindowBlurred ->
+                                    { model | gamepad = Gamepad.release model.gamepad }
+
+                                Sail.VisibilityChanged _ ->
+                                    { model | gamepad = Gamepad.release model.gamepad }
+
+                                _ ->
+                                    model
+
                         -- The ship's built cannons, so shots leave from
                         -- their muzzles; the mesh may arrive after the
                         -- voyage starts, so it is looked up on every message.
                         cannons =
-                            Dict.get sModel.boat.name model.meshes
+                            Dict.get sModel.boat.name releasedModel.meshes
                                 |> Maybe.map .cannons
                                 |> Maybe.withDefault []
 
@@ -1371,10 +1390,56 @@ update msg model =
                                 _ ->
                                     steppedSail
                     in
-                    ( { model | sailModel = Just nextSail, quality = Just nextSail.quality }, Cmd.map SailMessage sCmd )
+                    ( { releasedModel | sailModel = Just nextSail, quality = Just nextSail.quality }, Cmd.map SailMessage sCmd )
 
                 Nothing ->
                     ( model, Cmd.none )
+
+
+handleGamepadUpdate : Gamepad.State -> Model -> ( Model, Cmd Msg )
+handleGamepadUpdate raw model =
+    if raw.slot /= 0 then
+        ( model, Cmd.none )
+
+    else
+        let
+            ( nextPad, edges ) =
+                Gamepad.update raw model.gamepad
+
+            m1 =
+                { model | gamepad = nextPad }
+        in
+        case ( m1.builder, m1.viewMode, m1.sailModel ) of
+            ( Just _, _, _ ) ->
+                ( m1, Cmd.none )
+
+            ( Nothing, ViewSailing, Just _ ) ->
+                update (SailMessage (Sail.GamepadInput (Gamepad.state nextPad) edges)) m1
+
+            _ ->
+                if m1.shipyardHelpOpen then
+                    if edges.b || edges.back || edges.start then
+                        update ToggleShipyardHelp m1
+
+                    else
+                        ( m1, Cmd.none )
+
+                else if not m1.seedEditing then
+                    if edges.a || edges.start then
+                        if m1.savedGame /= Nothing then
+                            update ContinueSavedGame m1
+
+                        else
+                            update StartSailing m1
+
+                    else if edges.back then
+                        update ToggleShipyardHelp m1
+
+                    else
+                        ( m1, Cmd.none )
+
+                else
+                    ( m1, Cmd.none )
 
 
 {-| A code scanned from the shipyard's room field: a room link or bare room
@@ -1806,6 +1871,7 @@ subscriptions model =
         , GamePorts.multiplayerError MultiplayerError
         , GamePorts.multiplayerVehicleLoaded MultiplayerVehicleLoaded
         , GamePorts.tiltStatus TiltStatusChanged
+        , GamePorts.gamepadState GamepadUpdated
         , GamePorts.hashChanged HashChanged
         , GamePorts.qrCodeScanned QrCodeScanned
         , GamePorts.qrScannerError QrScannerError

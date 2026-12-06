@@ -11,6 +11,7 @@ module Pages.Sail exposing
     , multiplayerTelemetry
     , restoreSnapshot
     , setDifficulty
+    , setGamepad
     , setMusicMuted
     , setQuality
     , setSafeMode
@@ -69,6 +70,7 @@ import Browser.Events
 import Dict exposing (Dict)
 import Game.BrickProps as BrickProps
 import Game.FrameGuard as FrameGuard exposing (FrameGuard)
+import Game.Gamepad as Gamepad
 import Game.GraphicsLoss as GraphicsLoss exposing (Graphics)
 import Game.Multiplayer as Multiplayer exposing (Role(..), RoomState, RoomStatus(..))
 import Game.Ports as GamePorts
@@ -154,6 +156,7 @@ type alias SailModel =
     , keyWalkBack : Bool
     , touchWalk : Bool
     , tiltSteer : Float
+    , gamepad : Gamepad.State
     , sailLevel : Int
     , weather : Weather
     , run : Int
@@ -278,6 +281,7 @@ type SailMsg
     | Steer Side Bool
     | TiltSteer Float
     | TiltOrientation { available : Bool, gamma : Float, beta : Float }
+    | GamepadInput Gamepad.State Gamepad.Edges
     | VisibilityChanged Browser.Events.Visibility
     | WindowBlurred
     | FireCannons
@@ -539,6 +543,7 @@ initSailWith cachedIslands language boat baseCourse audioMuted maybeMulti tilt w
     , keyWalkBack = False
     , touchWalk = False
     , tiltSteer = 0
+    , gamepad = Gamepad.empty
     , tiltPitch = TiltPitch.init
     , sailLevel = Physics.defaultSailLevel
     , weather = Weather.init (World.weatherProfile course.map) (weatherSeed course maybeMulti 0)
@@ -899,6 +904,7 @@ releaseControls model =
         , keyWalkForward = False
         , keyWalkBack = False
         , touchWalk = False
+        , gamepad = Gamepad.empty
         , combatTurnTarget = Nothing
     }
 
@@ -952,6 +958,14 @@ mySlot model =
     model.multiplayer |> Maybe.map .mySlot |> Maybe.withDefault 1
 
 
+{-| Set the current gamepad snapshot on a newly opened voyage so a button
+already held from the shipyard is not treated as a fresh edge.
+-}
+setGamepad : Gamepad.State -> SailModel -> SailModel
+setGamepad pad model =
+    { model | gamepad = pad }
+
+
 steerInput : SailModel -> Float
 steerInput model =
     let
@@ -974,12 +988,18 @@ steerInput model =
 
             else
                 0
+
+        padSteer =
+            Gamepad.steer model.gamepad
     in
     if touch /= 0 then
         touch
 
     else if keys /= 0 then
         keys
+
+    else if abs padSteer > 0.01 then
+        padSteer
 
     else
         case model.combatTurnTarget of
@@ -1293,6 +1313,9 @@ pausedWhileLost msg =
         TiltOrientation _ ->
             False
 
+        GamepadInput _ _ ->
+            False
+
         VisibilityChanged _ ->
             False
 
@@ -1481,6 +1504,9 @@ updateVoyage msg model =
         WindowBlurred ->
             -- The key-ups of keys held as the window loses focus go elsewhere.
             ( releaseControls model, Cmd.none )
+
+        GamepadInput padState edges ->
+            handleGamepadInput padState edges model
 
         FireCannons ->
             -- A ship with built cannons fires one of them, chosen and
@@ -1789,28 +1815,7 @@ updateVoyage msg model =
                         update OpenTrade model
 
                 "KeyP" ->
-                    case model.landParty of
-                        Ashore shore ->
-                            case LandParty.nearbyPlot (List.concatMap .plots model.islandMeshes) shore of
-                                Just plot ->
-                                    let
-                                        existing =
-                                            Dict.get plot.id model.builtPlots
-                                    in
-                                    update
-                                        (OpenPlotBuilder
-                                            { plot = plot
-                                            , existingDoc = Maybe.map .doc existing
-                                            , existingBricks = Maybe.map .brickCount existing |> Maybe.withDefault 0
-                                            }
-                                        )
-                                        model
-
-                                Nothing ->
-                                    ( model, Cmd.none )
-
-                        Aboard ->
-                            ( model, Cmd.none )
+                    openNearbyPlotBuilder model
 
                 "KeyR" ->
                     update RestartCourse model
@@ -2030,6 +2035,152 @@ updateVoyage msg model =
             ( model, Cmd.none )
 
 
+openNearbyPlotBuilder : SailModel -> ( SailModel, Cmd SailMsg )
+openNearbyPlotBuilder model =
+    case model.landParty of
+        Ashore shore ->
+            case LandParty.nearbyPlot (List.concatMap .plots model.islandMeshes) shore of
+                Just plot ->
+                    let
+                        existing =
+                            Dict.get plot.id model.builtPlots
+                    in
+                    ( model
+                    , Task.perform OpenPlotBuilder
+                        (Task.succeed
+                            { plot = plot
+                            , existingDoc = Maybe.map .doc existing
+                            , existingBricks = Maybe.map .brickCount existing |> Maybe.withDefault 0
+                            }
+                        )
+                    )
+
+                Nothing ->
+                    ( model, Cmd.none )
+
+        Aboard ->
+            ( model, Cmd.none )
+
+
+applySailMsgs : List SailMsg -> SailModel -> ( SailModel, Cmd SailMsg )
+applySailMsgs msgs model =
+    List.foldl
+        (\m ( accModel, accCmd ) ->
+            let
+                ( nextModel, nextCmd ) =
+                    update m accModel
+            in
+            ( nextModel, Cmd.batch [ accCmd, nextCmd ] )
+        )
+        ( model, Cmd.none )
+        msgs
+
+
+handleGamepadInput : Gamepad.State -> Gamepad.Edges -> SailModel -> ( SailModel, Cmd SailMsg )
+handleGamepadInput padState edges model =
+    let
+        m0 =
+            { model | gamepad = padState }
+    in
+    if m0.graphics.lost then
+        if edges.back || (m0.showHelp && edges.b) then
+            update ToggleHelp m0
+
+        else
+            ( m0, Cmd.none )
+
+    else if m0.showHelp then
+        if edges.b || edges.back || edges.start then
+            update ToggleHelp m0
+
+        else
+            ( m0, Cmd.none )
+
+    else if m0.showRoomQr then
+        if edges.b || edges.back then
+            update ToggleRoomQr m0
+
+        else
+            ( m0, Cmd.none )
+
+    else if m0.tradeOpen then
+        if edges.a then
+            update ConfirmDefaultTrade m0
+
+        else if edges.b then
+            update CloseTrade m0
+
+        else
+            ( m0, Cmd.none )
+
+    else if Hull.wrecked m0.hull then
+        if edges.a || edges.start then
+            update RestartCourse m0
+
+        else if edges.back then
+            update ToggleHelp m0
+
+        else
+            ( m0, Cmd.none )
+
+    else if isAshore m0 then
+        if edges.y || edges.b then
+            update ReturnToShip m0
+
+        else if edges.a then
+            openNearbyPlotBuilder m0
+
+        else if edges.back || edges.start then
+            update ToggleHelp m0
+
+        else
+            ( m0, Cmd.none )
+
+    else
+        let
+            sailMsgs =
+                if edges.rb || edges.dpadUp then
+                    [ RaiseSail ]
+
+                else if edges.lb || edges.dpadDown then
+                    [ LowerSail ]
+
+                else
+                    []
+
+            fireMsgs =
+                if edges.rt || edges.x then
+                    [ FireCannons ]
+
+                else
+                    []
+
+            primaryMsgs =
+                if edges.b then
+                    [ DropAnchor ]
+
+                else if edges.y then
+                    [ LandParty ]
+
+                else if edges.a then
+                    if intactHarbourAt m0 /= Nothing then
+                        [ OpenTrade ]
+
+                    else if m0.anchored && LandParty.canLand (landingFacts m0) then
+                        [ LandParty ]
+
+                    else
+                        [ DropAnchor ]
+
+                else if edges.back || edges.start then
+                    [ ToggleHelp ]
+
+                else
+                    []
+        in
+        applySailMsgs (sailMsgs ++ fireMsgs ++ primaryMsgs) m0
+
+
 intactHarbourAt : SailModel -> Maybe Waypoint
 intactHarbourAt model =
     if model.anchored then
@@ -2217,8 +2368,8 @@ walkParty dt model =
                 Just g ->
                     reboard
                         (LandParty.step dt
-                            { forward = model.keyWalkForward || model.touchWalk
-                            , back = model.keyWalkBack
+                            { forward = model.keyWalkForward || model.touchWalk || Gamepad.walkForward model.gamepad
+                            , back = model.keyWalkBack || Gamepad.walkBackward model.gamepad
                             , turn = steerInput model
                             }
                             g
@@ -3439,7 +3590,7 @@ tick dt model =
                         err =
                             rawErr - 360.0 * toFloat (floor ((rawErr + 180.0) / 360.0))
                     in
-                    if abs err < 3.0 || model.touchLeft || model.touchRight || model.keyLeft || model.keyRight || model.anchored || (model.tilt.enabled && model.tiltSteer /= 0) then
+                    if abs err < 3.0 || model.touchLeft || model.touchRight || model.keyLeft || model.keyRight || abs (Gamepad.steer model.gamepad) > 0.01 || model.anchored || (model.tilt.enabled && model.tiltSteer /= 0) then
                         Nothing
 
                     else

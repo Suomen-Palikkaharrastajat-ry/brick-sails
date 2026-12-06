@@ -1038,6 +1038,13 @@ viewHelpModal language isMobile isOpen onClose =
                             [ FeatherIcons.home |> FeatherIcons.withSize 18 |> FeatherIcons.toHtml [ SA.class "text-amber-300 shrink-0", Attr.attribute "aria-hidden" "true" ]
                             , span [] [ text (T.plotBuildHelp language) ]
                             ]
+                       , div
+                            [ Attr.class "flex items-center gap-2 text-xs text-slate-300 bg-white/5 p-3 rounded-xl border border-white/10"
+                            , Attr.attribute "data-testid" "help-gamepad"
+                            ]
+                            [ FeatherIcons.sliders |> FeatherIcons.withSize 18 |> FeatherIcons.toHtml [ SA.class "text-sky-300 shrink-0", Attr.attribute "aria-hidden" "true" ]
+                            , span [] [ text (T.gamepadHelp language) ]
+                            ]
                        ]
                     ++ extraDesktopRows
                 )
