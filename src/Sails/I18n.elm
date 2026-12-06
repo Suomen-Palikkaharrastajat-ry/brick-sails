@@ -158,6 +158,7 @@ module Sails.I18n exposing
     , startRace
     , steerLabel
     , tapAnchorToMoorLabel
+    , thirdFramingLabel
     , tiltSailHelp
     , tiltToSteerLabel
     , title
@@ -1435,6 +1436,7 @@ allPhrases =
     , ( "hotSeatModeLabel", hotSeatModeLabel )
     , ( "playerOneLabel", playerOneLabel )
     , ( "playerTwoLabel", playerTwoLabel )
+    , ( "thirdFramingLabel", thirdFramingLabel )
     ]
 
 
@@ -2111,3 +2113,10 @@ playerOneLabel lang =
 playerTwoLabel : Language -> String
 playerTwoLabel lang =
     pick lang "Pelaaja 2" "Player 2"
+
+
+{-| Toggle label for situational rule-of-thirds camera framing (`first`/`last` third).
+-}
+thirdFramingLabel : Language -> String
+thirdFramingLabel lang =
+    pick lang "Kolmannesrajaus" "Rule-of-thirds framing"

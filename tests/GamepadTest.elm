@@ -188,6 +188,7 @@ shipyardViewOf m =
         , activeSlot = m.activeSlot
         , playerOneName = T.boatName m.language m.boat.name
         , playerTwoName = T.boatName m.language m.playerTwoBoat.name
+        , thirdFraming = m.thirdFraming
         , xboxConnected = Gamepad.isConnected m.gamepad
         , xboxFocus = Just m.shipyardFocus
         , actions =
@@ -214,6 +215,7 @@ shipyardViewOf m =
             , onToggleHelp = ToggleShipyardHelp
             , onSetPlayMode = SetPlayMode
             , onSelectPlayerSlot = SelectPlayerSlot
+            , onToggleThirdFraming = ToggleThirdFraming
             }
         }
 

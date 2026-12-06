@@ -9,7 +9,9 @@ module Sails.CameraRig exposing
     , knockShake
     , setCannonShotFocus
     , setShootFocus
+    , setThirdFraming
     , stepFollow
+    , stepFollowWithHint
     )
 
 {-| Camera placement for Brick Sails.
@@ -59,6 +61,10 @@ type alias Follow =
     , shootBearing : Float
     , shotAlong : Bool
     , side : Float
+    , thirdFraming : Bool
+    , thirdSide : Float
+    , thirdOffset : Float
+    , aspect : Float
     }
 
 
@@ -100,7 +106,34 @@ initFollow boat heading =
     , shootBearing = 0
     , shotAlong = False
     , side = 1
+    , thirdFraming = False
+    , thirdSide = 1
+    , thirdOffset = 0
+    , aspect = 16.0 / 9.0
     }
+
+
+{-| Enable or disable rule-of-thirds horizontal framing (`first`/`last` third
+based on current cannon/navigation/turn situation).
+-}
+setThirdFraming : Bool -> Follow -> Follow
+setThirdFraming enabled follow =
+    if enabled then
+        { follow
+            | thirdFraming = True
+            , thirdOffset =
+                if abs follow.thirdOffset < 0.01 then
+                    follow.thirdSide
+
+                else
+                    follow.thirdOffset
+        }
+
+    else
+        { follow
+            | thirdFraming = False
+            , thirdOffset = 0
+        }
 
 
 {-| Resting follow distance in metres, about one and a half boat lengths (a
@@ -262,6 +295,15 @@ the boat's speed in m/s.
 -}
 stepFollow : Float -> Float -> Vec3 -> Float -> Float -> Maybe Vec3 -> Follow -> Follow
 stepFollow dt aspect boat heading speed next follow =
+    stepFollowWithHint dt aspect boat heading speed next next follow
+
+
+{-| Advance the follow camera one frame with an optional world-space point of
+interest `framingHint` used by rule-of-thirds framing to place the subject in
+the first or last third of the viewport.
+-}
+stepFollowWithHint : Float -> Float -> Vec3 -> Float -> Float -> Maybe Vec3 -> Maybe Vec3 -> Follow -> Follow
+stepFollowWithHint dt aspect boat heading speed next framingHint follow =
     let
         b =
             Vec3.toRecord boat
@@ -366,6 +408,114 @@ stepFollow dt aspect boat heading speed next follow =
                     -1.0
                 )
                     * clamp 40.0 65.0 (abs shotRel)
+
+        nextBroadsideBias =
+            if follow.shootFocusTimer > 0 then
+                follow.broadsideBias + (shotBias - follow.broadsideBias) * min 1 (6.0 * dt)
+
+            else if abs follow.broadsideBias < 0.1 then
+                0
+
+            else
+                follow.broadsideBias * max 0 (1 - 2.5 * dt)
+
+        nextSide =
+            follow.side
+                + ((if nextBroadsideBias < 0 then
+                        -1
+
+                    else
+                        1
+                   )
+                    - follow.side
+                  )
+                * min 1 (3.0 * dt)
+
+        nextEyeRad =
+            degrees (newYaw + nextBroadsideBias + nextSide * sideDegrees)
+
+        rightVec =
+            vec3 -(cos nextEyeRad) 0 (sin nextEyeRad)
+
+        turnThirdSide =
+            if turnRate > 0.25 then
+                -1.0
+
+            else if turnRate < -0.25 then
+                1.0
+
+            else
+                follow.thirdSide
+
+        hintThirdSide =
+            case framingHint of
+                Just hintPos ->
+                    let
+                        hr =
+                            Vec3.toRecord hintPos
+
+                        hx =
+                            hr.x - b.x
+
+                        hz =
+                            hr.z - b.z
+
+                        hLen =
+                            sqrt (hx * hx + hz * hz)
+                    in
+                    if hLen > 2.0 then
+                        let
+                            relX =
+                                (hx * -(cos nextEyeRad) + hz * sin nextEyeRad) / hLen
+                        in
+                        if relX > 0.15 then
+                            1.0
+
+                        else if relX < -0.15 then
+                            -1.0
+
+                        else
+                            turnThirdSide
+
+                    else
+                        turnThirdSide
+
+                Nothing ->
+                    turnThirdSide
+
+        nextThirdSide =
+            if follow.shootFocusTimer > 0 then
+                let
+                    sr =
+                        degrees follow.shootBearing
+
+                    shotDir =
+                        vec3 (sin sr) 0 (cos sr)
+
+                    dotRight =
+                        Vec3.dot shotDir rightVec
+                in
+                if dotRight > 0.1 then
+                    1.0
+
+                else if dotRight < -0.1 then
+                    -1.0
+
+                else
+                    follow.thirdSide
+
+            else
+                hintThirdSide
+
+        targetThird =
+            if follow.thirdFraming then
+                nextThirdSide
+
+            else
+                0.0
+
+        nextThirdOffset =
+            follow.thirdOffset + (targetThird - follow.thirdOffset) * min 1 (2.8 * dt)
     in
     -- Rates as the racer's chase camera (distance 5, target 8.5 per second);
     -- yaw is slower than the racer's 9 so a tack or a buoy rounding swings
@@ -383,32 +533,16 @@ stepFollow dt aspect boat heading speed next follow =
         else
             follow.shake * max 0 (1 - shakeDecay * dt)
     , clock = follow.clock + dt
-    , broadsideBias =
-        if follow.shootFocusTimer > 0 then
-            follow.broadsideBias + (shotBias - follow.broadsideBias) * min 1 (6.0 * dt)
-
-        else if abs follow.broadsideBias < 0.1 then
-            0
-
-        else
-            follow.broadsideBias * max 0 (1 - 2.5 * dt)
+    , broadsideBias = nextBroadsideBias
     , shootFocusTimer =
         max 0 (follow.shootFocusTimer - dt)
     , shootBearing = follow.shootBearing
     , shotAlong = follow.shotAlong
-    , side =
-        -- Eases between the two sides, so a shot to port does not swing the
-        -- view 36 degrees in one frame when its bias crosses zero.
-        follow.side
-            + ((if follow.broadsideBias < 0 then
-                    -1
-
-                else
-                    1
-               )
-                - follow.side
-              )
-            * min 1 (3.0 * dt)
+    , side = nextSide
+    , thirdFraming = follow.thirdFraming
+    , thirdSide = nextThirdSide
+    , thirdOffset = nextThirdOffset
+    , aspect = max 0.3 aspect
     }
 
 
@@ -472,7 +606,32 @@ followView follow =
 
         target =
             vec3 (f.x + sin yawRad * ahead + cos yawRad * lead) lookHeight (f.z + cos yawRad * ahead - sin yawRad * lead)
+
+        baseEye =
+            vec3 (f.x - sin eyeRad * back) (lookHeight + up) (f.z - cos eyeRad * back)
+
+        baseTarget =
+            Vec3.add target jitter
     in
-    { eye = vec3 (f.x - sin eyeRad * back) (lookHeight + up) (f.z - cos eyeRad * back)
-    , target = Vec3.add target jitter
-    }
+    if abs follow.thirdOffset > 0.0001 then
+        let
+            screenRight =
+                vec3 -(cos eyeRad) 0 (sin eyeRad)
+
+            halfWidth =
+                follow.distance * tan (degrees 22.5) * follow.aspect
+
+            shift =
+                follow.thirdOffset * (1.0 / 3.0) * halfWidth
+
+            lateral =
+                Vec3.scale shift screenRight
+        in
+        { eye = Vec3.add baseEye lateral
+        , target = Vec3.add baseTarget lateral
+        }
+
+    else
+        { eye = baseEye
+        , target = baseTarget
+        }

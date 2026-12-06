@@ -60,6 +60,7 @@ type ShipyardFocus
     | FocusMode2P
     | FocusSlotP1
     | FocusSlotP2
+    | FocusThirdFraming
     | FocusMute
     | FocusHelp
 
@@ -88,6 +89,7 @@ type alias ShipyardActions msg =
     , onToggleHelp : msg
     , onSetPlayMode : PlayMode -> msg
     , onSelectPlayerSlot : PlayerSlot -> msg
+    , onToggleThirdFraming : msg
     }
 
 
@@ -138,6 +140,7 @@ viewShipyard :
     , activeSlot : PlayerSlot
     , playerOneName : String
     , playerTwoName : String
+    , thirdFraming : Bool
     , xboxConnected : Bool
     , xboxFocus : Maybe ShipyardFocus
     , actions : ShipyardActions msg
@@ -787,6 +790,7 @@ viewCrew :
         | language : Language
         , roomCode : String
         , playMode : PlayMode
+        , thirdFraming : Bool
         , xboxConnected : Bool
         , xboxFocus : Maybe ShipyardFocus
         , actions : ShipyardActions msg
@@ -884,18 +888,45 @@ viewCrew cfg =
                     , scanRoomButton language actions.onScanRoomCode
                     , iconButton (actions.onJoinMultiplayer roomCode) (T.joinRace language) FeatherIcons.logIn
                     ]
+                , span [ Attr.class "w-px h-8 bg-white/15 mx-1", Attr.attribute "aria-hidden" "true" ] []
+                , button
+                    ([ Attr.type_ "button"
+                     , onClick actions.onToggleThirdFraming
+                     , Attr.title (T.thirdFramingLabel language)
+                     , Attr.attribute "aria-label" (T.thirdFramingLabel language)
+                     , Attr.attribute "aria-pressed"
+                        (if cfg.thirdFraming then
+                            "true"
+
+                         else
+                            "false"
+                        )
+                     , Attr.attribute "data-testid" "third-framing-toggle"
+                     , Attr.class
+                        ("w-11 h-11 shrink-0 flex items-center justify-center rounded-xl border cursor-pointer transition-colors "
+                            ++ (if cfg.thirdFraming then
+                                    "bg-brand-yellow text-brand border-brand-yellow"
+
+                                else
+                                    "bg-slate-900/80 text-white border-slate-400/30 hover:border-white/50"
+                               )
+                        )
+                     ]
+                        ++ focusAttrs (isFocusedTarget cfg FocusThirdFraming)
+                    )
+                    [ MenuIcons.ruleOfThirds |> FeatherIcons.withSize 20 |> FeatherIcons.toHtml [ Attr.attribute "aria-hidden" "true" ] ]
                 ]
-            , viewCrewStatusRow language cfg.playMode roomCode
+            , viewCrewStatusRow language cfg.playMode cfg.thirdFraming roomCode
             ]
         ]
 
 
 {-| A written description of the chosen gameplay combination under the crew controls.
 -}
-viewCrewStatusRow : Language -> PlayMode -> String -> Html msg
-viewCrewStatusRow language playMode roomCode =
+viewCrewStatusRow : Language -> PlayMode -> Bool -> String -> Html msg
+viewCrewStatusRow language playMode thirdFraming roomCode =
     let
-        desc =
+        baseDesc =
             if not (String.isEmpty (String.trim roomCode)) then
                 case language of
                     I18n.Fi ->
@@ -919,6 +950,13 @@ viewCrewStatusRow language playMode roomCode =
 
                     I18n.En ->
                         "Solo voyage (1 player) • Host room for multiplayer"
+
+        desc =
+            if thirdFraming then
+                baseDesc ++ " • " ++ T.thirdFramingLabel language
+
+            else
+                baseDesc
     in
     div
         [ Attr.class "flex items-center justify-end gap-1.5 pt-1 w-full"

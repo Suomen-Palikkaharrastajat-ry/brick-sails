@@ -300,6 +300,7 @@ shipyardView helpOpen =
         , activeSlot = Shipyard.SlotPlayer1
         , playerOneName = "Sloop"
         , playerTwoName = "Cutter"
+        , thirdFraming = False
         , xboxConnected = False
         , xboxFocus = Nothing
         , actions =
@@ -326,6 +327,7 @@ shipyardView helpOpen =
             , onToggleHelp = Help
             , onSetPlayMode = \_ -> Other
             , onSelectPlayerSlot = \_ -> Other
+            , onToggleThirdFraming = Other
             }
         }
 

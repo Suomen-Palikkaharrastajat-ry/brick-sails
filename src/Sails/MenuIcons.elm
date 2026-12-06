@@ -1,6 +1,7 @@
 module Sails.MenuIcons exposing
     ( biome
     , difficulty
+    , ruleOfThirds
     , season
     , weather
     )
@@ -111,6 +112,19 @@ difficulty setting =
         , path "M3 21h18"
         , path needle
         , Svg.circle [ SA.cx "12", SA.cy "17", SA.r "1", SA.fill "currentColor" ] []
+        ]
+
+
+{-| Viewport frame with vertical rule-of-thirds guides and a subject marker
+on the first-third line for the dynamic framing toggle.
+-}
+ruleOfThirds : Icon
+ruleOfThirds =
+    FeatherIcons.customIcon
+        [ Svg.rect [ SA.x "3", SA.y "5", SA.width "18", SA.height "14", SA.rx "2" ] []
+        , path "M9 5v14"
+        , path "M15 5v14"
+        , Svg.circle [ SA.cx "9", SA.cy "12", SA.r "1.75", SA.fill "currentColor" ] []
         ]
 
 

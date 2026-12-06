@@ -164,6 +164,7 @@ type alias Model =
     , playMode : Shipyard.PlayMode
     , activeSlot : Shipyard.PlayerSlot
     , playerTwoBoat : Boat
+    , thirdFraming : Bool
     , shipyardFocus : Shipyard.ShipyardFocus
     , shipyardTime : Float
     , shipyardMotionPaused : Bool
@@ -219,6 +220,7 @@ type Msg
     | ToggleShipyardHelp
     | SetPlayMode Shipyard.PlayMode
     | SelectPlayerSlot Shipyard.PlayerSlot
+    | ToggleThirdFraming
     | ViewportResized { width : Int, height : Int }
     | SailMessage Sail.SailMsg
     | PartFetched String (Result Http.Error String)
@@ -302,6 +304,7 @@ init flags =
             , playMode = Shipyard.SoloPlay
             , activeSlot = Shipyard.SlotPlayer1
             , playerTwoBoat = List.drop 1 Boats.all |> List.head |> Maybe.withDefault Boats.default
+            , thirdFraming = False
             , shipyardFocus = Shipyard.FocusSail
             , shipyardTime = 0
             , shipyardMotionPaused = flags.reducedMotion
@@ -1214,6 +1217,9 @@ update msg model =
         SelectPlayerSlot slot ->
             ( { model | activeSlot = slot }, Cmd.none )
 
+        ToggleThirdFraming ->
+            ( { model | thirdFraming = not model.thirdFraming }, Cmd.none )
+
         ViewportResized dims ->
             let
                 sized =
@@ -1493,7 +1499,7 @@ handleGamepadUpdate raw model =
                                         []
                                    )
                                 ++ [ Shipyard.FocusBiome, Shipyard.FocusSeason, Shipyard.FocusWeather, Shipyard.FocusDifficulty ]
-                                ++ [ Shipyard.FocusMode1P, Shipyard.FocusMode2P ]
+                                ++ [ Shipyard.FocusMode1P, Shipyard.FocusMode2P, Shipyard.FocusThirdFraming ]
                                 ++ [ Shipyard.FocusMute, Shipyard.FocusHelp ]
 
                         moveFocus dir =
@@ -1568,6 +1574,9 @@ handleGamepadUpdate raw model =
 
                                 Shipyard.FocusSlotP2 ->
                                     update (SelectPlayerSlot Shipyard.SlotPlayer2) m1
+
+                                Shipyard.FocusThirdFraming ->
+                                    update ToggleThirdFraming m1
 
                                 Shipyard.FocusMute ->
                                     update ToggleMute m1
@@ -1913,12 +1922,14 @@ attachHotSeat model sail =
     let
         p1Synced =
             Sail.setGamepad (Gamepad.state model.gamepad) sail
+                |> Sail.setThirdFraming model.thirdFraming
     in
     if model.playMode == Shipyard.HotSeatTwoPlayer then
         p1Synced
             |> Sail.enableHotSeat model.playerTwoBoat
             |> Sail.setGamepad2 (Gamepad.state model.gamepad2)
             |> Sail.setCannons2 (Dict.get model.playerTwoBoat.name model.meshes |> Maybe.map .cannons |> Maybe.withDefault [])
+            |> Sail.setThirdFraming model.thirdFraming
 
     else
         p1Synced
@@ -2285,6 +2296,7 @@ view model =
                 , activeSlot = model.activeSlot
                 , playerOneName = SailsI18n.boatName model.language model.boat.name
                 , playerTwoName = SailsI18n.boatName model.language model.playerTwoBoat.name
+                , thirdFraming = model.thirdFraming
                 , xboxConnected = Gamepad.isConnected model.gamepad
                 , xboxFocus = Just model.shipyardFocus
                 , actions =
@@ -2311,5 +2323,6 @@ view model =
                     , onToggleHelp = ToggleShipyardHelp
                     , onSetPlayMode = SetPlayMode
                     , onSelectPlayerSlot = SelectPlayerSlot
+                    , onToggleThirdFraming = ToggleThirdFraming
                     }
                 }

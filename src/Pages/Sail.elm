@@ -20,6 +20,7 @@ module Pages.Sail exposing
     , setQuality
     , setSafeMode
     , setShareBase
+    , setThirdFraming
     , stepDownQuality
     , subscriptions
     , update
@@ -252,6 +253,7 @@ type alias SailModel =
     , builtPlots : Dict String BuiltPlot
     , quality : QualityTier
     , frameMonitor : Quality.FrameMonitor
+    , thirdFraming : Bool
     , player2 : Maybe PlayerTwo
     }
 
@@ -668,6 +670,7 @@ initSailWith cachedIslands language boat baseCourse audioMuted maybeMulti tilt w
             , detected = Nothing
             }
     , frameMonitor = Quality.initMonitor
+    , thirdFraming = False
     , player2 = Nothing
     }
 
@@ -1050,6 +1053,18 @@ setGamepad2 pad model =
     { model | player2 = Maybe.map (\p2 -> { p2 | gamepad = pad }) model.player2 }
 
 
+{-| Enable or disable rule-of-thirds camera framing (`first`/`last` third) for
+both Player 1 and any Player 2 split-screen follow camera.
+-}
+setThirdFraming : Bool -> SailModel -> SailModel
+setThirdFraming enabled model =
+    { model
+        | thirdFraming = enabled
+        , follow = CameraRig.setThirdFraming enabled model.follow
+        , player2 = Maybe.map (\p2 -> { p2 | follow = CameraRig.setThirdFraming enabled p2.follow }) model.player2
+    }
+
+
 {-| Update Player 2's built cannon muzzle list once its ship mesh settles.
 -}
 setCannons2 : List Muzzle -> SailModel -> SailModel
@@ -1080,6 +1095,7 @@ enableHotSeat p2Boat model =
 
         p2Follow =
             CameraRig.initFollow p2State.position p2State.heading
+                |> CameraRig.setThirdFraming model.thirdFraming
 
         existingPad =
             model.player2 |> Maybe.map .gamepad |> Maybe.withDefault Gamepad.empty
@@ -1278,6 +1294,91 @@ isP2Ashore p2 =
 
         Aboard ->
             False
+
+
+{-| Pick the most relevant world point-of-interest near `boatState` / `party` for
+rule-of-thirds camera framing (`first`/`last` third): ashore bands, island X
+marks, boat or plots on foot; hostile pirates/ghost ship, next unvisited harbour
+buoy, or nearby islands at sea.
+-}
+framingInterestFor : SailModel -> Party -> Maybe LandParty.Band -> SailingState -> Maybe Vec3
+framingInterestFor model party maybeBand boatState =
+    let
+        nearestWithin : Float -> Vec3 -> List Vec3 -> Maybe Vec3
+        nearestWithin maxDist origin points =
+            points
+                |> List.map (\pt -> ( Vec3.distance origin pt, pt ))
+                |> List.filter (\( d, _ ) -> d <= maxDist)
+                |> List.sortBy Tuple.first
+                |> List.head
+                |> Maybe.map Tuple.second
+    in
+    case party of
+        Ashore shore ->
+            let
+                bandTargets =
+                    maybeBand
+                        |> Maybe.map .pirates
+                        |> Maybe.withDefault []
+
+                treasureTargets =
+                    model.landTreasures
+                        |> List.filter (\t -> t.island == shore.island && not (List.member t.id model.progress.landFound))
+                        |> List.map .position
+
+                plotTargets =
+                    model.islandMeshes
+                        |> List.concatMap .plots
+                        |> List.filter (\p -> p.island == shore.island)
+                        |> List.map (\p -> vec3 p.spot.x p.spot.y p.spot.z)
+            in
+            case nearestWithin 160.0 shore.position bandTargets of
+                Just pt ->
+                    Just pt
+
+                Nothing ->
+                    case nearestWithin 200.0 shore.position treasureTargets of
+                        Just pt ->
+                            Just pt
+
+                        Nothing ->
+                            if shore.stage == Returning then
+                                Just boatState.position
+
+                            else
+                                nearestWithin 160.0 shore.position plotTargets
+
+        Aboard ->
+            let
+                foeTargets =
+                    (afloatPirates model |> List.map (Tuple.second >> .position))
+                        ++ (if GhostShip.canTarget model.ghostShip then
+                                [ model.ghostShip.state.position ]
+
+                            else
+                                []
+                           )
+
+                unvisitedHarbours =
+                    model.course.waypoints
+                        |> List.filter (\wp -> not (List.member wp.index model.progress.harboursVisited))
+                        |> List.map .position
+
+                islandCenters =
+                    model.course.islands
+                        |> List.map (\isl -> vec3 isl.x 0 isl.z)
+            in
+            case nearestWithin 95.0 boatState.position foeTargets of
+                Just pt ->
+                    Just pt
+
+                Nothing ->
+                    case nearestWithin 1200.0 boatState.position unvisitedHarbours of
+                        Just pt ->
+                            Just pt
+
+                        Nothing ->
+                            nearestWithin 120.0 boatState.position islandCenters
 
 
 p2LandingFacts : SailModel -> PlayerTwo -> LandParty.LandingFacts
@@ -2731,6 +2832,7 @@ updateVoyage msg model =
                 fresh =
                     initSailWith cachedMeshes model.language model.boat model.course model.audioMuted model.multiplayer model.tilt model.viewportWidth model.viewportHeight
                         |> setMusicMuted model.musicMuted
+                        |> setThirdFraming model.thirdFraming
 
                 baseRestart =
                     { fresh
@@ -4856,14 +4958,21 @@ tick dt model =
         boarded =
             isAshore model && landParty == Aboard
 
+        p1FramingHint =
+            if model.thirdFraming then
+                framingInterestFor model landParty band state
+
+            else
+                Nothing
+
         -- Ashore, the camera follows the party instead of the ship.
         follow =
             (case landParty of
                 Ashore shore ->
-                    CameraRig.stepFollow dt aspect shore.position shore.heading shore.speed Nothing model.follow
+                    CameraRig.stepFollowWithHint dt aspect shore.position shore.heading shore.speed Nothing p1FramingHint model.follow
 
                 Aboard ->
-                    CameraRig.stepFollow dt aspect state.position state.heading state.speed Nothing model.follow
+                    CameraRig.stepFollowWithHint dt aspect state.position state.heading state.speed Nothing p1FramingHint model.follow
             )
                 |> CameraRig.jolt shake
 
@@ -5002,13 +5111,20 @@ tick dt model =
                                     0
                                   )
 
+                        p2FramingHint =
+                            if model.thirdFraming then
+                                framingInterestFor model p2Land.landParty p2Land.band pm.state
+
+                            else
+                                Nothing
+
                         p2Follow =
                             (case p2Land.landParty of
                                 Ashore shore ->
-                                    CameraRig.stepFollow dt aspect shore.position shore.heading shore.speed Nothing p2.follow
+                                    CameraRig.stepFollowWithHint dt aspect shore.position shore.heading shore.speed Nothing p2FramingHint p2.follow
 
                                 Aboard ->
-                                    CameraRig.stepFollow dt aspect pm.state.position pm.state.heading pm.state.speed Nothing p2.follow
+                                    CameraRig.stepFollowWithHint dt aspect pm.state.position pm.state.heading pm.state.speed Nothing p2FramingHint p2.follow
                             )
                                 |> CameraRig.jolt p2Shake
 
