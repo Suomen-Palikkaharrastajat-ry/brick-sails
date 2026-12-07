@@ -105,6 +105,10 @@ viewShipyardWithSaved m hasSavedGame =
         , playerTwoName = T.boatName m.language p2Boat.name
         , fourthFraming = m.fourthFraming
         , pvpShooting = m.pvpShooting
+        , dynamicSplit = m.dynamicSplit
+        , unsinkableHull = m.unsinkableHull
+        , freeBuilding = m.freeBuilding
+        , musicMuted = m.musicMuted
         , isFullscreen = m.isFullscreen
         , xboxConnected = Gamepad.isConnected m.gamepad
         , xboxFocus = Just m.shipyardFocus
@@ -133,6 +137,10 @@ viewShipyardWithSaved m hasSavedGame =
             , onSelectPlayerSlot = SelectPlayerSlot
             , onToggleFourthFraming = ToggleFourthFraming
             , onTogglePvpShooting = TogglePvpShooting
+            , onToggleDynamicSplit = ToggleDynamicSplit
+            , onToggleUnsinkableHull = ToggleUnsinkableHull
+            , onToggleFreeBuilding = ToggleFreeBuilding
+            , onToggleMusic = Main.ToggleMusic
             , onToggleFullscreen = ToggleFullscreen
             }
         }
@@ -178,10 +186,30 @@ suite =
                                 |> Query.has
                                     [ Selector.attribute (Attr.attribute "data-testid" "fourth-framing-toggle")
                                     , Selector.attribute (Attr.attribute "data-testid" "pvp-shooting-toggle")
+                                    , Selector.attribute (Attr.attribute "data-testid" "dynamic-split-toggle")
+                                    , Selector.attribute (Attr.attribute "data-testid" "unsinkable-hull-toggle")
+                                    , Selector.attribute (Attr.attribute "data-testid" "free-building-toggle")
+                                    , Selector.attribute (Attr.attribute "data-testid" "music-toggle")
                                     ]
                         , \_ ->
                             disconnectedQuery
                                 |> Query.find [ Selector.attribute (Attr.attribute "data-testid" "pvp-shooting-toggle") ]
+                                |> Query.has [ Selector.attribute (Attr.attribute "aria-pressed" "true") ]
+                        , \_ ->
+                            disconnectedQuery
+                                |> Query.find [ Selector.attribute (Attr.attribute "data-testid" "dynamic-split-toggle") ]
+                                |> Query.has [ Selector.attribute (Attr.attribute "aria-pressed" "true") ]
+                        , \_ ->
+                            disconnectedQuery
+                                |> Query.find [ Selector.attribute (Attr.attribute "data-testid" "unsinkable-hull-toggle") ]
+                                |> Query.has [ Selector.attribute (Attr.attribute "aria-pressed" "false") ]
+                        , \_ ->
+                            disconnectedQuery
+                                |> Query.find [ Selector.attribute (Attr.attribute "data-testid" "free-building-toggle") ]
+                                |> Query.has [ Selector.attribute (Attr.attribute "aria-pressed" "false") ]
+                        , \_ ->
+                            disconnectedQuery
+                                |> Query.find [ Selector.attribute (Attr.attribute "data-testid" "music-toggle") ]
                                 |> Query.has [ Selector.attribute (Attr.attribute "aria-pressed" "true") ]
                         , \_ ->
                             disconnectedQuery
@@ -775,6 +803,150 @@ suite =
                         , \_ -> Expect.notEqual Cmd.none hostCmd2
                         , \_ -> Expect.equal m0.viewMode mHosted8.viewMode
                         , \_ -> Expect.notEqual Cmd.none hostCmd8
+                        ]
+                        ()
+            ]
+        , describe "Dynamic vs always split, Unsinkable Hull, Free Island Building & Music toggles"
+            [ test "disabling dynamicSplit keeps 2-player hot-seat side-by-side split even at close proximity" <|
+                \_ ->
+                    let
+                        m0 =
+                            Tuple.first (Main.init flags)
+                                |> (\m -> Tuple.first (Main.update ToggleDynamicSplit m))
+                                |> (\m -> Tuple.first (Main.update (SetPlayMode HotSeatTwoPlayer) m))
+                                |> (\m -> Tuple.first (Main.update StartSailing m))
+
+                        afterStep =
+                            Main.update (SailMessage (Tick 20)) m0 |> Tuple.first
+
+                        qShell =
+                            Query.fromHtml (Main.view afterStep)
+                    in
+                    Expect.all
+                        [ \_ -> Expect.equal False m0.dynamicSplit
+                        , \_ -> Expect.equal (Just False) (Maybe.map .hotSeatMerged m0.sailModel)
+                        , \_ -> Expect.equal (Just False) (Maybe.map .hotSeatMerged afterStep.sailModel)
+                        , \_ -> qShell |> Query.has [ Selector.attribute (Attr.attribute "data-testid" "hotseat-split-viewports") ]
+                        ]
+                        ()
+            , test "Unsinkable Hull keeps both P1 and P2 afloat despite repeated fatal cannonball hits" <|
+                \_ ->
+                    let
+                        base =
+                            Sail.initSail En Boats.default Archipelago.defaultCourse True Nothing { available = False, enabled = False } 1280 720
+                                |> Sail.enableHotSeat Boats.default
+                                |> Sail.setUnsinkableHull True
+
+                        p1State =
+                            base.state
+
+                        p2State =
+                            base.player2 |> Maybe.map .state |> Maybe.withDefault p1State
+
+                        placed =
+                            { base
+                                | pirates = []
+                                , state = { p1State | position = vec3 0 0 0, speed = 0 }
+                                , player2 =
+                                    Maybe.map
+                                        (\p2 -> { p2 | state = { p2State | position = vec3 20 0 0, speed = 0 } })
+                                        base.player2
+                            }
+
+                        fatalVolley m =
+                            let
+                                p1Hit =
+                                    { id = 301, position = vec3 0 0.5 0, velocity = vec3 0 -1 0, age = 0.2, sourceSlot = Pirates.shipSlot 0 }
+
+                                p2Hit =
+                                    { id = 302, position = vec3 20 0.5 0, velocity = vec3 0 -1 0, age = 0.2, sourceSlot = Pirates.shipSlot 1 }
+                            in
+                            Tuple.first (Sail.update (Tick 20) { m | cannonballs = [ p1Hit, p2Hit ] })
+
+                        afterManyHits =
+                            List.foldl (\_ acc -> fatalVolley acc) placed (List.range 1 12)
+                    in
+                    Expect.all
+                        [ \_ -> Expect.equal False (Hull.wrecked afterManyHits.hull)
+                        , \_ -> Expect.atLeast 10.0 afterManyHits.hull.health
+                        , \_ -> Expect.equal (Just False) (Maybe.map (.hull >> Hull.wrecked) afterManyHits.player2)
+                        , \_ -> Expect.atLeast 10.0 (afterManyHits.player2 |> Maybe.map (.hull >> .health) |> Maybe.withDefault 0)
+                        ]
+                        ()
+            , test "Free Island Building lets a player build on a plot with 0 coins and finishes without spending coins" <|
+                \_ ->
+                    let
+                        m0 =
+                            Tuple.first (Main.init flags)
+                                |> (\m -> Tuple.first (Main.update ToggleFreeBuilding m))
+                                |> (\m -> Tuple.first (Main.update StartSailing m))
+                    in
+                    case m0.sailModel of
+                        Nothing ->
+                            Expect.fail "expected sailModel"
+
+                        Just s0 ->
+                            case List.concatMap .plots s0.islandMeshes of
+                                plotA :: _ ->
+                                    let
+                                        prog =
+                                            s0.progress
+
+                                        zeroCoinsModel =
+                                            { m0 | sailModel = Just { s0 | progress = { prog | coins = 0 }, pirates = [] } }
+
+                                        ( opened, _ ) =
+                                            Main.update
+                                                (SailMessage
+                                                    (OpenPlotBuilder
+                                                        { plot = plotA
+                                                        , existingDoc = Nothing
+                                                        , existingBricks = 0
+                                                        }
+                                                    )
+                                                )
+                                                zeroCoinsModel
+
+                                        ( added, _ ) =
+                                            Main.update (BuildMsg (Build.AddPart "3001.dat")) opened
+
+                                        badgeHasFree =
+                                            Query.fromHtml (Main.view added)
+                                                |> Query.find [ Selector.attribute (Attr.attribute "data-testid" "plot-coins-badge") ]
+                                                |> Query.has [ Selector.text (T.freeBuildingLabel En) ]
+
+                                        ( finished, _ ) =
+                                            Main.update (BuildMsg Build.Finish) added
+                                    in
+                                    Expect.all
+                                        [ \_ -> Expect.equal True m0.freeBuilding
+                                        , \_ -> Expect.equal True (opened.builder /= Nothing)
+                                        , \_ -> Expect.equal (Just 1) (Maybe.map Build.netCost added.builder)
+                                        , \_ -> badgeHasFree
+                                        , \_ -> Expect.equal Nothing finished.builder
+                                        , \_ -> Expect.equal (Just True) (Maybe.map (\sm -> Dict.member plotA.id sm.builtPlots) finished.sailModel)
+                                        , \_ -> Expect.equal (Just 0) (Maybe.map (.progress >> .coins) finished.sailModel)
+                                        ]
+                                        ()
+
+                                _ ->
+                                    Expect.fail "expected at least one buildable island plot"
+            , test "Sea Shanty Music toggle updates musicMuted and music-toggle aria-pressed in Settings" <|
+                \_ ->
+                    let
+                        m0 =
+                            Tuple.first (Main.init flags)
+
+                        ( mMuted, _ ) =
+                            Main.update Main.ToggleMusic m0
+                    in
+                    Expect.all
+                        [ \_ -> Expect.equal False m0.musicMuted
+                        , \_ -> Expect.equal True mMuted.musicMuted
+                        , \_ ->
+                            Query.fromHtml (viewShipyardOf mMuted)
+                                |> Query.find [ Selector.attribute (Attr.attribute "data-testid" "music-toggle") ]
+                                |> Query.has [ Selector.attribute (Attr.attribute "aria-pressed" "false") ]
                         ]
                         ()
             ]

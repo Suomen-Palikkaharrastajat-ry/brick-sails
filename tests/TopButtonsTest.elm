@@ -302,6 +302,10 @@ shipyardView helpOpen =
         , playerTwoName = "Sloop"
         , fourthFraming = False
         , pvpShooting = True
+        , dynamicSplit = True
+        , unsinkableHull = False
+        , freeBuilding = False
+        , musicMuted = False
         , isFullscreen = False
         , xboxConnected = False
         , xboxFocus = Nothing
@@ -330,6 +334,10 @@ shipyardView helpOpen =
             , onSelectPlayerSlot = \_ -> Other
             , onToggleFourthFraming = Other
             , onTogglePvpShooting = Other
+            , onToggleDynamicSplit = Other
+            , onToggleUnsinkableHull = Other
+            , onToggleFreeBuilding = Other
+            , onToggleMusic = Other
             , onToggleFullscreen = Other
             }
         }

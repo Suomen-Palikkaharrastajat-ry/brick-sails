@@ -85,6 +85,10 @@ type ShipyardFocus
     | FocusSlotP2
     | FocusFourthFraming
     | FocusPvpShooting
+    | FocusDynamicSplit
+    | FocusUnsinkableHull
+    | FocusFreeBuilding
+    | FocusMusic
     | FocusFullscreen
     | FocusMute
     | FocusHelp
@@ -115,6 +119,10 @@ type alias ShipyardActions msg =
     , onSelectPlayerSlot : PlayerSlot -> msg
     , onToggleFourthFraming : msg
     , onTogglePvpShooting : msg
+    , onToggleDynamicSplit : msg
+    , onToggleUnsinkableHull : msg
+    , onToggleFreeBuilding : msg
+    , onToggleMusic : msg
     , onToggleFullscreen : msg
     }
 
@@ -168,6 +176,10 @@ viewShipyard :
     , playerTwoName : String
     , fourthFraming : Bool
     , pvpShooting : Bool
+    , dynamicSplit : Bool
+    , unsinkableHull : Bool
+    , freeBuilding : Bool
+    , musicMuted : Bool
     , isFullscreen : Bool
     , xboxConnected : Bool
     , xboxFocus : Maybe ShipyardFocus
@@ -1223,14 +1235,19 @@ viewCrewVisual language playMode roomCode =
 
 
 {-| Configuration panel next to World and Crew: rule-of-fourths camera framing,
-player-vs-player (P2P) shooting toggle, and, when a gamepad is connected, a
-fullscreen toggle button.
+player-vs-player (P2P) shooting, dynamic vs. always-split hot-seat screen,
+unsinkable hull (kid/explorer mode), free island building, sea shanty music,
+and, when a gamepad is connected, a fullscreen toggle button.
 -}
 viewConfigSection :
     { a
         | language : Language
         , fourthFraming : Bool
         , pvpShooting : Bool
+        , dynamicSplit : Bool
+        , unsinkableHull : Bool
+        , freeBuilding : Bool
+        , musicMuted : Bool
         , isFullscreen : Bool
         , xboxConnected : Bool
         , xboxFocus : Maybe ShipyardFocus
@@ -1259,6 +1276,23 @@ viewConfigSection cfg =
             else
                 FeatherIcons.maximize2
 
+        splitLabel =
+            if cfg.dynamicSplit then
+                T.dynamicSplitLabel language
+
+            else
+                T.alwaysSplitLabel language
+
+        musicLabel =
+            T.musicLabel language cfg.musicMuted
+
+        musicIcon =
+            if cfg.musicMuted then
+                MenuIcons.musicOff
+
+            else
+                FeatherIcons.music
+
         framingStatus =
             if cfg.fourthFraming then
                 T.fourthFramingLabel language
@@ -1273,16 +1307,57 @@ viewConfigSection cfg =
             else
                 T.pvpShootingOffLabel language
 
-        statusText =
-            framingStatus
-                ++ " • "
-                ++ pvpStatus
-                ++ (if cfg.xboxConnected && cfg.isFullscreen then
-                        " • " ++ T.fullscreenLabel language
+        statusParts =
+            [ framingStatus, pvpStatus, splitLabel ]
+                ++ (if cfg.unsinkableHull then
+                        [ T.unsinkableHullLabel language ]
 
                     else
-                        ""
+                        []
                    )
+                ++ (if cfg.freeBuilding then
+                        [ T.freeBuildingLabel language ]
+
+                    else
+                        []
+                   )
+                ++ (if cfg.xboxConnected && cfg.isFullscreen then
+                        [ T.fullscreenLabel language ]
+
+                    else
+                        []
+                   )
+
+        statusText =
+            String.join " • " statusParts
+
+        configToggle testId msg label active icon target =
+            button
+                ([ Attr.type_ "button"
+                 , onClick msg
+                 , Attr.title label
+                 , Attr.attribute "aria-label" label
+                 , Attr.attribute "aria-pressed"
+                    (if active then
+                        "true"
+
+                     else
+                        "false"
+                    )
+                 , Attr.attribute "data-testid" testId
+                 , Attr.class
+                    ("w-11 h-11 shrink-0 flex items-center justify-center rounded-xl border cursor-pointer transition-colors "
+                        ++ (if active then
+                                "bg-brand-yellow text-brand border-brand-yellow"
+
+                            else
+                                "bg-slate-900/80 text-white border-slate-400/30 hover:border-white/50"
+                           )
+                    )
+                 ]
+                    ++ focusAttrs (isFocusedTarget cfg target)
+                )
+                [ icon |> FeatherIcons.withSize 20 |> FeatherIcons.toHtml [ Attr.attribute "aria-hidden" "true" ] ]
     in
     section
         [ Attr.attribute "aria-label" (T.configHeading language)
@@ -1303,85 +1378,14 @@ viewConfigSection cfg =
         , div
             [ Attr.class "flex-1 flex flex-col justify-between gap-2 min-w-0" ]
             [ div [ Attr.class "flex flex-wrap items-center gap-2", Attr.attribute "data-testid" "config-controls-row" ]
-                [ button
-                    ([ Attr.type_ "button"
-                     , onClick actions.onToggleFourthFraming
-                     , Attr.title (T.fourthFramingLabel language)
-                     , Attr.attribute "aria-label" (T.fourthFramingLabel language)
-                     , Attr.attribute "aria-pressed"
-                        (if cfg.fourthFraming then
-                            "true"
-
-                         else
-                            "false"
-                        )
-                     , Attr.attribute "data-testid" "fourth-framing-toggle"
-                     , Attr.class
-                        ("w-11 h-11 shrink-0 flex items-center justify-center rounded-xl border cursor-pointer transition-colors "
-                            ++ (if cfg.fourthFraming then
-                                    "bg-brand-yellow text-brand border-brand-yellow"
-
-                                else
-                                    "bg-slate-900/80 text-white border-slate-400/30 hover:border-white/50"
-                               )
-                        )
-                     ]
-                        ++ focusAttrs (isFocusedTarget cfg FocusFourthFraming)
-                    )
-                    [ MenuIcons.ruleOfFourths |> FeatherIcons.withSize 20 |> FeatherIcons.toHtml [ Attr.attribute "aria-hidden" "true" ] ]
-                , button
-                    ([ Attr.type_ "button"
-                     , onClick actions.onTogglePvpShooting
-                     , Attr.title (T.pvpShootingLabel language)
-                     , Attr.attribute "aria-label" (T.pvpShootingLabel language)
-                     , Attr.attribute "aria-pressed"
-                        (if cfg.pvpShooting then
-                            "true"
-
-                         else
-                            "false"
-                        )
-                     , Attr.attribute "data-testid" "pvp-shooting-toggle"
-                     , Attr.class
-                        ("w-11 h-11 shrink-0 flex items-center justify-center rounded-xl border cursor-pointer transition-colors "
-                            ++ (if cfg.pvpShooting then
-                                    "bg-brand-yellow text-brand border-brand-yellow"
-
-                                else
-                                    "bg-slate-900/80 text-white border-slate-400/30 hover:border-white/50"
-                               )
-                        )
-                     ]
-                        ++ focusAttrs (isFocusedTarget cfg FocusPvpShooting)
-                    )
-                    [ MenuIcons.pvpShooting |> FeatherIcons.withSize 20 |> FeatherIcons.toHtml [ Attr.attribute "aria-hidden" "true" ] ]
+                [ configToggle "fourth-framing-toggle" actions.onToggleFourthFraming (T.fourthFramingLabel language) cfg.fourthFraming MenuIcons.ruleOfFourths FocusFourthFraming
+                , configToggle "pvp-shooting-toggle" actions.onTogglePvpShooting (T.pvpShootingLabel language) cfg.pvpShooting MenuIcons.pvpShooting FocusPvpShooting
+                , configToggle "dynamic-split-toggle" actions.onToggleDynamicSplit splitLabel cfg.dynamicSplit MenuIcons.dynamicSplit FocusDynamicSplit
+                , configToggle "unsinkable-hull-toggle" actions.onToggleUnsinkableHull (T.unsinkableHullLabel language) cfg.unsinkableHull MenuIcons.unsinkableHull FocusUnsinkableHull
+                , configToggle "free-building-toggle" actions.onToggleFreeBuilding (T.freeBuildingLabel language) cfg.freeBuilding MenuIcons.freeBuilding FocusFreeBuilding
+                , configToggle "music-toggle" actions.onToggleMusic musicLabel (not cfg.musicMuted) musicIcon FocusMusic
                 , if cfg.xboxConnected then
-                    button
-                        ([ Attr.type_ "button"
-                         , onClick actions.onToggleFullscreen
-                         , Attr.title fsLabel
-                         , Attr.attribute "aria-label" fsLabel
-                         , Attr.attribute "aria-pressed"
-                            (if cfg.isFullscreen then
-                                "true"
-
-                             else
-                                "false"
-                            )
-                         , Attr.attribute "data-testid" "fullscreen-toggle"
-                         , Attr.class
-                            ("w-11 h-11 shrink-0 flex items-center justify-center rounded-xl border cursor-pointer transition-colors "
-                                ++ (if cfg.isFullscreen then
-                                        "bg-brand-yellow text-brand border-brand-yellow"
-
-                                    else
-                                        "bg-slate-900/80 text-white border-slate-400/30 hover:border-white/50"
-                                   )
-                            )
-                         ]
-                            ++ focusAttrs (isFocusedTarget cfg FocusFullscreen)
-                        )
-                        [ fsIcon |> FeatherIcons.withSize 20 |> FeatherIcons.toHtml [ Attr.attribute "aria-hidden" "true" ] ]
+                    configToggle "fullscreen-toggle" actions.onToggleFullscreen fsLabel cfg.isFullscreen fsIcon FocusFullscreen
 
                   else
                     text ""

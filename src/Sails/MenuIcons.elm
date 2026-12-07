@@ -1,9 +1,13 @@
 module Sails.MenuIcons exposing
     ( biome
     , difficulty
+    , dynamicSplit
+    , freeBuilding
+    , musicOff
     , pvpShooting
     , ruleOfFourths
     , season
+    , unsinkableHull
     , weather
     )
 
@@ -143,6 +147,57 @@ pvpShooting =
         , path "M5 14l4 4"
         , path "M7 17l-3 3"
         , path "M3 19l2 2"
+        ]
+
+
+{-| Split viewport frame with center divider and opposing arrows for
+toggling dynamic vs. always-split hot-seat viewports.
+-}
+dynamicSplit : Icon
+dynamicSplit =
+    FeatherIcons.customIcon
+        [ Svg.rect [ SA.x "2", SA.y "5", SA.width "20", SA.height "14", SA.rx "2" ] []
+        , path "M12 5v14"
+        , path "M9 10l-2 2 2 2"
+        , path "M15 10l2 2-2 2"
+        ]
+
+
+{-| Shield with checkmark icon for toggling Unsinkable Hull (kid / explorer
+mode).
+-}
+unsinkableHull : Icon
+unsinkableHull =
+    FeatherIcons.customIcon
+        [ path "M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"
+        , path "M9 12l2 2 4-4"
+        ]
+
+
+{-| Studded LEGO brick with a plus sparkle for toggling Free Island Building
+(unlimited coin budget).
+-}
+freeBuilding : Icon
+freeBuilding =
+    FeatherIcons.customIcon
+        [ Svg.rect [ SA.x "3", SA.y "11", SA.width "18", SA.height "9", SA.rx "1.5" ] []
+        , path "M7 11V8.5h4V11"
+        , path "M13 11V8.5h4V11"
+        , path "M12 2v4"
+        , path "M10 4h4"
+        ]
+
+
+{-| Feather's music note with a diagonal slash, matching `FeatherIcons.volumeX`
+when sea shanty music is muted.
+-}
+musicOff : Icon
+musicOff =
+    FeatherIcons.customIcon
+        [ path "M9 18V5l12-2v13"
+        , Svg.circle [ SA.cx "6", SA.cy "18", SA.r "3" ] []
+        , Svg.circle [ SA.cx "18", SA.cy "16", SA.r "3" ] []
+        , Svg.line [ SA.x1 "2", SA.y1 "2", SA.x2 "22", SA.y2 "22" ] []
         ]
 
 

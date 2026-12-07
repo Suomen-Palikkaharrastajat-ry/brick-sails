@@ -190,6 +190,10 @@ shipyardViewOf m =
         , playerTwoName = T.boatName m.language (Maybe.withDefault m.boat m.playerTwoBoat).name
         , fourthFraming = m.fourthFraming
         , pvpShooting = m.pvpShooting
+        , dynamicSplit = m.dynamicSplit
+        , unsinkableHull = m.unsinkableHull
+        , freeBuilding = m.freeBuilding
+        , musicMuted = m.musicMuted
         , isFullscreen = m.isFullscreen
         , xboxConnected = Gamepad.isConnected m.gamepad
         , xboxFocus = Just m.shipyardFocus
@@ -218,6 +222,10 @@ shipyardViewOf m =
             , onSelectPlayerSlot = SelectPlayerSlot
             , onToggleFourthFraming = ToggleFourthFraming
             , onTogglePvpShooting = TogglePvpShooting
+            , onToggleDynamicSplit = ToggleDynamicSplit
+            , onToggleUnsinkableHull = ToggleUnsinkableHull
+            , onToggleFreeBuilding = ToggleFreeBuilding
+            , onToggleMusic = Main.ToggleMusic
             , onToggleFullscreen = ToggleFullscreen
             }
         }

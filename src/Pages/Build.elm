@@ -27,6 +27,7 @@ module Pages.Build exposing
     , receiveGeometryFlattenFailed
     , receiveGeometryFlattened
     , resize
+    , setFreeBuilding
     , setHistory
     , setLanguage
     , setPlotBudget
@@ -248,6 +249,7 @@ type alias Model =
     , drawerCursor : Int
     , awaitingFlatten : Bool
     , newFlattenCount : Int
+    , freeBuilding : Bool
     }
 
 
@@ -431,6 +433,7 @@ initWithMode config mode base doc =
             , drawerCursor = 0
             , awaitingFlatten = False
             , newFlattenCount = 0
+            , freeBuilding = False
             }
 
         ( sized, sizeCmd ) =
@@ -578,6 +581,13 @@ setPlotBudget coins model =
 
         ShipMode _ ->
             model
+
+
+{-| Enable or disable Free Island Building (skip coin budget checks in `PlotMode`).
+-}
+setFreeBuilding : Bool -> Model -> Model
+setFreeBuilding enabled model =
+    { model | freeBuilding = enabled }
 
 
 {-| Whether this builder instance currently has an outstanding geometry flatten request.
@@ -1429,7 +1439,7 @@ openDecoded decoded model =
     in
     case model.mode of
         PlotMode plot ->
-            if Editor.brickCount decoded.document - plot.existingBricks > plot.budgetCoins then
+            if not model.freeBuilding && (Editor.brickCount decoded.document - plot.existingBricks > plot.budgetCoins) then
                 ( { model | pasteError = Just (budgetExceededText model.language plot) }, Cmd.none )
 
             else
@@ -1516,7 +1526,7 @@ overBudgetNotice : Model -> Document -> Maybe String
 overBudgetNotice model doc =
     case model.mode of
         PlotMode plot ->
-            if Editor.brickCount doc - plot.existingBricks > plot.budgetCoins then
+            if not model.freeBuilding && (Editor.brickCount doc - plot.existingBricks > plot.budgetCoins) then
                 Just (budgetExceededText model.language plot)
 
             else
@@ -1661,7 +1671,7 @@ runStudio guarded step model =
                             afterCost =
                                 Editor.brickCount (Core.getDocument studio) - plot.existingBricks
                         in
-                        if afterCost > plot.budgetCoins && afterCost > beforeCost then
+                        if not model.freeBuilding && afterCost > plot.budgetCoins && afterCost > beforeCost then
                             Just (budgetExceededText model.language plot)
 
                         else
@@ -2140,9 +2150,13 @@ topBar model =
                             netCost model
 
                         badgeText =
-                            tr lang
-                                ("Coins: " ++ String.fromInt cost ++ " / " ++ String.fromInt plot.budgetCoins ++ " (1 brick = 1 coin)")
-                                ("Kolikot: " ++ String.fromInt cost ++ " / " ++ String.fromInt plot.budgetCoins ++ " (1 palikka = 1 kolikko)")
+                            if model.freeBuilding then
+                                T.freeBuildingLabel lang
+
+                            else
+                                tr lang
+                                    ("Coins: " ++ String.fromInt cost ++ " / " ++ String.fromInt plot.budgetCoins ++ " (1 brick = 1 coin)")
+                                    ("Kolikot: " ++ String.fromInt cost ++ " / " ++ String.fromInt plot.budgetCoins ++ " (1 palikka = 1 kolikko)")
                     in
                     [ div
                         [ Attr.attribute "data-testid" "plot-coins-badge"

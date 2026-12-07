@@ -18,6 +18,7 @@ module Pages.Sail exposing
     , setBuildingFlags
     , setCannons2
     , setDifficulty
+    , setDynamicSplit
     , setFourthFraming
     , setGamepad
     , setGamepad2
@@ -26,6 +27,7 @@ module Pages.Sail exposing
     , setQuality
     , setSafeMode
     , setShareBase
+    , setUnsinkableHull
     , stepDownQuality
     , subscriptions
     , update
@@ -263,6 +265,8 @@ type alias SailModel =
     , frameMonitor : Quality.FrameMonitor
     , fourthFraming : Bool
     , pvpShooting : Bool
+    , dynamicSplit : Bool
+    , unsinkableHull : Bool
     , player2 : Maybe PlayerTwo
     , hotSeatMerged : Bool
     , sharedFollow : Follow
@@ -706,6 +710,8 @@ initSailWith cachedIslands language boat baseCourse audioMuted maybeMulti tilt w
     , frameMonitor = Quality.initMonitor
     , fourthFraming = False
     , pvpShooting = True
+    , dynamicSplit = True
+    , unsinkableHull = False
     , player2 = Nothing
     , hotSeatMerged = False
     , sharedFollow = follow
@@ -1111,6 +1117,25 @@ setPvpShooting enabled model =
     { model | pvpShooting = enabled }
 
 
+{-| Enable or disable automatic proximity merge/split of 2-player hot-seat
+viewports (`False` forces side-by-side split viewports at all distances).
+-}
+setDynamicSplit : Bool -> SailModel -> SailModel
+setDynamicSplit enabled model =
+    { model
+        | dynamicSplit = enabled
+        , hotSeatMerged = model.hotSeatMerged && enabled
+    }
+
+
+{-| Enable or disable Unsinkable Hull (kid / explorer mode): prevents ship
+damage from ever dropping to a shipwreck.
+-}
+setUnsinkableHull : Bool -> SailModel -> SailModel
+setUnsinkableHull enabled model =
+    { model | unsinkableHull = enabled }
+
+
 {-| Update Player 2's built cannon muzzle list once its ship mesh settles.
 -}
 setCannons2 : List Muzzle -> SailModel -> SailModel
@@ -1190,7 +1215,7 @@ enableHotSeat p2Boat model =
             model.player2 |> Maybe.map .cannons |> Maybe.withDefault []
     in
     { model
-        | hotSeatMerged = True
+        | hotSeatMerged = model.dynamicSplit
         , sharedFollow = CameraRig.initFollow midStart model.state.heading
         , player2 =
             Just
@@ -2980,6 +3005,8 @@ updateVoyage msg model =
                         |> setMusicMuted model.musicMuted
                         |> setFourthFraming model.fourthFraming
                         |> setPvpShooting model.pvpShooting
+                        |> setDynamicSplit model.dynamicSplit
+                        |> setUnsinkableHull model.unsinkableHull
 
                 baseRestart =
                     { fresh
@@ -4044,6 +4071,13 @@ tick dt model =
                 _ ->
                     Nothing
 
+        clampUnsinkable h =
+            if model.unsinkableHull && h.health < 10.0 then
+                { h | health = 10.0 }
+
+            else
+                h
+
         p2Hull =
             case ( model.player2, p2MotionMaybe ) of
                 ( Just p2, Just pm ) ->
@@ -4061,6 +4095,7 @@ tick dt model =
                         , roughSea = pm.roughSea
                         }
                         p2.hull
+                        |> clampUnsinkable
 
                 _ ->
                     Hull.fresh
@@ -4083,6 +4118,7 @@ tick dt model =
                 , roughSea = roughSea
                 }
                 model.hull
+                |> clampUnsinkable
 
         justWrecked =
             Hull.wrecked hull && not wreckedBefore
@@ -5346,7 +5382,8 @@ tick dt model =
         hotSeatForceSplit =
             case model.player2 of
                 Just p2 ->
-                    model.p1Building
+                    not model.dynamicSplit
+                        || model.p1Building
                         || model.p2Building
                         || model.tradeOpen
                         || p2.tradeOpen
@@ -6187,7 +6224,8 @@ viewRaceWithBuilders model callbacks maybeRoom builders =
                             builders.p1Builder /= Nothing || builders.p2Builder /= Nothing || model.p1Building || model.p2Building
 
                         showMerged =
-                            model.hotSeatMerged
+                            model.dynamicSplit
+                                && model.hotSeatMerged
                                 && not hasActiveBuilder
                                 && not model.tradeOpen
                                 && not p2.tradeOpen
@@ -6354,7 +6392,7 @@ viewRaceWithBuilders model callbacks maybeRoom builders =
     div
         [ Attr.class
             ("is-racing fixed inset-0 overflow-hidden bg-brand select-none font-sans"
-                ++ (if model.player2 /= Nothing && not (model.hotSeatMerged && builders.p1Builder == Nothing && builders.p2Builder == Nothing && not model.p1Building && not model.p2Building) then
+                ++ (if model.player2 /= Nothing && not (model.dynamicSplit && model.hotSeatMerged && builders.p1Builder == Nothing && builders.p2Builder == Nothing && not model.p1Building && not model.p2Building) then
                         if isWide then
                             " flex flex-row"
 
@@ -6368,7 +6406,7 @@ viewRaceWithBuilders model callbacks maybeRoom builders =
         , Attr.attribute "data-testid"
             (case model.player2 of
                 Just p2 ->
-                    if model.hotSeatMerged && builders.p1Builder == Nothing && builders.p2Builder == Nothing && not model.p1Building && not model.p2Building && not model.tradeOpen && not p2.tradeOpen && not model.showHelp && (Hull.wrecked model.hull == Hull.wrecked p2.hull) then
+                    if model.dynamicSplit && model.hotSeatMerged && builders.p1Builder == Nothing && builders.p2Builder == Nothing && not model.p1Building && not model.p2Building && not model.tradeOpen && not p2.tradeOpen && not model.showHelp && (Hull.wrecked model.hull == Hull.wrecked p2.hull) then
                         "hotseat-merged-shell"
 
                     else

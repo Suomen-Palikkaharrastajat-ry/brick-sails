@@ -168,6 +168,9 @@ type alias Model =
     , playerTwoBoat : Maybe Boat
     , fourthFraming : Bool
     , pvpShooting : Bool
+    , dynamicSplit : Bool
+    , unsinkableHull : Bool
+    , freeBuilding : Bool
     , isFullscreen : Bool
     , shipyardFocus : Shipyard.ShipyardFocus
     , shipyardTime : Float
@@ -229,6 +232,9 @@ type Msg
     | SelectPlayerSlot Shipyard.PlayerSlot
     | ToggleFourthFraming
     | TogglePvpShooting
+    | ToggleDynamicSplit
+    | ToggleUnsinkableHull
+    | ToggleFreeBuilding
     | ToggleFullscreen
     | FullscreenChanged Bool
     | ViewportResized { width : Int, height : Int }
@@ -320,6 +326,9 @@ init flags =
             , playerTwoBoat = Nothing
             , fourthFraming = False
             , pvpShooting = True
+            , dynamicSplit = True
+            , unsinkableHull = False
+            , freeBuilding = False
             , isFullscreen = False
             , shipyardFocus = Shipyard.FocusSail
             , shipyardTime = 0
@@ -515,6 +524,8 @@ newSail room model =
                 |> Sail.setDifficulty model.difficulty
                 |> Sail.setSafeMode model.safeMode
                 |> Sail.setPvpShooting model.pvpShooting
+                |> Sail.setDynamicSplit model.dynamicSplit
+                |> Sail.setUnsinkableHull model.unsinkableHull
     in
     case ( model.safeMode, model.quality ) of
         ( False, Just tier ) ->
@@ -1289,6 +1300,15 @@ update msg model =
         TogglePvpShooting ->
             ( { model | pvpShooting = not model.pvpShooting }, Cmd.none )
 
+        ToggleDynamicSplit ->
+            ( { model | dynamicSplit = not model.dynamicSplit }, Cmd.none )
+
+        ToggleUnsinkableHull ->
+            ( { model | unsinkableHull = not model.unsinkableHull }, Cmd.none )
+
+        ToggleFreeBuilding ->
+            ( { model | freeBuilding = not model.freeBuilding }, Cmd.none )
+
         ToggleFullscreen ->
             ( model, GamePorts.toggleFullscreen () )
 
@@ -1464,7 +1484,16 @@ update msg model =
                                     }
                                     req.existingDoc
                         in
-                        ( { model | builder = Just (Build.setShareBase model.baseUrl (Build.setHistory model.plotHistory build)), loadError = Nothing }
+                        ( { model
+                            | builder =
+                                Just
+                                    (build
+                                        |> Build.setHistory model.plotHistory
+                                        |> Build.setShareBase model.baseUrl
+                                        |> Build.setFreeBuilding model.freeBuilding
+                                    )
+                            , loadError = Nothing
+                          }
                         , Cmd.map BuildMsg buildCmd
                         )
 
@@ -1745,7 +1774,17 @@ handleGamepadUpdate raw model =
                                         []
                                    )
                                 ++ [ Shipyard.FocusBiome, Shipyard.FocusSeason, Shipyard.FocusWeather, Shipyard.FocusDifficulty ]
-                                ++ [ Shipyard.FocusMode1P, Shipyard.FocusMode2P, Shipyard.FocusModeOnline2P, Shipyard.FocusModeOnline8P, Shipyard.FocusFourthFraming, Shipyard.FocusPvpShooting ]
+                                ++ [ Shipyard.FocusMode1P
+                                   , Shipyard.FocusMode2P
+                                   , Shipyard.FocusModeOnline2P
+                                   , Shipyard.FocusModeOnline8P
+                                   , Shipyard.FocusFourthFraming
+                                   , Shipyard.FocusPvpShooting
+                                   , Shipyard.FocusDynamicSplit
+                                   , Shipyard.FocusUnsinkableHull
+                                   , Shipyard.FocusFreeBuilding
+                                   , Shipyard.FocusMusic
+                                   ]
                                 ++ (if xbox1 then
                                         [ Shipyard.FocusFullscreen ]
 
@@ -1838,6 +1877,18 @@ handleGamepadUpdate raw model =
 
                                 Shipyard.FocusPvpShooting ->
                                     update TogglePvpShooting m1
+
+                                Shipyard.FocusDynamicSplit ->
+                                    update ToggleDynamicSplit m1
+
+                                Shipyard.FocusUnsinkableHull ->
+                                    update ToggleUnsinkableHull m1
+
+                                Shipyard.FocusFreeBuilding ->
+                                    update ToggleFreeBuilding m1
+
+                                Shipyard.FocusMusic ->
+                                    update ToggleMusic m1
 
                                 Shipyard.FocusFullscreen ->
                                     update ToggleFullscreen m1
@@ -2138,7 +2189,11 @@ applyBuilderOutcome nextBuild buildCmd outcome model =
                                             Editor.brickCount doc
 
                                         deltaCost =
-                                            brickCount - plotCfg.existingBricks
+                                            if withHistory.freeBuilding then
+                                                0
+
+                                            else
+                                                brickCount - plotCfg.existingBricks
 
                                         ldraw =
                                             Writer.writeDocument doc
@@ -2251,6 +2306,7 @@ openSplitPlotBuilder slot req sModel model =
                     |> Build.setHistory model.plotHistory
                     |> Build.setShareBase model.baseUrl
                     |> Build.setXboxConnected (Gamepad.isConnected pad)
+                    |> Build.setFreeBuilding model.freeBuilding
 
             ( newFlattens, cleared ) =
                 Build.consumeNewFlattens configured
@@ -2332,7 +2388,11 @@ applyPlotBuilderOutcome slot nextBuild buildCmd outcome model =
                                     Editor.brickCount doc
 
                                 deltaCost =
-                                    brickCount - plotCfg.existingBricks
+                                    if baseModel.freeBuilding then
+                                        0
+
+                                    else
+                                        brickCount - plotCfg.existingBricks
 
                                 ldraw =
                                     Writer.writeDocument doc
@@ -2905,6 +2965,10 @@ view model =
                 , playerTwoName = SailsI18n.boatName model.language p2Boat.name
                 , fourthFraming = model.fourthFraming
                 , pvpShooting = model.pvpShooting
+                , dynamicSplit = model.dynamicSplit
+                , unsinkableHull = model.unsinkableHull
+                , freeBuilding = model.freeBuilding
+                , musicMuted = model.musicMuted
                 , isFullscreen = model.isFullscreen
                 , xboxConnected = Gamepad.isConnected model.gamepad
                 , xboxFocus = Just model.shipyardFocus
@@ -2933,6 +2997,10 @@ view model =
                     , onSelectPlayerSlot = SelectPlayerSlot
                     , onToggleFourthFraming = ToggleFourthFraming
                     , onTogglePvpShooting = TogglePvpShooting
+                    , onToggleDynamicSplit = ToggleDynamicSplit
+                    , onToggleUnsinkableHull = ToggleUnsinkableHull
+                    , onToggleFreeBuilding = ToggleFreeBuilding
+                    , onToggleMusic = ToggleMusic
                     , onToggleFullscreen = ToggleFullscreen
                     }
                 }

@@ -1,6 +1,7 @@
 module Sails.I18n exposing
     ( Lang
     , allPhrases
+    , alwaysSplitLabel
     , anchorDroppedToast
     , anchorWeighedToast
     , backToBoats
@@ -48,6 +49,7 @@ module Sails.I18n exposing
     , difficultyLabel
     , difficultyName
     , dropAnchor
+    , dynamicSplitLabel
     , editSeed
     , editShipButton
     , exitFullscreenLabel
@@ -61,6 +63,7 @@ module Sails.I18n exposing
     , fireTitle
     , fourthFramingLabel
     , fourthFramingOffLabel
+    , freeBuildingLabel
     , fromFlag
     , fullscreenLabel
     , gamepadHelp
@@ -180,6 +183,7 @@ module Sails.I18n exposing
     , treasureStat
     , treasureToast
     , turnLabel
+    , unsinkableHullLabel
     , walkButton
     , walkKeysHelp
     , weatherName
@@ -1241,6 +1245,10 @@ allPhrases =
     , ( "plotBusyToast", plotBusyToast )
     , ( "pvpShootingLabel", pvpShootingLabel )
     , ( "pvpShootingOffLabel", pvpShootingOffLabel )
+    , ( "dynamicSplitLabel", dynamicSplitLabel )
+    , ( "alwaysSplitLabel", alwaysSplitLabel )
+    , ( "unsinkableHullLabel", unsinkableHullLabel )
+    , ( "freeBuildingLabel", freeBuildingLabel )
     , ( "loadingBricks", \l -> loadingBricks l 1 2 )
     , ( "muteLabel muted", \l -> muteLabel l True )
     , ( "muteLabel unmuted", \l -> muteLabel l False )
@@ -2188,3 +2196,31 @@ pvpShootingLabel lang =
 pvpShootingOffLabel : Language -> String
 pvpShootingOffLabel lang =
     pick lang "Yhteistyö (ei P2P-ammuntaa)" "Co-op (no PvP shooting)"
+
+
+{-| Toggle label when 2-player hot-seat proximity merge/split is enabled.
+-}
+dynamicSplitLabel : Language -> String
+dynamicSplitLabel lang =
+    pick lang "Dynaaminen jaettu ruutu" "Dynamic split screen"
+
+
+{-| Status label when 2-player hot-seat screens are always split.
+-}
+alwaysSplitLabel : Language -> String
+alwaysSplitLabel lang =
+    pick lang "Aina jaettu ruutu" "Always split screen"
+
+
+{-| Toggle label for unsinkable hull (kid / explorer mode).
+-}
+unsinkableHullLabel : Language -> String
+unsinkableHullLabel lang =
+    pick lang "Uppoamaton runko" "Unsinkable hull"
+
+
+{-| Toggle label and badge copy for free island plot building (unlimited brick budget).
+-}
+freeBuildingLabel : Language -> String
+freeBuildingLabel lang =
+    pick lang "Vapaa rakentaminen" "Free building"
