@@ -42,6 +42,7 @@ module Sails.I18n exposing
     , crewHeading
     , crewHeadline
     , crewTimeLabel
+    , crewVisualLabel
     , crewWaiting
     , deleteSavedGame
     , difficultyLabel
@@ -1370,6 +1371,7 @@ allPhrases =
     , ( "restoreBuildLabel", \l -> restoreBuildLabel l "Sloop Hull" )
     , ( "removeBuildLabel", \l -> removeBuildLabel l "Sloop Hull" )
     , ( "crewHeading", crewHeading )
+    , ( "crewVisualLabel", crewVisualLabel )
     , ( "byChance", byChance )
     , ( "editSeed", editSeed )
     , ( "groupLockedLabel", groupLockedLabel )
@@ -2161,3 +2163,10 @@ thirdFramingOffLabel lang =
 plotBusyToast : Language -> String
 plotBusyToast lang =
     pick lang "Toinen pelaaja rakentaa tällä tontilla" "Other player is building on this plot"
+
+
+{-| Accessible label for the Crew mode visualization SVG on the Shipyard screen.
+-}
+crewVisualLabel : Language -> String
+crewVisualLabel lang =
+    pick lang "Miehistöasetusten esikatselu" "Crew mode preview"

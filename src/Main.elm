@@ -573,6 +573,40 @@ matchingSnapshot model =
             Nothing
 
 
+{-| Start a local (1P solo or 2P hot-seat) voyage, resuming a pending snapshot if
+one matches the active course.
+-}
+startLocalVoyage : Model -> ( Model, Cmd Msg )
+startLocalVoyage model =
+    case matchingSnapshot model of
+        Just snapshot ->
+            let
+                ( nextModel, restored0, plotCmd ) =
+                    Sail.restoreSnapshot snapshot (newSail Nothing model)
+                        |> compileBuiltPlots model
+
+                restored =
+                    attachHotSeat nextModel restored0
+            in
+            ( { nextModel
+                | viewMode = ViewSailing
+                , sailModel = Just { restored | toast = Just ( SailsI18n.resumedVoyageToast model.language, 4 ) }
+                , pendingSnapshot = Nothing
+                , voyageSavedAt = Just restored.simTime
+              }
+            , Cmd.batch [ GamePorts.calibrateTilt (), Ports.clearVoyageSnapshot (), plotCmd ]
+            )
+
+        Nothing ->
+            ( { model
+                | viewMode = ViewSailing
+                , sailModel = Just (attachHotSeat model (newSail Nothing model))
+                , voyageSavedAt = Nothing
+              }
+            , GamePorts.calibrateTilt ()
+            )
+
+
 {-| The voyage time (seconds) between two saved snapshots.
 -}
 voyageSaveInterval : Float
@@ -977,37 +1011,18 @@ update msg model =
                     ( model, Ports.clearVoyageSnapshot () )
 
         StartSailing ->
-            case matchingSnapshot model of
-                Just snapshot ->
-                    -- Resume once: the snapshot is dropped from the model and
-                    -- from storage, so a second crash cannot resume it again.
-                    -- The next save comes a full interval later, from the
-                    -- resumed clock.
-                    let
-                        ( nextModel, restored0, plotCmd ) =
-                            Sail.restoreSnapshot snapshot (newSail Nothing model)
-                                |> compileBuiltPlots model
+            case model.playMode of
+                Shipyard.OnlineTwoPlayer ->
+                    update (StartHostMultiplayer Multiplayer.TwoPlayers) model
 
-                        restored =
-                            attachHotSeat nextModel restored0
-                    in
-                    ( { nextModel
-                        | viewMode = ViewSailing
-                        , sailModel = Just { restored | toast = Just ( SailsI18n.resumedVoyageToast model.language, 4 ) }
-                        , pendingSnapshot = Nothing
-                        , voyageSavedAt = Just restored.simTime
-                      }
-                    , Cmd.batch [ GamePorts.calibrateTilt (), Ports.clearVoyageSnapshot (), plotCmd ]
-                    )
+                Shipyard.OnlineGridSession ->
+                    update (StartHostMultiplayer Multiplayer.GridSession) model
 
-                Nothing ->
-                    ( { model
-                        | viewMode = ViewSailing
-                        , sailModel = Just (attachHotSeat model (newSail Nothing model))
-                        , voyageSavedAt = Nothing
-                      }
-                    , GamePorts.calibrateTilt ()
-                    )
+                Shipyard.SoloPlay ->
+                    startLocalVoyage model
+
+                Shipyard.HotSeatTwoPlayer ->
+                    startLocalVoyage model
 
         StartHostMultiplayer mode ->
             ( model
@@ -1368,6 +1383,12 @@ update msg model =
                         Shipyard.SoloPlay ->
                             ( model, Cmd.none )
 
+                        Shipyard.OnlineTwoPlayer ->
+                            ( model, Cmd.none )
+
+                        Shipyard.OnlineGridSession ->
+                            ( model, Cmd.none )
+
         BuildMsg buildMsg ->
             case model.builder of
                 Just build ->
@@ -1716,7 +1737,7 @@ handleGamepadUpdate raw model =
                                         []
                                    )
                                 ++ [ Shipyard.FocusBiome, Shipyard.FocusSeason, Shipyard.FocusWeather, Shipyard.FocusDifficulty ]
-                                ++ [ Shipyard.FocusMode1P, Shipyard.FocusMode2P, Shipyard.FocusThirdFraming ]
+                                ++ [ Shipyard.FocusMode1P, Shipyard.FocusMode2P, Shipyard.FocusModeOnline2P, Shipyard.FocusModeOnline8P, Shipyard.FocusThirdFraming ]
                                 ++ (if xbox1 then
                                         [ Shipyard.FocusFullscreen ]
 
@@ -1760,7 +1781,7 @@ handleGamepadUpdate raw model =
                                             ( m, Cmd.none )
 
                         startOrContinue m =
-                            if m.savedGame /= Nothing then
+                            if m.savedGame /= Nothing && not (Shipyard.isOnlineMode m.playMode) then
                                 update ContinueSavedGame m
 
                             else
@@ -1791,6 +1812,12 @@ handleGamepadUpdate raw model =
 
                                 Shipyard.FocusMode2P ->
                                     update (SetPlayMode Shipyard.HotSeatTwoPlayer) m1
+
+                                Shipyard.FocusModeOnline2P ->
+                                    update (SetPlayMode Shipyard.OnlineTwoPlayer) m1
+
+                                Shipyard.FocusModeOnline8P ->
+                                    update (SetPlayMode Shipyard.OnlineGridSession) m1
 
                                 Shipyard.FocusSlotP1 ->
                                     update (SelectPlayerSlot Shipyard.SlotPlayer1) m1
@@ -2873,7 +2900,6 @@ view model =
                     { onStartSailing = StartSailing
                     , onContinueSavedGame = ContinueSavedGame
                     , onDeleteSavedGame = DeleteSavedGame
-                    , onStartHostMultiplayer = StartHostMultiplayer
                     , onJoinMultiplayer = JoinMultiplayer
                     , onRoomCodeChanged = RoomCodeChanged
                     , onScanRoomCode = ScanRoomCode

@@ -196,7 +196,6 @@ shipyardViewOf m =
             { onStartSailing = StartSailing
             , onContinueSavedGame = ContinueSavedGame
             , onDeleteSavedGame = DeleteSavedGame
-            , onStartHostMultiplayer = StartHostMultiplayer
             , onJoinMultiplayer = JoinMultiplayer
             , onRoomCodeChanged = RoomCodeChanged
             , onScanRoomCode = ScanRoomCode

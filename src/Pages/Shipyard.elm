@@ -3,6 +3,7 @@ module Pages.Shipyard exposing
     , PlayerSlot(..)
     , ShipyardActions
     , ShipyardFocus(..)
+    , isOnlineMode
     , sailButtonId
     , seedInputId
     , viewShipyard
@@ -13,16 +14,15 @@ the boat bobbing on the water with its name and loading state, the two main
 buttons (build or edit your own ship, set sail), a track randomization section
 (three icons for biome, season and weather that each step through their values on click, then a gauge for how
 hostile the sea is (`Sails.Difficulty`) that steps through its four settings,
-with the right-aligned map code + seed and copy button below), and online
-play as icon buttons (host a room of two or eight, or join one by code).
-Every player sails on their own screen.
+with a nautical chart visualization and copyable map seed below), and crew mode
+toggles (solo, hot-seat split screen, 2-player online room, or 8-player online
+fleet) with a visual preview and room-join row.
 -}
 
 import Component.Navbar as Navbar
 import DesignTokens.Colors as Brand
 import FeatherIcons
 import Game.MapParams as MapParams exposing (Biome, Pick(..), Season, Selection, WeatherKind)
-import Game.Multiplayer as Multiplayer exposing (SessionMode(..))
 import Game.XboxHints as XboxHints exposing (Button(..))
 import Html exposing (Html, button, div, input, p, section, span, text)
 import Html.Attributes as Attr
@@ -36,12 +36,33 @@ import Sails.MenuIcons as MenuIcons
 import Sails.Render as Render
 import Sails.ShipMesh exposing (ShipMesh)
 import Sails.Types exposing (Boat, Course)
+import Svg exposing (Svg)
 import Svg.Attributes as SA
 
 
 type PlayMode
     = SoloPlay
     | HotSeatTwoPlayer
+    | OnlineTwoPlayer
+    | OnlineGridSession
+
+
+{-| Whether the selected Crew `PlayMode` hosts an online multiplayer room.
+-}
+isOnlineMode : PlayMode -> Bool
+isOnlineMode mode =
+    case mode of
+        OnlineTwoPlayer ->
+            True
+
+        OnlineGridSession ->
+            True
+
+        SoloPlay ->
+            False
+
+        HotSeatTwoPlayer ->
+            False
 
 
 type PlayerSlot
@@ -58,6 +79,8 @@ type ShipyardFocus
     | FocusDifficulty
     | FocusMode1P
     | FocusMode2P
+    | FocusModeOnline2P
+    | FocusModeOnline8P
     | FocusSlotP1
     | FocusSlotP2
     | FocusThirdFraming
@@ -70,7 +93,6 @@ type alias ShipyardActions msg =
     { onStartSailing : msg
     , onContinueSavedGame : msg
     , onDeleteSavedGame : msg
-    , onStartHostMultiplayer : SessionMode -> msg
     , onJoinMultiplayer : String -> msg
     , onRoomCodeChanged : String -> msg
     , onScanRoomCode : msg
@@ -503,16 +525,19 @@ viewActionButtons cfg =
             else
                 List.head cfg.hulls |> Maybe.map (\hull -> ( actions.onStartBuild hull.id, T.buildOwnShip language ++ slotSuffix ))
 
-        -- With a saved game waiting, the set-sail button continues it.
+        -- With a saved game waiting, the set-sail button continues it (except when hosting an online room).
+        canResumeSaved =
+            cfg.hasSavedGame && not (isOnlineMode cfg.playMode)
+
         sailMsg =
-            if cfg.hasSavedGame then
+            if canResumeSaved then
                 actions.onContinueSavedGame
 
             else
                 actions.onStartSailing
 
         sailLabel =
-            if cfg.hasSavedGame then
+            if canResumeSaved then
                 T.continueSavedGame language
 
             else
@@ -785,9 +810,9 @@ enterKey msg =
             )
 
 
-{-| Online play as icon buttons: host a room of two or of eight, or type a
-room code (or paste a link, or scan a room QR code with the camera) and join
-it.
+{-| Crew play mode toggles (1P solo, 2P hot-seat, 2P online room, 8P online
+fleet), a visual preview of the chosen setup, and a dedicated row to enter or
+scan a room code to join.
 -}
 viewCrew :
     { a
@@ -818,7 +843,7 @@ viewCrew cfg =
                 I18n.En ->
                     "Crew"
 
-        modeBtn mode icon label target =
+        modeBtn testId mode icon label target =
             let
                 isSelected =
                     cfg.playMode == mode
@@ -828,6 +853,7 @@ viewCrew cfg =
                  , onClick (actions.onSetPlayMode mode)
                  , Attr.title label
                  , Attr.attribute "aria-label" label
+                 , Attr.attribute "data-testid" testId
                  , Attr.attribute "aria-pressed"
                     (if isSelected then
                         "true"
@@ -841,7 +867,7 @@ viewCrew cfg =
                                 "bg-brand-yellow text-brand border-brand-yellow"
 
                             else
-                                "bg-slate-900/65 text-white border-white/15"
+                                "bg-slate-900/65 text-white border-white/15 hover:border-white/40"
                            )
                     )
                  ]
@@ -867,34 +893,330 @@ viewCrew cfg =
             ]
         , div
             [ Attr.class "flex-1 flex flex-col justify-between gap-2 min-w-0" ]
-            [ div [ Attr.class "flex flex-wrap items-center gap-2", Attr.attribute "data-testid" "crew-controls-row" ]
-                [ div [ Attr.attribute "data-testid" "hotseat-options", Attr.attribute "role" "group", Attr.class "flex rounded-xl p-1 gap-1 bg-slate-900/85" ]
-                    [ modeBtn SoloPlay FeatherIcons.user (T.soloModeLabel language) FocusMode1P
-                    , modeBtn HotSeatTwoPlayer FeatherIcons.users (T.hotSeatModeLabel language) FocusMode2P
+            [ div [ Attr.class "flex flex-wrap items-center justify-center sm:justify-start gap-2", Attr.attribute "data-testid" "crew-controls-row" ]
+                [ div [ Attr.attribute "data-testid" "hotseat-options", Attr.attribute "role" "group", Attr.class "flex flex-wrap items-center rounded-xl p-1 gap-1 bg-slate-900/85" ]
+                    [ modeBtn "mode-solo" SoloPlay FeatherIcons.user (T.soloModeLabel language) FocusMode1P
+                    , modeBtn "mode-hotseat" HotSeatTwoPlayer FeatherIcons.users (T.hotSeatModeLabel language) FocusMode2P
+                    , span [ Attr.class "w-px h-7 bg-white/15 mx-1 self-center", Attr.attribute "aria-hidden" "true" ] []
+                    , modeBtn "mode-online-2p" OnlineTwoPlayer FeatherIcons.globe (T.hostTitle language 2) FocusModeOnline2P
+                    , modeBtn "mode-online-8p" OnlineGridSession FeatherIcons.tv (T.hostTitle language 8) FocusModeOnline8P
                     ]
-                , span [ Attr.class "w-px h-8 bg-white/15 mx-1", Attr.attribute "aria-hidden" "true" ] []
-                , hostButton language actions TwoPlayers FeatherIcons.users
-                , hostButton language actions GridSession FeatherIcons.tv
-                , span [ Attr.class "w-px h-8 bg-white/15 mx-1", Attr.attribute "aria-hidden" "true" ] []
-                , div [ Attr.class "flex flex-1 items-center gap-2 min-w-[180px]", Attr.attribute "data-testid" "crew-join-row" ]
-                    [ input
-                        [ Attr.type_ "text"
-                        , Attr.value roomCode
-                        , onInput actions.onRoomCodeChanged
-                        , Attr.placeholder (T.roomCodePlaceholder language)
-                        , Attr.attribute "aria-label" (T.roomCodeLabel language)
-                        , Attr.attribute "autocomplete" "off"
-                        , Attr.attribute "data-testid" "crew-room-input"
-                        , Attr.class "flex-1 min-w-0 min-h-[44px] px-3 rounded-lg bg-slate-900/80 border border-slate-400/30 text-base sm:text-xs font-mono text-white placeholder:text-slate-400"
-                        ]
-                        []
-                    , scanRoomButton language actions.onScanRoomCode
-                    , iconButton (actions.onJoinMultiplayer roomCode) (T.joinRace language) FeatherIcons.logIn
+                ]
+            , viewCrewVisual language cfg.playMode roomCode
+            , div [ Attr.class "flex items-center gap-2 w-full", Attr.attribute "data-testid" "crew-join-row" ]
+                [ input
+                    [ Attr.type_ "text"
+                    , Attr.value roomCode
+                    , onInput actions.onRoomCodeChanged
+                    , Attr.placeholder (T.roomCodePlaceholder language)
+                    , Attr.attribute "aria-label" (T.roomCodeLabel language)
+                    , Attr.attribute "autocomplete" "off"
+                    , Attr.attribute "data-testid" "crew-room-input"
+                    , Attr.class "flex-1 min-w-0 min-h-[44px] px-3 rounded-lg bg-slate-900/80 border border-slate-400/30 text-base sm:text-xs font-mono text-white placeholder:text-slate-400"
                     ]
+                    []
+                , scanRoomButton language actions.onScanRoomCode
+                , iconButton (actions.onJoinMultiplayer roomCode) (T.joinRace language) FeatherIcons.logIn
                 ]
             , viewCrewStatusRow language cfg.playMode roomCode
             ]
         ]
+
+
+{-| Graphic visualization of the active Crew mode (1P screen, dynamic hot-seat
+split screen, 2P linked screens, or 2–8P online fleet grid).
+-}
+viewCrewVisual : Language -> PlayMode -> String -> Html msg
+viewCrewVisual language playMode roomCode =
+    let
+        modeKey =
+            case playMode of
+                SoloPlay ->
+                    "solo"
+
+                HotSeatTwoPlayer ->
+                    "hotseat"
+
+                OnlineTwoPlayer ->
+                    "online-2p"
+
+                OnlineGridSession ->
+                    "online-8p"
+
+        graticule =
+            [ 64, 128, 192, 256 ]
+                |> List.map
+                    (\gx ->
+                        Svg.line
+                            [ SA.x1 (String.fromInt gx)
+                            , SA.y1 "6"
+                            , SA.x2 (String.fromInt gx)
+                            , SA.y2 "134"
+                            , SA.stroke "rgba(255,255,255,0.05)"
+                            , SA.strokeWidth "0.75"
+                            ]
+                            []
+                    )
+                |> (++)
+                    ([ 35, 70, 105 ]
+                        |> List.map
+                            (\gy ->
+                                Svg.line
+                                    [ SA.x1 "6"
+                                    , SA.y1 (String.fromInt gy)
+                                    , SA.x2 "314"
+                                    , SA.y2 (String.fromInt gy)
+                                    , SA.stroke "rgba(255,255,255,0.05)"
+                                    , SA.strokeWidth "0.75"
+                                    ]
+                                    []
+                            )
+                    )
+
+        screenFrame x y w h accent =
+            Svg.rect
+                [ SA.x (String.fromFloat x)
+                , SA.y (String.fromFloat y)
+                , SA.width (String.fromFloat w)
+                , SA.height (String.fromFloat h)
+                , SA.rx "8"
+                , SA.fill "#0b243b"
+                , SA.stroke accent
+                , SA.strokeWidth "1.5"
+                ]
+                []
+
+        miniShip cx cy scale sailColor =
+            let
+                s =
+                    String.fromFloat
+            in
+            Svg.g [ SA.transform ("translate(" ++ s cx ++ "," ++ s cy ++ ") scale(" ++ s scale ++ ")") ]
+                [ Svg.path
+                    [ SA.d "M -18 8 L -11 16 L 12 16 L 19 8 Z"
+                    , SA.fill "#e2e8f0"
+                    ]
+                    []
+                , Svg.line
+                    [ SA.x1 "0"
+                    , SA.y1 "-18"
+                    , SA.x2 "0"
+                    , SA.y2 "8"
+                    , SA.stroke "#cbd5e1"
+                    , SA.strokeWidth "2"
+                    ]
+                    []
+                , Svg.path
+                    [ SA.d "M 1 -16 L 16 4 L 1 4 Z"
+                    , SA.fill sailColor
+                    ]
+                    []
+                , Svg.path
+                    [ SA.d "M -1 -12 L -11 3 L -1 3 Z"
+                    , SA.fill sailColor
+                    , SA.opacity "0.75"
+                    ]
+                    []
+                ]
+
+        badge cx cy label bgColor textColor =
+            Svg.g []
+                [ Svg.rect
+                    [ SA.x (String.fromFloat (cx - 18))
+                    , SA.y (String.fromFloat (cy - 9))
+                    , SA.width "36"
+                    , SA.height "18"
+                    , SA.rx "9"
+                    , SA.fill bgColor
+                    ]
+                    []
+                , Svg.text_
+                    [ SA.x (String.fromFloat cx)
+                    , SA.y (String.fromFloat (cy + 3.5))
+                    , SA.textAnchor "middle"
+                    , SA.fill textColor
+                    , SA.fontSize "10"
+                    , SA.fontWeight "800"
+                    ]
+                    [ Svg.text label ]
+                ]
+
+        waveLine x1 y x2 =
+            Svg.path
+                [ SA.d
+                    ("M "
+                        ++ String.fromFloat x1
+                        ++ " "
+                        ++ String.fromFloat y
+                        ++ " Q "
+                        ++ String.fromFloat ((x1 + x2) * 0.5)
+                        ++ " "
+                        ++ String.fromFloat (y - 5)
+                        ++ " "
+                        ++ String.fromFloat x2
+                        ++ " "
+                        ++ String.fromFloat y
+                    )
+                , SA.fill "none"
+                , SA.stroke "rgba(56, 189, 248, 0.35)"
+                , SA.strokeWidth "1.5"
+                ]
+                []
+
+        sceneNodes =
+            case playMode of
+                SoloPlay ->
+                    [ screenFrame 54 16 212 108 "rgba(250, 200, 10, 0.7)"
+                    , waveLine 74 96 246
+                    , miniShip 160 66 1.25 Brand.legoYellow
+                    , badge 244 32 "1P" Brand.legoYellow Brand.legoBlack
+                    ]
+
+                HotSeatTwoPlayer ->
+                    [ screenFrame 24 16 272 108 "rgba(250, 200, 10, 0.7)"
+                    , waveLine 36 96 148
+                    , waveLine 172 96 284
+                    , Svg.line
+                        [ SA.x1 "160"
+                        , SA.y1 "22"
+                        , SA.x2 "160"
+                        , SA.y2 "118"
+                        , SA.stroke "rgba(255,255,255,0.45)"
+                        , SA.strokeWidth "1.5"
+                        , SA.strokeDasharray "4 4"
+                        ]
+                        []
+                    , Svg.path
+                        [ SA.d "M 148 30 L 141 34 L 148 38 M 172 30 L 179 34 L 172 38"
+                        , SA.fill "none"
+                        , SA.stroke "rgba(255,255,255,0.55)"
+                        , SA.strokeWidth "1.5"
+                        , SA.strokeLinecap "round"
+                        , SA.strokeLinejoin "round"
+                        ]
+                        []
+                    , miniShip 92 68 1.05 Brand.legoYellow
+                    , miniShip 228 68 1.05 "#38bdf8"
+                    , badge 52 32 "P1" Brand.legoYellow Brand.legoBlack
+                    , badge 268 32 "P2" "#38bdf8" Brand.legoBlack
+                    ]
+
+                OnlineTwoPlayer ->
+                    [ Svg.path
+                        [ SA.d "M 122 46 Q 160 12 198 46"
+                        , SA.fill "none"
+                        , SA.stroke Brand.legoYellow
+                        , SA.strokeWidth "1.75"
+                        , SA.strokeDasharray "4 3"
+                        ]
+                        []
+                    , Svg.circle [ SA.cx "160", SA.cy "29", SA.r "4", SA.fill Brand.legoYellow ] []
+                    , screenFrame 20 26 112 94 "rgba(250, 200, 10, 0.7)"
+                    , screenFrame 188 26 112 94 "rgba(56, 189, 248, 0.65)"
+                    , waveLine 32 94 120
+                    , waveLine 200 94 288
+                    , miniShip 76 70 0.95 Brand.legoYellow
+                    , miniShip 244 70 0.95 "#38bdf8"
+                    , badge 160 98 "2P" Brand.legoYellow Brand.legoBlack
+                    ]
+
+                OnlineGridSession ->
+                    let
+                        tileCoords =
+                            [ ( 24, 18, Brand.legoYellow )
+                            , ( 92, 18, "#38bdf8" )
+                            , ( 168, 18, "#38bdf8" )
+                            , ( 236, 18, "#38bdf8" )
+                            , ( 24, 78, "#38bdf8" )
+                            , ( 92, 78, "#38bdf8" )
+                            , ( 168, 78, "#38bdf8" )
+                            , ( 236, 78, Brand.legoYellow )
+                            ]
+
+                        tile ( tx, ty, col ) =
+                            Svg.g []
+                                [ screenFrame tx ty 60 44 "rgba(255,255,255,0.22)"
+                                , miniShip (tx + 30) (ty + 22) 0.58 col
+                                ]
+                    in
+                    [ Svg.line
+                        [ SA.x1 "54"
+                        , SA.y1 "40"
+                        , SA.x2 "266"
+                        , SA.y2 "100"
+                        , SA.stroke "rgba(250, 200, 10, 0.35)"
+                        , SA.strokeWidth "1.25"
+                        , SA.strokeDasharray "4 3"
+                        ]
+                        []
+                    , Svg.line
+                        [ SA.x1 "266"
+                        , SA.y1 "40"
+                        , SA.x2 "54"
+                        , SA.y2 "100"
+                        , SA.stroke "rgba(56, 189, 248, 0.35)"
+                        , SA.strokeWidth "1.25"
+                        , SA.strokeDasharray "4 3"
+                        ]
+                        []
+                    ]
+                        ++ List.map tile tileCoords
+                        ++ [ badge 160 70 "2–8P" Brand.legoYellow Brand.legoBlack ]
+
+        trimmedCode =
+            String.trim roomCode
+
+        roomOverlay =
+            if String.isEmpty trimmedCode then
+                []
+
+            else
+                [ Svg.rect
+                    [ SA.x "96"
+                    , SA.y "114"
+                    , SA.width "128"
+                    , SA.height "20"
+                    , SA.rx "10"
+                    , SA.fill Brand.legoYellow
+                    ]
+                    []
+                , Svg.text_
+                    [ SA.x "160"
+                    , SA.y "128"
+                    , SA.textAnchor "middle"
+                    , SA.fill Brand.legoBlack
+                    , SA.fontSize "10"
+                    , SA.fontWeight "800"
+                    ]
+                    [ Svg.text ("→ " ++ trimmedCode) ]
+                ]
+    in
+    Svg.svg
+        [ SA.viewBox "0 0 320 140"
+        , SA.width "100%"
+        , SA.preserveAspectRatio "xMidYMid meet"
+        , SA.class "rounded-xl"
+        , Attr.attribute "role" "img"
+        , Attr.attribute "aria-label" (T.crewVisualLabel language)
+        , Attr.attribute "data-testid" "crew-mode-visual"
+        , Attr.attribute "data-mode" modeKey
+        ]
+        (Svg.title [] [ Svg.text (T.crewVisualLabel language) ]
+            :: Svg.rect
+                [ SA.x "0"
+                , SA.y "0"
+                , SA.width "320"
+                , SA.height "140"
+                , SA.rx "8"
+                , SA.fill "#07192c"
+                , SA.stroke "rgba(255,255,255,0.10)"
+                , SA.strokeWidth "1"
+                ]
+                []
+            :: graticule
+            ++ sceneNodes
+            ++ roomOverlay
+        )
 
 
 {-| Configuration panel next to World and Crew: rule-of-thirds camera framing
@@ -1049,21 +1371,39 @@ viewCrewStatusRow language playMode roomCode =
                     I18n.En ->
                         "Joining room: " ++ String.trim roomCode
 
-            else if playMode == HotSeatTwoPlayer then
-                case language of
-                    I18n.Fi ->
-                        "Jaettu ruutu (2 pelaajaa tällä laitteella)"
-
-                    I18n.En ->
-                        "Hot-seat split screen (2 players on this device)"
-
             else
-                case language of
-                    I18n.Fi ->
-                        "Yksinpurjehdus (1 pelaaja) • Avaa huone moninpelille"
+                case playMode of
+                    SoloPlay ->
+                        case language of
+                            I18n.Fi ->
+                                "Yksinpurjehdus (1 pelaaja)"
 
-                    I18n.En ->
-                        "Solo voyage (1 player) • Host room for multiplayer"
+                            I18n.En ->
+                                "Solo voyage (1 player)"
+
+                    HotSeatTwoPlayer ->
+                        case language of
+                            I18n.Fi ->
+                                "Jaettu ruutu (2 pelaajaa tällä laitteella)"
+
+                            I18n.En ->
+                                "Hot-seat split screen (2 players on this device)"
+
+                    OnlineTwoPlayer ->
+                        case language of
+                            I18n.Fi ->
+                                "Verkkopeli: 2 pelaajan huone • Aloita Seikkaile-napilla"
+
+                            I18n.En ->
+                                "Online room (2 players) • Press Set sail to host"
+
+                    OnlineGridSession ->
+                        case language of
+                            I18n.Fi ->
+                                "Verkkopeli: 2–8 pelaajan laivue • Aloita Seikkaile-napilla"
+
+                            I18n.En ->
+                                "Online fleet (2–8 players) • Press Set sail to host"
     in
     div
         [ Attr.class "flex items-center justify-end gap-1.5 pt-1 w-full"
@@ -1074,24 +1414,6 @@ viewCrewStatusRow language playMode roomCode =
             ]
             [ text desc ]
         ]
-
-
-{-| A host button for one session mode (a 2-player room or a grid session).
--}
-hostButton : Language -> ShipyardActions msg -> SessionMode -> FeatherIcons.Icon -> Html msg
-hostButton language actions mode icon =
-    let
-        label =
-            T.hostTitle language (Multiplayer.sessionCapacity mode)
-    in
-    button
-        [ Attr.type_ "button"
-        , onClick (actions.onStartHostMultiplayer mode)
-        , Attr.title label
-        , Attr.attribute "aria-label" label
-        , Attr.class "w-12 h-12 flex items-center justify-center rounded-xl bg-brand-yellow/20 border border-brand-yellow/40 text-brand-yellow cursor-pointer transition-colors active:bg-brand-yellow/30"
-        ]
-        [ icon |> FeatherIcons.withSize 22 |> FeatherIcons.toHtml [ Attr.attribute "aria-hidden" "true" ] ]
 
 
 {-| A 44 px yellow icon-only button with its label for screen readers and as

@@ -36,6 +36,7 @@ import Sails.Difficulty as Difficulty
 import Sails.Hull as Hull
 import Sails.I18n as T
 import Test exposing (Test, describe, test)
+import Test.Html.Event as Event
 import Test.Html.Query as Query
 import Test.Html.Selector as Selector
 
@@ -66,6 +67,11 @@ padSlot slot =
 
 viewShipyardOf : Model -> Html Msg
 viewShipyardOf m =
+    viewShipyardWithSaved m False
+
+
+viewShipyardWithSaved : Model -> Bool -> Html Msg
+viewShipyardWithSaved m hasSavedGame =
     let
         p2Boat =
             Maybe.withDefault m.boat m.playerTwoBoat
@@ -89,7 +95,7 @@ viewShipyardOf m =
         , difficulty = Difficulty.default
         , seedText = m.seedText
         , seedEditing = False
-        , hasSavedGame = False
+        , hasSavedGame = hasSavedGame
         , motionPaused = False
         , helpOpen = False
         , playMode = m.playMode
@@ -104,7 +110,6 @@ viewShipyardOf m =
             { onStartSailing = StartSailing
             , onContinueSavedGame = ContinueSavedGame
             , onDeleteSavedGame = DeleteSavedGame
-            , onStartHostMultiplayer = StartHostMultiplayer
             , onJoinMultiplayer = JoinMultiplayer
             , onRoomCodeChanged = RoomCodeChanged
             , onScanRoomCode = ScanRoomCode
@@ -490,5 +495,111 @@ suite =
 
                                 _ ->
                                     Expect.fail "expected at least two buildable island plots"
+            ]
+        , describe "Crew panel mode toggles, visual preview, and join row layout"
+            [ test "renders all four Crew mode toggles without a trailing pipe and puts join row on its own row below the visual" <|
+                \_ ->
+                    let
+                        m0 =
+                            Tuple.first (Main.init flags)
+
+                        ( mOnline2, _ ) =
+                            Main.update (SetPlayMode OnlineTwoPlayer) m0
+
+                        ( mOnline8, _ ) =
+                            Main.update (SetPlayMode OnlineGridSession) m0
+
+                        q0 =
+                            Query.fromHtml (viewShipyardOf m0)
+
+                        q2 =
+                            Query.fromHtml (viewShipyardOf mOnline2)
+
+                        q8 =
+                            Query.fromHtml (viewShipyardOf mOnline8)
+                    in
+                    Expect.all
+                        [ \_ ->
+                            q0
+                                |> Query.find [ Selector.attribute (Attr.attribute "data-testid" "crew-controls-row") ]
+                                |> Query.has
+                                    [ Selector.attribute (Attr.attribute "data-testid" "mode-solo")
+                                    , Selector.attribute (Attr.attribute "data-testid" "mode-hotseat")
+                                    , Selector.attribute (Attr.attribute "data-testid" "mode-online-2p")
+                                    , Selector.attribute (Attr.attribute "data-testid" "mode-online-8p")
+                                    ]
+                        , \_ ->
+                            q0
+                                |> Query.find [ Selector.attribute (Attr.attribute "data-testid" "crew-controls-row") ]
+                                |> Query.findAll [ Selector.attribute (Attr.attribute "data-testid" "crew-join-row") ]
+                                |> Query.count (Expect.equal 0)
+                        , \_ ->
+                            q0
+                                |> Query.find [ Selector.attribute (Attr.attribute "data-testid" "crew-section") ]
+                                |> Query.has
+                                    [ Selector.attribute (Attr.attribute "data-testid" "crew-mode-visual")
+                                    , Selector.attribute (Attr.attribute "data-testid" "crew-join-row")
+                                    ]
+                        , \_ ->
+                            -- No trailing pipe divider inside crew-controls-row: only 1 divider between local and network modes
+                            q0
+                                |> Query.find [ Selector.attribute (Attr.attribute "data-testid" "crew-controls-row") ]
+                                |> Query.findAll [ Selector.class "w-px" ]
+                                |> Query.count (Expect.equal 1)
+                        , \_ ->
+                            q2
+                                |> Query.find [ Selector.attribute (Attr.attribute "data-testid" "mode-online-2p") ]
+                                |> Query.has [ Selector.attribute (Attr.attribute "aria-pressed" "true") ]
+                        , \_ ->
+                            q2
+                                |> Query.find [ Selector.attribute (Attr.attribute "data-testid" "crew-mode-visual") ]
+                                |> Query.has [ Selector.attribute (Attr.attribute "data-mode" "online-2p") ]
+                        , \_ ->
+                            q8
+                                |> Query.find [ Selector.attribute (Attr.attribute "data-testid" "mode-online-8p") ]
+                                |> Query.has [ Selector.attribute (Attr.attribute "aria-pressed" "true") ]
+                        , \_ ->
+                            q8
+                                |> Query.find [ Selector.attribute (Attr.attribute "data-testid" "crew-mode-visual") ]
+                                |> Query.has [ Selector.attribute (Attr.attribute "data-mode" "online-8p") ]
+                        ]
+                        ()
+            , test "network Crew options toggle mode without starting, and sail-action-button starts hosting even when a saved game exists" <|
+                \_ ->
+                    let
+                        m0 =
+                            Tuple.first (Main.init flags)
+
+                        ( mOnline2, selectCmd ) =
+                            Main.update (SetPlayMode OnlineTwoPlayer) m0
+
+                        ( mHosted2, hostCmd2 ) =
+                            Main.update StartSailing mOnline2
+
+                        ( mOnline8, _ ) =
+                            Main.update (SetPlayMode OnlineGridSession) m0
+
+                        ( mHosted8, hostCmd8 ) =
+                            Main.update StartSailing mOnline8
+                    in
+                    Expect.all
+                        [ \_ -> Expect.equal m0.viewMode mOnline2.viewMode
+                        , \_ -> Expect.equal Cmd.none selectCmd
+                        , \_ ->
+                            Query.fromHtml (viewShipyardWithSaved mOnline2 True)
+                                |> Query.find [ Selector.attribute (Attr.attribute "data-testid" "mode-online-2p") ]
+                                |> Event.simulate Event.click
+                                |> Event.expect (SetPlayMode OnlineTwoPlayer)
+                        , \_ ->
+                            Query.fromHtml (viewShipyardWithSaved mOnline2 True)
+                                |> Query.find [ Selector.attribute (Attr.attribute "data-testid" "sail-action-button") ]
+                                |> Event.simulate Event.click
+                                |> Event.expect StartSailing
+                        , \_ -> Expect.equal m0.viewMode mHosted2.viewMode
+                        , \_ -> Expect.notEqual Cmd.none hostCmd2
+                        , \_ -> Expect.equal m0.viewMode mHosted8.viewMode
+                        , \_ -> Expect.notEqual Cmd.none hostCmd8
+                        ]
+                        ()
             ]
         ]

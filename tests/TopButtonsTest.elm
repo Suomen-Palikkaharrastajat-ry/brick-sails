@@ -308,7 +308,6 @@ shipyardView helpOpen =
             { onStartSailing = Other
             , onContinueSavedGame = Other
             , onDeleteSavedGame = Other
-            , onStartHostMultiplayer = \_ -> Other
             , onJoinMultiplayer = \_ -> Other
             , onRoomCodeChanged = \_ -> Other
             , onScanRoomCode = Other
