@@ -3338,11 +3338,14 @@ handleGamepadInput padState edges model =
 
     else
         let
+            stickVertical =
+                abs padState.leftY >= abs padState.leftX
+
             sailMsgs =
-                if edges.rb || edges.dpadUp then
+                if edges.rb || edges.dpadUp || (edges.stickUp && stickVertical) then
                     [ RaiseSail ]
 
-                else if edges.lb || edges.dpadDown then
+                else if edges.lb || edges.dpadDown || (edges.stickDown && stickVertical) then
                     [ LowerSail ]
 
                 else
@@ -3475,11 +3478,14 @@ handleGamepadInputP2 padState edges model =
 
             else
                 let
+                    stickVertical =
+                        abs padState.leftY >= abs padState.leftX
+
                     sailMsgs =
-                        if edges.rb || edges.dpadUp then
+                        if edges.rb || edges.dpadUp || (edges.stickUp && stickVertical) then
                             [ P2RaiseSail ]
 
-                        else if edges.lb || edges.dpadDown then
+                        else if edges.lb || edges.dpadDown || (edges.stickDown && stickVertical) then
                             [ P2LowerSail ]
 
                         else

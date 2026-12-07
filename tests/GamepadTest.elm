@@ -302,6 +302,35 @@ suite =
                         , \_ -> Expect.equal freshSail.sailLevel raisedTwice.sailLevel
                         ]
                         ()
+            , test "Left Stick forward/backward raises and lowers sails for P1 and P2 while diagonal horizontal steering ignores vertical noise" <|
+                \_ ->
+                    let
+                        hotSeatSail =
+                            Sail.enableHotSeat Boats.default freshSail
+
+                        p1Lowered =
+                            applySail (GamepadInput { connectedPad | leftY = 0.8 } { noEdges | stickDown = True }) hotSeatSail
+
+                        p1Raised =
+                            applySail (GamepadInput { connectedPad | leftY = -0.8 } { noEdges | stickUp = True }) p1Lowered
+
+                        p1HorizontalDominant =
+                            applySail (GamepadInput { connectedPad | leftX = 0.95, leftY = -0.56 } { noEdges | stickUp = True }) p1Lowered
+
+                        p2Lowered =
+                            applySail (GamepadInputP2 { connectedPad | slot = 1, leftY = 0.8 } { noEdges | stickDown = True }) p1Raised
+
+                        p2Raised =
+                            applySail (GamepadInputP2 { connectedPad | slot = 1, leftY = -0.8 } { noEdges | stickUp = True }) p2Lowered
+                    in
+                    Expect.all
+                        [ \_ -> Expect.equal (freshSail.sailLevel - 1) p1Lowered.sailLevel
+                        , \_ -> Expect.equal freshSail.sailLevel p1Raised.sailLevel
+                        , \_ -> Expect.equal p1Lowered.sailLevel p1HorizontalDominant.sailLevel
+                        , \_ -> Expect.equal (Just (freshSail.sailLevel - 1)) (Maybe.map .sailLevel p2Lowered.player2)
+                        , \_ -> Expect.equal (Just freshSail.sailLevel) (Maybe.map .sailLevel p2Raised.player2)
+                        ]
+                        ()
             , test "RT edge and X fire cannons" <|
                 \_ ->
                     let

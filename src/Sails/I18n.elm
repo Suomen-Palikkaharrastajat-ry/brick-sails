@@ -2017,8 +2017,8 @@ extraKeysHelp lang =
 gamepadHelp : Language -> String
 gamepadHelp lang =
     pick lang
-        "Peliohjain (Xbox): vasen sauva ohjaa/kävelee, LB/RB purjeet, RT/X tykit, B ankkuri, A satama/kauppa, Y maihinnousu"
-        "Controller (Xbox): Left stick steer/walk, LB/RB sails, RT/X cannons, B anchor, A dock/trade, Y land/board"
+        "Peliohjain (Xbox): vasen sauva ohjaa/kävelee, ylös/alas tai LB/RB purjeet, RT/X tykit, B ankkuri, A satama/kauppa, Y maihinnousu"
+        "Controller (Xbox): Left stick steer/walk, up/down or LB/RB sails, RT/X cannons, B anchor, A dock/trade, Y land/board"
 
 
 {-| Sailing HUD help row on mobile forward/backward tilt to raise/lower sails.
