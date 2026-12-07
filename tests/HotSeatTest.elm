@@ -478,8 +478,14 @@ suite =
                                 ( afterNeutral, _ ) =
                                     Main.update (GamepadUpdated p1Pad) addedBrick
 
-                                ( finishedPlot, _ ) =
+                                ( helpOpenedPlot, _ ) =
                                     Main.update (GamepadUpdated { p1Pad | start = True }) afterNeutral
+
+                                ( afterHelpNeutral, _ ) =
+                                    Main.update (GamepadUpdated p1Pad) helpOpenedPlot
+
+                                ( finishedPlot, _ ) =
+                                    Main.update (GamepadUpdated { p1Pad | a = True }) afterHelpNeutral
 
                                 builtAfterMain =
                                     finishedPlot.sailModel

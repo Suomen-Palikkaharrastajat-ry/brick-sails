@@ -1237,7 +1237,7 @@ viewCrewVisual language playMode roomCode =
 {-| Configuration panel next to World and Crew: rule-of-fourths camera framing,
 player-vs-player (P2P) shooting, dynamic vs. always-split hot-seat screen,
 unsinkable hull (kid/explorer mode), free island building, sea shanty music,
-and, when a gamepad is connected, a fullscreen toggle button.
+and a fullscreen toggle button.
 -}
 viewConfigSection :
     { a
@@ -1321,7 +1321,7 @@ viewConfigSection cfg =
                     else
                         []
                    )
-                ++ (if cfg.xboxConnected && cfg.isFullscreen then
+                ++ (if cfg.isFullscreen then
                         [ T.fullscreenLabel language ]
 
                     else
@@ -1384,11 +1384,7 @@ viewConfigSection cfg =
                 , configToggle "unsinkable-hull-toggle" actions.onToggleUnsinkableHull (T.unsinkableHullLabel language) cfg.unsinkableHull MenuIcons.unsinkableHull FocusUnsinkableHull
                 , configToggle "free-building-toggle" actions.onToggleFreeBuilding (T.freeBuildingLabel language) cfg.freeBuilding MenuIcons.freeBuilding FocusFreeBuilding
                 , configToggle "music-toggle" actions.onToggleMusic musicLabel (not cfg.musicMuted) musicIcon FocusMusic
-                , if cfg.xboxConnected then
-                    configToggle "fullscreen-toggle" actions.onToggleFullscreen fsLabel cfg.isFullscreen fsIcon FocusFullscreen
-
-                  else
-                    text ""
+                , configToggle "fullscreen-toggle" actions.onToggleFullscreen fsLabel cfg.isFullscreen fsIcon FocusFullscreen
                 ]
             , div
                 [ Attr.class "flex items-center justify-end gap-1.5 pt-1 w-full"

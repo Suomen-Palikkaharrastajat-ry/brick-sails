@@ -703,6 +703,7 @@ suite =
 
                                 orbited =
                                     Build.tickGamepad 0.2 { connectedPad | rightX = 0.8, rightY = -0.5 } initial
+                                        |> Tuple.first
 
                                 countOf b =
                                     List.length (Document.flattenedPlacements (Build.document b))
@@ -725,7 +726,7 @@ suite =
 
                         [] ->
                             Expect.fail "expected at least one starter hull"
-            , test "PlotMode supports Xbox hints, adding parts, L3 step size cycling, and Finish on Start" <|
+            , test "PlotMode supports Xbox hints, adding parts, L3 step size cycling, and Start opens Help with Finish/Leave/Close" <|
                 \_ ->
                     let
                         cfg =
@@ -755,8 +756,17 @@ suite =
                         ( cycledStep, _, _ ) =
                             Build.handleGamepad connectedPad { noEdges | l3 = True } addedPlotBrick
 
-                        ( _, _, finishOutcome ) =
+                        ( helpOpened, _, helpOutcome ) =
                             Build.handleGamepad connectedPad { noEdges | start = True } addedPlotBrick
+
+                        ( helpClosedB, _, _ ) =
+                            Build.handleGamepad connectedPad { noEdges | b = True } helpOpened
+
+                        ( _, _, finishOutcome ) =
+                            Build.handleGamepad connectedPad { noEdges | a = True } helpOpened
+
+                        ( _, _, leaveOutcome ) =
+                            Build.handleGamepad connectedPad { noEdges | x = True } helpOpened
 
                         hint : String -> Selector.Selector
                         hint code =
@@ -768,14 +778,167 @@ suite =
                                 |> Query.has [ hint "Start", hint "LB", hint "RB", hint "View" ]
                         , \_ -> Expect.equal 1 (Build.netCost addedPlotBrick)
                         , \_ -> Expect.equal HalfStud cycledStep.stepSize
+                        , \_ -> Expect.equal ( True, Build.Stay ) ( helpOpened.helpOpen, helpOutcome )
+                        , \_ -> Expect.equal False helpClosedB.helpOpen
+                        , \_ ->
+                            Query.fromHtml (Build.view helpOpened)
+                                |> Query.find [ Selector.attribute (Attr.attribute "data-testid" "build-help-gamepad") ]
+                                |> Query.has [ Selector.text (T.buildGamepadHelp En) ]
                         , \_ ->
                             case finishOutcome of
                                 Build.Finished _ ->
                                     Expect.pass
 
                                 _ ->
-                                    Expect.fail "expected PlotMode Start button to finish build"
+                                    Expect.fail "expected A inside Help to finish build"
+                        , \_ ->
+                            case leaveOutcome of
+                                Build.Quit ->
+                                    Expect.pass
+
+                                _ ->
+                                    Expect.fail "expected X inside Help to leave without saving"
                         ]
                         ()
+            , test "Builder extra controls: unselected LS selection/category cycle, Y reselect, LT/RT zoom, Y chord 4-way turn, View duplicate, X redo, repeat, drawer jump, and R3 group lock" <|
+                \_ ->
+                    case Editor.bases of
+                        base :: _ ->
+                            let
+                                cfg =
+                                    { ldrawBase = ""
+                                    , ldrawFallbackBase = ""
+                                    , supportsPointerEvents = True
+                                    , language = En
+                                    , width = 1024
+                                    , height = 768
+                                    }
+
+                                initial =
+                                    Build.init cfg base base.document
+                                        |> Tuple.first
+                                        |> Build.setXboxConnected True
+
+                                countOf b =
+                                    List.length (Document.flattenedPlacements (Build.document b))
+
+                                mainMatrices b =
+                                    Document.mainPlacements (Build.document b)
+                                        |> List.map .matrix
+
+                                -- 1. Add brick, duplicate with View, deselect with B, cycle selection with LS Left, reselect with Y
+                                ( added, _, _ ) =
+                                    Build.handleGamepad connectedPad { noEdges | a = True } initial
+
+                                ( duplicated, _, _ ) =
+                                    Build.handleGamepad connectedPad { noEdges | back = True } added
+
+                                ( deselected, _, _ ) =
+                                    Build.handleGamepad connectedPad { noEdges | b = True } duplicated
+
+                                ( cycledBack, _, _ ) =
+                                    Build.handleGamepad { connectedPad | leftX = -0.8 } { noEdges | stickLeft = True } deselected
+
+                                ( reselected, _, _ ) =
+                                    Build.handleGamepad connectedPad { noEdges | y = True } deselected
+
+                                -- 2. Category jump on unselected LS Down
+                                ( catJumped, _, _ ) =
+                                    Build.handleGamepad { connectedPad | leftY = 0.8 } { noEdges | stickDown = True } deselected
+
+                                -- 3. Analog LT / RT zoom when unselected, ignored when selected
+                                ( zoomedIn, _ ) =
+                                    Build.tickGamepad 0.25 { connectedPad | rt = 0.9 } deselected
+
+                                ( zoomedOut, _ ) =
+                                    Build.tickGamepad 0.25 { connectedPad | lt = 0.9 } deselected
+
+                                ( selectedNoZoom, _ ) =
+                                    Build.tickGamepad 0.25 { connectedPad | rt = 0.9 } added
+
+                                -- 4. Y tap rotates right; Y chord + DPad Left rotates left without extra TurnRight on release; Y chord + DPad Up tips forward
+                                ( yPressed, _, _ ) =
+                                    Build.handleGamepad { connectedPad | y = True } { noEdges | y = True } added
+
+                                ( yReleasedTap, _, _ ) =
+                                    Build.handleGamepad connectedPad noEdges yPressed
+
+                                ( yHeldForChord, _, _ ) =
+                                    Build.handleGamepad { connectedPad | y = True } { noEdges | y = True } added
+
+                                ( chordLeft, _, _ ) =
+                                    Build.handleGamepad { connectedPad | y = True, dpadLeft = True } { noEdges | dpadLeft = True } yHeldForChord
+
+                                ( chordLeftReleased, _, _ ) =
+                                    Build.handleGamepad connectedPad noEdges chordLeft
+
+                                ( yHeldForTip, _, _ ) =
+                                    Build.handleGamepad { connectedPad | y = True } { noEdges | y = True } added
+
+                                ( chordTip, _, _ ) =
+                                    Build.handleGamepad { connectedPad | y = True, dpadUp = True } { noEdges | dpadUp = True } yHeldForTip
+
+                                -- 5. X deletes, View/B undoes when unselected, X redoes when unselected
+                                ( deletedBrick, _, _ ) =
+                                    Build.handleGamepad connectedPad { noEdges | x = True } added
+
+                                ( undoneDelete, _, _ ) =
+                                    Build.handleGamepad connectedPad { noEdges | b = True } deletedBrick
+
+                                ( redoneDelete, _, _ ) =
+                                    Build.handleGamepad connectedPad { noEdges | x = True } undoneDelete
+
+                                -- 6. Held LS auto-repeat moves selected brick further than one step
+                                ( firstNudge, _, _ ) =
+                                    Build.handleGamepad { connectedPad | leftX = 0.9 } { noEdges | stickRight = True } added
+
+                                ( repeatWait, _ ) =
+                                    Build.tickGamepad 0.35 { connectedPad | leftX = 0.9 } firstNudge
+
+                                ( repeatSecond, _ ) =
+                                    Build.tickGamepad 0.15 { connectedPad | leftX = 0.9 } repeatWait
+
+                                -- 7. AllBricksTab: RT category jump and DPad Down row jump
+                                ( catalogOpened, _, _ ) =
+                                    Build.handleGamepad connectedPad { noEdges | rb = True } initial
+
+                                ( jumpedCategory, _, _ ) =
+                                    Build.handleGamepad { connectedPad | rt = 0.9 } { noEdges | rt = True } catalogOpened
+
+                                ( rowDown, _, _ ) =
+                                    Build.handleGamepad { connectedPad | dpadDown = True } { noEdges | dpadDown = True } catalogOpened
+
+                                -- 8. R3 unlocks starter hull group lock when selected
+                                ( hullSelected, _, _ ) =
+                                    Build.handleGamepad { connectedPad | leftX = -0.8 } { noEdges | stickLeft = True } initial
+
+                                ( hullUnlocked, _, _ ) =
+                                    Build.handleGamepad connectedPad { noEdges | r3 = True } hullSelected
+                            in
+                            Expect.all
+                                [ \_ -> Expect.equal (countOf added + 1) (countOf duplicated)
+                                , \_ -> Expect.equal False (Core.hasSelection deselected.studio)
+                                , \_ -> Expect.equal True (Core.hasSelection cycledBack.studio)
+                                , \_ -> Expect.equal duplicated.studio.selection reselected.studio.selection
+                                , \_ -> Expect.notEqual deselected.activePart catJumped.activePart
+                                , \_ -> Expect.lessThan deselected.studio.viewport.camera.distance zoomedIn.studio.viewport.camera.distance
+                                , \_ -> Expect.greaterThan deselected.studio.viewport.camera.distance zoomedOut.studio.viewport.camera.distance
+                                , \_ -> Expect.within (Expect.Absolute 0.0001) added.studio.viewport.camera.distance selectedNoZoom.studio.viewport.camera.distance
+                                , \_ -> Expect.notEqual (mainMatrices added) (mainMatrices yReleasedTap)
+                                , \_ -> Expect.notEqual (mainMatrices added) (mainMatrices chordLeft)
+                                , \_ -> Expect.equal (mainMatrices chordLeft) (mainMatrices chordLeftReleased)
+                                , \_ -> Expect.notEqual (mainMatrices added) (mainMatrices chordTip)
+                                , \_ -> Expect.equal (countOf added) (countOf undoneDelete)
+                                , \_ -> Expect.equal (countOf deletedBrick) (countOf redoneDelete)
+                                , \_ -> Expect.notEqual (mainMatrices firstNudge) (mainMatrices repeatSecond)
+                                , \_ -> Expect.greaterThan 1 jumpedCategory.drawerCursor
+                                , \_ -> Expect.greaterThan 1 rowDown.drawerCursor
+                                , \_ -> Expect.equal True (Core.hasSelection hullSelected.studio)
+                                , \_ -> Expect.equal False (Build.hullLocked hullUnlocked)
+                                ]
+                                ()
+
+                        [] ->
+                            Expect.fail "expected at least one starter hull"
             ]
         ]

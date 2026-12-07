@@ -12,6 +12,7 @@ module Sails.I18n exposing
     , brickCostHint
     , bricksReadyLabel
     , buildControlsHelp
+    , buildGamepadHelp
     , buildHelpTitle
     , buildHistoryAge
     , buildHistoryCurrent
@@ -1435,6 +1436,7 @@ allPhrases =
     , ( "buildShipModeHelp", buildShipModeHelp )
     , ( "buildPlotModeHelp", buildPlotModeHelp )
     , ( "buildControlsHelp", buildControlsHelp )
+    , ( "buildGamepadHelp", buildGamepadHelp )
     , ( "soloModeLabel", soloModeLabel )
     , ( "hotSeatModeLabel", hotSeatModeLabel )
     , ( "playerOneLabel", playerOneLabel )
@@ -2088,6 +2090,15 @@ buildControlsHelp lang =
     pick lang
         "Vedä palikkaa siirtääksesi, tyhjää tilaa panoroidaksesi, kahta sormea pyörittääksesi."
         "Drag a brick to move, empty space to pan, two fingers or right drag to orbit."
+
+
+{-| Builder help row on Xbox / standard gamepad controls.
+-}
+buildGamepadHelp : Language -> String
+buildGamepadHelp lang =
+    pick lang
+        "Peliohjain (Xbox): RS kamera, R3 sovita/lukko, LT/RT zoom tai nosta/laske, LS siirrä tai selaa palikoita & ryhmiä, D-Pad osa & väri, A lisää, B poista valinta/kumoa, X poista/tee uudelleen, Y käännä (+suunta: 4-suuntakääntö) tai valitse viimeisin, View kopioi/kumoa, L3 askel, LB/RB välilehdet, Start ohje"
+        "Controller (Xbox): RS orbit, R3 fit/lock, LT/RT zoom or raise/lower, LS nudge or cycle bricks & categories, D-Pad part & colour, A add, B deselect/undo, X delete/redo, Y turn (+dir: 4-way turn/tip) or reselect, View duplicate/undo, L3 step, LB/RB tabs, Start help"
 
 
 {-| Solo 1-player mode toggle label.

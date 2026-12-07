@@ -3,8 +3,8 @@ module HotSeatAndConfigTest exposing (suite)
 {-| Unit tests covering:
 
   - Shipyard Configuration panel (`config-section`) next to World and Crew,
-    housing rule-of-fourths camera framing (`fourth-framing-toggle`) and a
-    gamepad-gated Fullscreen toggle (`fullscreen-toggle`).
+    housing rule-of-fourths camera framing (`fourth-framing-toggle`) and the
+    Fullscreen toggle (`fullscreen-toggle`).
   - Complete removal of `Cutter` and Player 2 ship defaulting to Player 1's
     ship unless customized separately.
   - Hot-seat PvP cannon targeting and hull damage between P1 and P2 in a
@@ -150,23 +150,17 @@ suite : Test
 suite =
     describe "Config panel, ship defaults, PvP, dynamic split screen & independent plot building"
         [ describe "Shipyard Configuration panel & Fullscreen button"
-            [ test "renders Config panel with fourth-framing-toggle and shows fullscreen-toggle only when gamepad is connected" <|
+            [ test "renders Config panel with fourth-framing-toggle and fullscreen-toggle even without a gamepad" <|
                 \_ ->
                     let
                         mDisconnected =
                             Tuple.first (Main.init flags)
 
-                        ( mConnected, _ ) =
-                            Main.update (GamepadUpdated (padSlot 0)) mDisconnected
-
                         ( mFullscreen, _ ) =
-                            Main.update (FullscreenChanged True) mConnected
+                            Main.update (FullscreenChanged True) mDisconnected
 
                         disconnectedQuery =
                             Query.fromHtml (viewShipyardOf mDisconnected)
-
-                        connectedQuery =
-                            Query.fromHtml (viewShipyardOf mConnected)
 
                         fullscreenQuery =
                             Query.fromHtml (viewShipyardOf mFullscreen)
@@ -190,6 +184,7 @@ suite =
                                     , Selector.attribute (Attr.attribute "data-testid" "unsinkable-hull-toggle")
                                     , Selector.attribute (Attr.attribute "data-testid" "free-building-toggle")
                                     , Selector.attribute (Attr.attribute "data-testid" "music-toggle")
+                                    , Selector.attribute (Attr.attribute "data-testid" "fullscreen-toggle")
                                     ]
                         , \_ ->
                             disconnectedQuery
@@ -213,17 +208,16 @@ suite =
                                 |> Query.has [ Selector.attribute (Attr.attribute "aria-pressed" "true") ]
                         , \_ ->
                             disconnectedQuery
-                                |> Query.findAll [ Selector.attribute (Attr.attribute "data-testid" "fullscreen-toggle") ]
-                                |> Query.count (Expect.equal 0)
-                        , \_ ->
-                            connectedQuery
-                                |> Query.find [ Selector.attribute (Attr.attribute "data-testid" "config-controls-row") ]
                                 |> Query.find [ Selector.attribute (Attr.attribute "data-testid" "fullscreen-toggle") ]
                                 |> Query.has [ Selector.attribute (Attr.attribute "aria-pressed" "false") ]
                         , \_ ->
                             fullscreenQuery
                                 |> Query.find [ Selector.attribute (Attr.attribute "data-testid" "fullscreen-toggle") ]
                                 |> Query.has [ Selector.attribute (Attr.attribute "aria-pressed" "true") ]
+                        , \_ ->
+                            fullscreenQuery
+                                |> Query.find [ Selector.attribute (Attr.attribute "data-testid" "config-status-row") ]
+                                |> Query.has [ Selector.text (T.fullscreenLabel En) ]
                         ]
                         ()
             ]

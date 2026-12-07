@@ -1272,12 +1272,12 @@ update msg model =
                         dtSec =
                             min 0.05 (dtMs / 1000)
 
-                        ticked =
+                        ( ticked, tickCmd ) =
                             build
                                 |> Build.setXboxConnected (Gamepad.isConnected model.gamepad)
                                 |> Build.tickGamepad dtSec (Gamepad.state model.gamepad)
                     in
-                    ( { model | builder = Just ticked }, Cmd.none )
+                    ( { model | builder = Just ticked }, Cmd.map BuildMsg tickCmd )
 
                 Nothing ->
                     ( model, Cmd.none )
@@ -1580,50 +1580,59 @@ update msg model =
                                 _ ->
                                     steppedSail
 
-                        withTickedBuilders =
+                        ( withTickedBuilders, tickCmds ) =
                             case sMsg of
                                 Sail.Tick dtMs ->
                                     let
                                         dtSec =
                                             min 0.05 (dtMs / 1000)
 
-                                        ticked1 =
-                                            releasedModel.plotBuilder1
-                                                |> Maybe.map
-                                                    (\b ->
-                                                        if Gamepad.isConnected releasedModel.gamepad then
-                                                            b
-                                                                |> Build.setXboxConnected True
-                                                                |> Build.tickGamepad dtSec (Gamepad.state releasedModel.gamepad)
+                                        tickPlotSlot slot pad maybeB =
+                                            case maybeB of
+                                                Just b ->
+                                                    if Gamepad.isConnected pad then
+                                                        let
+                                                            ( tickedB, bCmd ) =
+                                                                b
+                                                                    |> Build.setXboxConnected True
+                                                                    |> Build.tickGamepad dtSec (Gamepad.state pad)
 
-                                                        else
-                                                            b
-                                                    )
+                                                            ( newFlats, clearedB ) =
+                                                                Build.consumeNewFlattens tickedB
+                                                        in
+                                                        ( Just clearedB, bCmd, List.repeat newFlats slot )
 
-                                        ticked2 =
-                                            releasedModel.plotBuilder2
-                                                |> Maybe.map
-                                                    (\b ->
-                                                        if Gamepad.isConnected releasedModel.gamepad2 then
-                                                            b
-                                                                |> Build.setXboxConnected True
-                                                                |> Build.tickGamepad dtSec (Gamepad.state releasedModel.gamepad2)
+                                                    else
+                                                        ( Just b, Cmd.none, [] )
 
-                                                        else
-                                                            b
-                                                    )
+                                                Nothing ->
+                                                    ( Nothing, Cmd.none, [] )
+
+                                        ( ticked1, b1Cmd, flats1 ) =
+                                            tickPlotSlot 1 releasedModel.gamepad releasedModel.plotBuilder1
+
+                                        ( ticked2, b2Cmd, flats2 ) =
+                                            tickPlotSlot 2 releasedModel.gamepad2 releasedModel.plotBuilder2
                                     in
-                                    { releasedModel | plotBuilder1 = ticked1, plotBuilder2 = ticked2 }
+                                    ( { releasedModel
+                                        | plotBuilder1 = ticked1
+                                        , plotBuilder2 = ticked2
+                                        , flattenQueue = releasedModel.flattenQueue ++ flats1 ++ flats2
+                                      }
+                                    , [ Cmd.map PlotBuildMsg1 b1Cmd, Cmd.map PlotBuildMsg2 b2Cmd ]
+                                    )
 
                                 Sail.RestartCourse ->
-                                    { releasedModel
+                                    ( { releasedModel
                                         | plotBuilder1 = Nothing
                                         , plotBuilder2 = Nothing
                                         , flattenQueue = []
-                                    }
+                                      }
+                                    , []
+                                    )
 
                                 _ ->
-                                    releasedModel
+                                    ( releasedModel, [] )
 
                         finalSail =
                             case sMsg of
@@ -1633,7 +1642,7 @@ update msg model =
                                 _ ->
                                     nextSail
                     in
-                    ( { withTickedBuilders | sailModel = Just finalSail, quality = Just finalSail.quality }, Cmd.map SailMessage sCmd )
+                    ( { withTickedBuilders | sailModel = Just finalSail, quality = Just finalSail.quality }, Cmd.batch (Cmd.map SailMessage sCmd :: tickCmds) )
 
                 Nothing ->
                     ( model, Cmd.none )
