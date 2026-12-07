@@ -123,6 +123,7 @@ import Sails.ShipMesh exposing (Muzzle, ShipMesh)
 import Sails.Sound as Sound exposing (Sound)
 import Sails.Structures as Structures
 import Sails.TiltPitch as TiltPitch
+import Sails.Toast as Toast exposing (Toast)
 import Sails.Trading as Trading
 import Sails.Types
     exposing
@@ -175,7 +176,7 @@ type alias SailModel =
     , run : Int
     , tilt : { available : Bool, enabled : Bool }
     , tiltPitch : TiltPitch.Pitch
-    , toast : Maybe ( String, Float )
+    , toast : Maybe ( Toast, Float )
     , viewportWidth : Int
     , viewportHeight : Int
     , hull : Hull
@@ -297,7 +298,7 @@ type alias PlayerTwo =
     , rockTimer : Float
     , seaStrain : Float
     , gamepad : Gamepad.State
-    , toast : Maybe ( String, Float )
+    , toast : Maybe ( Toast, Float )
     }
 
 
@@ -2119,7 +2120,7 @@ updateVoyage msg model =
                                         | anchored = False
                                         , sailLevel = Physics.defaultSailLevel
                                         , tradeOpen = False
-                                        , toast = Just ( T.anchorWeighedToast model.language, 1.5 )
+                                        , toast = Just ( Toast.AnchorWeighed, 1.5 )
                                     }
                           }
                         , sfx Sound.AnchorWeigh
@@ -2139,7 +2140,7 @@ updateVoyage msg model =
                             passedToast =
                                 case passed of
                                     Just _ ->
-                                        Just ( T.harbourToast model.language (List.length newProgress.harboursVisited) (List.length model.course.waypoints) ++ " · " ++ T.coinsGained model.language Coins.harbourDocked, 2.0 )
+                                        Just ( Toast.HarbourDocked (List.length newProgress.harboursVisited) (List.length model.course.waypoints) Coins.harbourDocked, 2.0 )
 
                                     Nothing ->
                                         Nothing
@@ -2181,7 +2182,7 @@ updateVoyage msg model =
                                         | anchored = True
                                         , sailLevel = 0
                                         , state = { s | speed = 0 }
-                                        , toast = Just ( T.anchorDroppedToast model.language, 1.5 )
+                                        , toast = Just ( Toast.AnchorDropped, 1.5 )
                                      }
                                         |> releaseP2SteerButtons
                                     )
@@ -2490,7 +2491,7 @@ updateVoyage msg model =
                     | anchored = False
                     , sailLevel = Physics.defaultSailLevel
                     , tradeOpen = False
-                    , toast = Just ( T.anchorWeighedToast model.language, 1.5 )
+                    , toast = Just ( Toast.AnchorWeighed, 1.5 )
                   }
                 , sfx Sound.AnchorWeigh
                 )
@@ -2509,7 +2510,7 @@ updateVoyage msg model =
                     passedToast =
                         case passed of
                             Just _ ->
-                                Just ( T.harbourToast model.language (List.length newProgress.harboursVisited) (List.length model.course.waypoints) ++ " · " ++ T.coinsGained model.language Coins.harbourDocked, 2.0 )
+                                Just ( Toast.HarbourDocked (List.length newProgress.harboursVisited) (List.length model.course.waypoints) Coins.harbourDocked, 2.0 )
 
                             Nothing ->
                                 Nothing
@@ -2545,7 +2546,7 @@ updateVoyage msg model =
                     | anchored = True
                     , sailLevel = 0
                     , state = { state | speed = 0 }
-                    , toast = Just ( T.anchorDroppedToast model.language, 1.5 )
+                    , toast = Just ( Toast.AnchorDropped, 1.5 )
                   }
                     |> releaseSteerButtons
                 , sfx Sound.AnchorDrop
@@ -4548,7 +4549,7 @@ tick dt model =
             if justWrecked then
                 { standards = droppedPirateStandards
                 , carriedStandard = Nothing
-                , toast = Maybe.map (\f -> ( T.standardDroppedToast f model.language, 1.8 )) model.state.carriedStandard
+                , toast = Maybe.map (\f -> ( Toast.StandardDropped f, 1.8 )) model.state.carriedStandard
                 , repatriated = False
                 }
 
@@ -4585,7 +4586,7 @@ tick dt model =
                                 in
                                 { standards = updatedStandards
                                 , carriedStandard = Just f
-                                , toast = Just ( T.standardSeizedToast f model.language, 2.0 )
+                                , toast = Just ( Toast.StandardSeized f, 2.0 )
                                 , repatriated = False
                                 }
 
@@ -4622,7 +4623,7 @@ tick dt model =
                                         in
                                         { standards = updatedStandards
                                         , carriedStandard = Just enemyFaction
-                                        , toast = Just ( T.standardSeizedToast enemyFaction model.language, 2.0 )
+                                        , toast = Just ( Toast.StandardSeized enemyFaction, 2.0 )
                                         , repatriated = False
                                         }
 
@@ -4652,7 +4653,7 @@ tick dt model =
                             in
                             { standards = updatedStandards
                             , carriedStandard = Nothing
-                            , toast = Just ( T.standardRepatriatedToast carriedEnemy model.language, 2.5 )
+                            , toast = Just ( Toast.StandardRepatriated carriedEnemy, 2.5 )
                             , repatriated = True
                             }
 
@@ -4821,55 +4822,55 @@ tick dt model =
                 Nothing
 
             else
-                Just ( T.treasureToast model.language (treasureCoins + landCoins), 1.6 )
+                Just ( Toast.TreasureFound (treasureCoins + landCoins), 1.6 )
 
         passToast =
             case passed of
                 Just _ ->
-                    Just ( T.harbourToast model.language (List.length progress.harboursVisited) (List.length model.course.waypoints) ++ " · " ++ T.coinsGained model.language Coins.harbourDocked, 1.0 )
+                    Just ( Toast.HarbourDocked (List.length progress.harboursVisited) (List.length model.course.waypoints) Coins.harbourDocked, 1.0 )
 
                 Nothing ->
                     Nothing
 
         harbourToast =
             if not (List.isEmpty smashedHarbours) then
-                Just ( T.harbourSmashedToast model.language, 1.8 )
+                Just ( Toast.HarbourSmashed, 1.8 )
 
             else
                 case List.reverse harbourHits of
                     i :: _ ->
-                        Just ( T.harbourHitToast model.language (Harbours.hitsLeft harbourDamage i), 1.2 )
+                        Just ( Toast.HarbourHit (Harbours.hitsLeft harbourDamage i), 1.2 )
 
                     [] ->
                         Nothing
 
         hitToast =
             if countedHits > 0 then
-                Just ( T.hitToast model.language, 1.0 )
+                Just ( Toast.CannonHit, 1.0 )
 
             else
                 Nothing
 
         hullToast =
             if justWrecked then
-                Just ( T.shipwrecked model.language, 2.0 )
+                Just ( Toast.Shipwrecked, 2.0 )
 
             else
                 case boardingPirate of
                     Just pirate ->
-                        Just ( T.factionBoardingToast pirate.faction model.language ++ " " ++ T.coinsGained model.language boardingCoins, 1.4 )
+                        Just ( Toast.FactionBoarding pirate.faction boardingCoins, 1.4 )
 
                     Nothing ->
                         case ( sunkNow, trafficSunkNow ) of
                             ( ( sunkPirate, _ ) :: _, _ ) ->
-                                Just ( T.factionSunkToast sunkPirate.faction model.language ++ " " ++ T.coinsGained model.language sunkCoins, 1.4 )
+                                Just ( Toast.FactionSunk sunkPirate.faction sunkCoins, 1.4 )
 
                             ( [], _ :: _ ) ->
-                                Just ( T.peacefulSunkToast model.language Coins.peacefulSunk, 1.6 )
+                                Just ( Toast.PeacefulSunk Coins.peacefulSunk, 1.6 )
 
                             ( [], [] ) ->
                                 if knocked then
-                                    Just ( T.hullDamagedToast model.language (Hull.percent repairedHull), 1.2 )
+                                    Just ( Toast.HullDamaged (Hull.percent repairedHull), 1.2 )
 
                                 else
                                     Nothing
@@ -4877,17 +4878,17 @@ tick dt model =
         reefToast =
             case reefImpact of
                 Just _ ->
-                    Just ( T.reefScrapeToast model.language, 1.8 )
+                    Just ( Toast.ReefScrape, 1.8 )
 
                 Nothing ->
                     Nothing
 
         ghostToast =
             if ghostBanished then
-                Just ( T.ghostShipBanishedToast model.language, 2.5 )
+                Just ( Toast.GhostShipBanished, 2.5 )
 
             else if ghostAppeared then
-                Just ( T.ghostShipAppearedToast model.language, 2.0 )
+                Just ( Toast.GhostShipAppeared, 2.0 )
 
             else
                 Nothing
@@ -4897,11 +4898,11 @@ tick dt model =
         bandToast =
             case bandLanding of
                 Just l ->
-                    Just ( T.bandLandedToast l.faction model.language, 2.2 )
+                    Just ( Toast.BandLanded l.faction, 2.2 )
 
                 Nothing ->
                     if caught then
-                        Just ( T.partyCaughtToast model.language caughtCoins, 2.2 )
+                        Just ( Toast.PartyCaught caughtCoins, 2.2 )
 
                     else
                         Nothing
@@ -5429,10 +5430,10 @@ tick dt model =
 
                         p2NextToast =
                             if p2JustWrecked then
-                                Just ( T.shipwrecked model.language, 2.0 )
+                                Just ( Toast.Shipwrecked, 2.0 )
 
                             else if p2Land.caught then
-                                Just ( T.partyCaughtToast model.language caughtCoins, 2.2 )
+                                Just ( Toast.PartyCaught caughtCoins, 2.2 )
 
                             else
                                 p2.toast
@@ -6029,10 +6030,10 @@ viewRaceWithBuilders model callbacks maybeRoom builders =
                         , tilt = cfg.tilt
                         , toast =
                             if graphicsGaveUp model.graphics then
-                                Just (T.graphicsFailed model.language)
+                                Just Toast.GraphicsFailed
 
                             else if model.graphics.lost then
-                                Just (T.graphicsRestoring model.language)
+                                Just Toast.GraphicsRestoring
 
                             else
                                 cfg.toast

@@ -23,6 +23,7 @@ import Sails.IslandMesh as IslandMesh
 import Sails.LandParty as LandParty exposing (Party(..), Stage(..))
 import Sails.Physics as Physics
 import Sails.Pirates as Pirates exposing (Pirate)
+import Sails.Toast as Toast
 import Sails.Types exposing (Faction(..), Island, IslandRole(..))
 import Test exposing (Test, describe, test)
 
@@ -279,7 +280,7 @@ suite =
                     after =
                         apply (List.repeat 30 (Tick 20)) before
                 in
-                Expect.equal (Just (T.bandLandedToast BlueCoats En)) (Maybe.map Tuple.first after.toast)
+                Expect.equal (Just (T.bandLandedToast BlueCoats En)) (Maybe.map (Tuple.first >> Toast.label En) after.toast)
         , test "nobody lands while every hostile ship is sunk, nor from a ship of the player's faction" <|
             \_ ->
                 let
@@ -337,7 +338,7 @@ suite =
                             [ \_ -> Expect.equal True b.landed
                             , \_ -> Expect.equal LandParty.bandSize (List.length b.pirates)
                             , \_ -> Expect.atMost 1.5 (List.map (flat site) b.pirates |> List.maximum |> Maybe.withDefault 99)
-                            , \_ -> Expect.equal (Just (T.bandLandedToast RedCoats En)) (Maybe.map Tuple.first m.toast)
+                            , \_ -> Expect.equal (Just (T.bandLandedToast RedCoats En)) (Maybe.map (Tuple.first >> Toast.label En) m.toast)
                             ]
                             ()
 
@@ -374,7 +375,7 @@ suite =
                     [ \_ -> Expect.equal (40 - Coins.pirateBoarded) m.progress.coins
                     , \_ -> Expect.equal Aboard m.landParty
                     , \_ -> Expect.equal Nothing m.band
-                    , \_ -> Expect.equal (Just (T.partyCaughtToast En 15)) (Maybe.map Tuple.first m.toast)
+                    , \_ -> Expect.equal (Just (T.partyCaughtToast En 15)) (Maybe.map (Tuple.first >> Toast.label En) m.toast)
                     ]
                     ()
         , test "caught with fewer than 15 coins: the purse goes to 0, never below" <|

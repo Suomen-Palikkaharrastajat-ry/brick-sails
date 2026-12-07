@@ -24,6 +24,7 @@ import Sails.Difficulty as Difficulty exposing (Difficulty(..))
 import Sails.GhostShip as GhostShip
 import Sails.I18n as T
 import Sails.Pirates as Pirates exposing (Pirate)
+import Sails.Toast as Toast
 import Sails.Types exposing (Course, CourseProgress)
 import Test exposing (Test, describe, test)
 
@@ -357,7 +358,7 @@ suite =
                                 , \_ -> Expect.equal [ p.id ] hit.trafficSunk
                                 , \_ -> Expect.equal ( [], 0 ) ( hit.piratesSunk, hit.progress.shipsSunk )
                                 , \_ -> Expect.equal ( 2, 80 ) ( List.length hit.traffic, hit.progress.coins )
-                                , \_ -> Expect.equal (Just (T.peacefulSunkToast En 20)) (Maybe.map Tuple.first hit.toast)
+                                , \_ -> Expect.equal (Just (T.peacefulSunkToast En 20)) (Maybe.map (Tuple.first >> Toast.label En) hit.toast)
                                 , \_ -> Expect.equal True (Dict.member p.id hit.trafficRespawnAt)
                                 , \_ -> Expect.atLeast 1 (List.length hit.debris)
                                 ]

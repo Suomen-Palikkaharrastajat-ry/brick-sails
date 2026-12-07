@@ -108,6 +108,7 @@ import Sails.Room as SailsRoom
 import Sails.SavedGame as SavedGame exposing (SavedGame)
 import Sails.Scenery as Scenery
 import Sails.ShipMesh as ShipMesh exposing (ShipMesh)
+import Sails.Toast as Toast
 import Sails.Types exposing (Boat, BoatKind(..), Course, ViewMode(..))
 import Sails.VoyageSnapshot as VoyageSnapshot exposing (VoyageSnapshot)
 import Sails.World as World
@@ -594,7 +595,7 @@ startLocalVoyage model =
             in
             ( { nextModel
                 | viewMode = ViewSailing
-                , sailModel = Just { restored | toast = Just ( SailsI18n.resumedVoyageToast model.language, 4 ) }
+                , sailModel = Just { restored | toast = Just ( Toast.ResumedVoyage, 4 ) }
                 , pendingSnapshot = Nothing
                 , voyageSavedAt = Just restored.simTime
               }
@@ -1125,7 +1126,7 @@ update msg model =
         MultiplayerError err ->
             ( { model
                 | loadError = Just err
-                , sailModel = model.sailModel |> Maybe.map (\s -> { s | toast = Just ( err, 4 ) })
+                , sailModel = model.sailModel |> Maybe.map (\s -> { s | toast = Just ( Toast.NetworkError err, 4 ) })
               }
             , Cmd.none
             )
@@ -1187,7 +1188,7 @@ update msg model =
                     in
                     ( { nextModel
                         | viewMode = ViewSailing
-                        , sailModel = Just { restored | toast = Just ( SailsI18n.resumedVoyageToast model.language, 4 ) }
+                        , sailModel = Just { restored | toast = Just ( Toast.ResumedVoyage, 4 ) }
                         , voyageSavedAt = Just restored.simTime
                       }
                     , Cmd.batch [ GamePorts.calibrateTilt (), plotCmd ]
@@ -2205,7 +2206,7 @@ openSplitPlotBuilder slot req sModel model =
     if busy then
         let
             busyToast =
-                Just ( SailsI18n.plotBusyToast model.language, 2.2 )
+                Just ( Toast.PlotBusy, 2.2 )
 
             toastedSail =
                 if slot == 1 then

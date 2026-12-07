@@ -58,6 +58,7 @@ import Sails.Hull as Hull exposing (Hull)
 import Sails.I18n as T
 import Sails.Physics as Physics
 import Sails.QrShare as QrShare
+import Sails.Toast as Toast exposing (Toast)
 import Sails.Trading as Trading exposing (Good(..), Offer(..))
 import Sails.Types exposing (Course, CourseProgress, SailingState, Wind)
 import Svg
@@ -116,7 +117,7 @@ type alias HudConfig msg =
     , audioMuted : Bool
     , musicMuted : Bool
     , tilt : { available : Bool, enabled : Bool }
-    , toast : Maybe String
+    , toast : Maybe Toast
     , sailLevel : Int
     , wind : Wind
     , weather : Maybe String
@@ -172,7 +173,7 @@ viewHud cfg =
                 [ viewTopLeftButtons cfg
                 , viewTopRightButtons cfg.xboxConnected cfg.language cfg.audioMuted cfg.musicMuted cfg.room cfg.actions
                 ]
-            , viewToast cfg.toast
+            , viewToast cfg.language cfg.toast
             , div
                 [ Attr.class "absolute bottom-0 left-0 flex flex-col items-start gap-2 pointer-events-auto pointer-coarse:bottom-24"
                 , Attr.attribute "data-testid" "hud-steer-controls"
@@ -1209,8 +1210,8 @@ iconLabel label =
 (empty without a toast) as a polite live region, so screen readers announce
 each toast as it appears.
 -}
-viewToast : Maybe String -> Html msg
-viewToast toast =
+viewToast : Language -> Maybe Toast -> Html msg
+viewToast language toast =
     div
         [ Attr.class "absolute left-0 right-0 top-[38%] flex justify-center"
         , Attr.attribute "role" "status"
@@ -1218,8 +1219,7 @@ viewToast toast =
         ]
         [ case toast of
             Just msg ->
-                span [ Attr.class "px-4 py-1.5 rounded-full bg-brand/80 text-brand-yellow font-black text-lg tracking-wide shadow-lg" ]
-                    [ text msg ]
+                Toast.view language msg
 
             Nothing ->
                 text ""

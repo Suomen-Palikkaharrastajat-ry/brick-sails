@@ -17,6 +17,7 @@ import Sails.Coins as Coins
 import Sails.I18n as T
 import Sails.Physics as Physics
 import Sails.Pirates as Pirates exposing (Pirate)
+import Sails.Toast as Toast
 import Sails.Types exposing (Course)
 import Test exposing (Test, describe, test)
 
@@ -261,10 +262,14 @@ suite =
                         (\p ->
                             case (sinking p (racing fresh)).toast of
                                 Just ( toast, _ ) ->
+                                    let
+                                        textLabel =
+                                            Toast.label En toast
+                                    in
                                     Expect.equal ( True, False, False )
-                                        ( String.contains (T.coinsGained En Coins.pirateSunk) toast
-                                        , String.endsWith " s" toast
-                                        , String.contains "−" toast
+                                        ( String.contains (T.coinsGained En Coins.pirateSunk) textLabel
+                                        , String.endsWith " s" textLabel
+                                        , String.contains "−" textLabel
                                         )
 
                                 Nothing ->

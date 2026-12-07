@@ -11,6 +11,7 @@ import I18n exposing (Language(..))
 import Main exposing (Flags, Model, Msg(..))
 import Sails.Difficulty exposing (Difficulty(..))
 import Sails.I18n as SailsI18n
+import Sails.Toast as Toast
 import Sails.Trading as Trading
 import Sails.VoyageSnapshot as VoyageSnapshot exposing (VoyageSnapshot)
 import Test exposing (Test, describe, test)
@@ -99,7 +100,7 @@ suite =
                 run [ found courseId, StartSailing ]
                     |> .sailModel
                     |> Maybe.andThen .toast
-                    |> Maybe.map Tuple.first
+                    |> Maybe.map (Tuple.first >> Toast.label En)
                     |> Expect.equal (Just (SailsI18n.resumedVoyageToast En))
         , test "a snapshot of another course is not resumed and is kept" <|
             \_ ->
