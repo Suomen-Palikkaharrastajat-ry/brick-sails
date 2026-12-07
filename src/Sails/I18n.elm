@@ -59,6 +59,8 @@ module Sails.I18n exposing
     , finishToast
     , fireButton
     , fireTitle
+    , fourthFramingLabel
+    , fourthFramingOffLabel
     , fromFlag
     , fullscreenLabel
     , gamepadHelp
@@ -109,6 +111,8 @@ module Sails.I18n exposing
     , playerTwoLabel
     , plotBuildHelp
     , plotBusyToast
+    , pvpShootingLabel
+    , pvpShootingOffLabel
     , qrCameraFailed
     , qrScanButton
     , qrScanNotABuild
@@ -163,8 +167,6 @@ module Sails.I18n exposing
     , startRace
     , steerLabel
     , tapAnchorToMoorLabel
-    , thirdFramingLabel
-    , thirdFramingOffLabel
     , tiltSailHelp
     , tiltToSteerLabel
     , title
@@ -1235,8 +1237,10 @@ allPhrases =
     , ( "configHeading", configHeading )
     , ( "fullscreenLabel", fullscreenLabel )
     , ( "exitFullscreenLabel", exitFullscreenLabel )
-    , ( "thirdFramingOffLabel", thirdFramingOffLabel )
+    , ( "fourthFramingOffLabel", fourthFramingOffLabel )
     , ( "plotBusyToast", plotBusyToast )
+    , ( "pvpShootingLabel", pvpShootingLabel )
+    , ( "pvpShootingOffLabel", pvpShootingOffLabel )
     , ( "loadingBricks", \l -> loadingBricks l 1 2 )
     , ( "muteLabel muted", \l -> muteLabel l True )
     , ( "muteLabel unmuted", \l -> muteLabel l False )
@@ -1444,7 +1448,7 @@ allPhrases =
     , ( "hotSeatModeLabel", hotSeatModeLabel )
     , ( "playerOneLabel", playerOneLabel )
     , ( "playerTwoLabel", playerTwoLabel )
-    , ( "thirdFramingLabel", thirdFramingLabel )
+    , ( "fourthFramingLabel", fourthFramingLabel )
     ]
 
 
@@ -2123,11 +2127,11 @@ playerTwoLabel lang =
     pick lang "Pelaaja 2" "Player 2"
 
 
-{-| Toggle label for situational rule-of-thirds camera framing (`first`/`last` third).
+{-| Toggle label for situational rule-of-fourths camera framing (`first`/`last` fourth).
 -}
-thirdFramingLabel : Language -> String
-thirdFramingLabel lang =
-    pick lang "Kolmannesrajaus" "Rule-of-thirds framing"
+fourthFramingLabel : Language -> String
+fourthFramingLabel lang =
+    pick lang "Neljännesrajaus" "Rule-of-fourths framing"
 
 
 {-| Heading of the Shipyard Settings / Configuration panel.
@@ -2151,10 +2155,10 @@ exitFullscreenLabel lang =
     pick lang "Poistu koko näytöstä" "Exit fullscreen"
 
 
-{-| Status label when rule-of-thirds camera framing is off (centered framing).
+{-| Status label when rule-of-fourths camera framing is off (centered framing).
 -}
-thirdFramingOffLabel : Language -> String
-thirdFramingOffLabel lang =
+fourthFramingOffLabel : Language -> String
+fourthFramingOffLabel lang =
     pick lang "Keskellä" "Centered"
 
 
@@ -2170,3 +2174,17 @@ plotBusyToast lang =
 crewVisualLabel : Language -> String
 crewVisualLabel lang =
     pick lang "Miehistöasetusten esikatselu" "Crew mode preview"
+
+
+{-| Toggle label for player-vs-player (P2P) cannon shooting.
+-}
+pvpShootingLabel : Language -> String
+pvpShootingLabel lang =
+    pick lang "Pelaajien välinen ammunta" "Player-vs-player shooting"
+
+
+{-| Status label when player-vs-player cannon shooting is disabled.
+-}
+pvpShootingOffLabel : Language -> String
+pvpShootingOffLabel lang =
+    pick lang "Yhteistyö (ei P2P-ammuntaa)" "Co-op (no PvP shooting)"

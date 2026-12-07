@@ -83,7 +83,8 @@ type ShipyardFocus
     | FocusModeOnline8P
     | FocusSlotP1
     | FocusSlotP2
-    | FocusThirdFraming
+    | FocusFourthFraming
+    | FocusPvpShooting
     | FocusFullscreen
     | FocusMute
     | FocusHelp
@@ -112,7 +113,8 @@ type alias ShipyardActions msg =
     , onToggleHelp : msg
     , onSetPlayMode : PlayMode -> msg
     , onSelectPlayerSlot : PlayerSlot -> msg
-    , onToggleThirdFraming : msg
+    , onToggleFourthFraming : msg
+    , onTogglePvpShooting : msg
     , onToggleFullscreen : msg
     }
 
@@ -164,7 +166,8 @@ viewShipyard :
     , activeSlot : PlayerSlot
     , playerOneName : String
     , playerTwoName : String
-    , thirdFraming : Bool
+    , fourthFraming : Bool
+    , pvpShooting : Bool
     , isFullscreen : Bool
     , xboxConnected : Bool
     , xboxFocus : Maybe ShipyardFocus
@@ -1219,13 +1222,15 @@ viewCrewVisual language playMode roomCode =
         )
 
 
-{-| Configuration panel next to World and Crew: rule-of-thirds camera framing
-and, when a gamepad is connected, a fullscreen toggle button.
+{-| Configuration panel next to World and Crew: rule-of-fourths camera framing,
+player-vs-player (P2P) shooting toggle, and, when a gamepad is connected, a
+fullscreen toggle button.
 -}
 viewConfigSection :
     { a
         | language : Language
-        , thirdFraming : Bool
+        , fourthFraming : Bool
+        , pvpShooting : Bool
         , isFullscreen : Bool
         , xboxConnected : Bool
         , xboxFocus : Maybe ShipyardFocus
@@ -1254,13 +1259,24 @@ viewConfigSection cfg =
             else
                 FeatherIcons.maximize2
 
-        statusText =
-            (if cfg.thirdFraming then
-                T.thirdFramingLabel language
+        framingStatus =
+            if cfg.fourthFraming then
+                T.fourthFramingLabel language
 
-             else
-                T.thirdFramingOffLabel language
-            )
+            else
+                T.fourthFramingOffLabel language
+
+        pvpStatus =
+            if cfg.pvpShooting then
+                T.pvpShootingLabel language
+
+            else
+                T.pvpShootingOffLabel language
+
+        statusText =
+            framingStatus
+                ++ " • "
+                ++ pvpStatus
                 ++ (if cfg.xboxConnected && cfg.isFullscreen then
                         " • " ++ T.fullscreenLabel language
 
@@ -1289,20 +1305,20 @@ viewConfigSection cfg =
             [ div [ Attr.class "flex flex-wrap items-center gap-2", Attr.attribute "data-testid" "config-controls-row" ]
                 [ button
                     ([ Attr.type_ "button"
-                     , onClick actions.onToggleThirdFraming
-                     , Attr.title (T.thirdFramingLabel language)
-                     , Attr.attribute "aria-label" (T.thirdFramingLabel language)
+                     , onClick actions.onToggleFourthFraming
+                     , Attr.title (T.fourthFramingLabel language)
+                     , Attr.attribute "aria-label" (T.fourthFramingLabel language)
                      , Attr.attribute "aria-pressed"
-                        (if cfg.thirdFraming then
+                        (if cfg.fourthFraming then
                             "true"
 
                          else
                             "false"
                         )
-                     , Attr.attribute "data-testid" "third-framing-toggle"
+                     , Attr.attribute "data-testid" "fourth-framing-toggle"
                      , Attr.class
                         ("w-11 h-11 shrink-0 flex items-center justify-center rounded-xl border cursor-pointer transition-colors "
-                            ++ (if cfg.thirdFraming then
+                            ++ (if cfg.fourthFraming then
                                     "bg-brand-yellow text-brand border-brand-yellow"
 
                                 else
@@ -1310,9 +1326,35 @@ viewConfigSection cfg =
                                )
                         )
                      ]
-                        ++ focusAttrs (isFocusedTarget cfg FocusThirdFraming)
+                        ++ focusAttrs (isFocusedTarget cfg FocusFourthFraming)
                     )
-                    [ MenuIcons.ruleOfThirds |> FeatherIcons.withSize 20 |> FeatherIcons.toHtml [ Attr.attribute "aria-hidden" "true" ] ]
+                    [ MenuIcons.ruleOfFourths |> FeatherIcons.withSize 20 |> FeatherIcons.toHtml [ Attr.attribute "aria-hidden" "true" ] ]
+                , button
+                    ([ Attr.type_ "button"
+                     , onClick actions.onTogglePvpShooting
+                     , Attr.title (T.pvpShootingLabel language)
+                     , Attr.attribute "aria-label" (T.pvpShootingLabel language)
+                     , Attr.attribute "aria-pressed"
+                        (if cfg.pvpShooting then
+                            "true"
+
+                         else
+                            "false"
+                        )
+                     , Attr.attribute "data-testid" "pvp-shooting-toggle"
+                     , Attr.class
+                        ("w-11 h-11 shrink-0 flex items-center justify-center rounded-xl border cursor-pointer transition-colors "
+                            ++ (if cfg.pvpShooting then
+                                    "bg-brand-yellow text-brand border-brand-yellow"
+
+                                else
+                                    "bg-slate-900/80 text-white border-slate-400/30 hover:border-white/50"
+                               )
+                        )
+                     ]
+                        ++ focusAttrs (isFocusedTarget cfg FocusPvpShooting)
+                    )
+                    [ MenuIcons.pvpShooting |> FeatherIcons.withSize 20 |> FeatherIcons.toHtml [ Attr.attribute "aria-hidden" "true" ] ]
                 , if cfg.xboxConnected then
                     button
                         ([ Attr.type_ "button"

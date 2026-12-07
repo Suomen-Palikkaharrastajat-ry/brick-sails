@@ -3,7 +3,7 @@ module HotSeatAndConfigTest exposing (suite)
 {-| Unit tests covering:
 
   - Shipyard Configuration panel (`config-section`) next to World and Crew,
-    housing rule-of-thirds camera framing (`third-framing-toggle`) and a
+    housing rule-of-fourths camera framing (`fourth-framing-toggle`) and a
     gamepad-gated Fullscreen toggle (`fullscreen-toggle`).
   - Complete removal of `Cutter` and Player 2 ship defaulting to Player 1's
     ship unless customized separately.
@@ -35,6 +35,7 @@ import Sails.Chart as Chart
 import Sails.Difficulty as Difficulty
 import Sails.Hull as Hull
 import Sails.I18n as T
+import Sails.Pirates as Pirates
 import Test exposing (Test, describe, test)
 import Test.Html.Event as Event
 import Test.Html.Query as Query
@@ -102,7 +103,8 @@ viewShipyardWithSaved m hasSavedGame =
         , activeSlot = m.activeSlot
         , playerOneName = T.boatName m.language m.boat.name
         , playerTwoName = T.boatName m.language p2Boat.name
-        , thirdFraming = m.thirdFraming
+        , fourthFraming = m.fourthFraming
+        , pvpShooting = m.pvpShooting
         , isFullscreen = m.isFullscreen
         , xboxConnected = Gamepad.isConnected m.gamepad
         , xboxFocus = Just m.shipyardFocus
@@ -129,7 +131,8 @@ viewShipyardWithSaved m hasSavedGame =
             , onToggleHelp = ToggleShipyardHelp
             , onSetPlayMode = SetPlayMode
             , onSelectPlayerSlot = SelectPlayerSlot
-            , onToggleThirdFraming = ToggleThirdFraming
+            , onToggleFourthFraming = ToggleFourthFraming
+            , onTogglePvpShooting = TogglePvpShooting
             , onToggleFullscreen = ToggleFullscreen
             }
         }
@@ -139,7 +142,7 @@ suite : Test
 suite =
     describe "Config panel, ship defaults, PvP, dynamic split screen & independent plot building"
         [ describe "Shipyard Configuration panel & Fullscreen button"
-            [ test "renders Config panel with third-framing-toggle and shows fullscreen-toggle only when gamepad is connected" <|
+            [ test "renders Config panel with fourth-framing-toggle and shows fullscreen-toggle only when gamepad is connected" <|
                 \_ ->
                     let
                         mDisconnected =
@@ -172,7 +175,14 @@ suite =
                         , \_ ->
                             disconnectedQuery
                                 |> Query.find [ Selector.attribute (Attr.attribute "data-testid" "config-controls-row") ]
-                                |> Query.has [ Selector.attribute (Attr.attribute "data-testid" "third-framing-toggle") ]
+                                |> Query.has
+                                    [ Selector.attribute (Attr.attribute "data-testid" "fourth-framing-toggle")
+                                    , Selector.attribute (Attr.attribute "data-testid" "pvp-shooting-toggle")
+                                    ]
+                        , \_ ->
+                            disconnectedQuery
+                                |> Query.find [ Selector.attribute (Attr.attribute "data-testid" "pvp-shooting-toggle") ]
+                                |> Query.has [ Selector.attribute (Attr.attribute "aria-pressed" "true") ]
                         , \_ ->
                             disconnectedQuery
                                 |> Query.findAll [ Selector.attribute (Attr.attribute "data-testid" "fullscreen-toggle") ]
@@ -300,6 +310,172 @@ suite =
                         , \_ -> Expect.within (Expect.Absolute 0.01) Hull.fresh.health hitP2Only.hull.health
                         , \_ -> Expect.lessThan Hull.fresh.health hitP1Only.hull.health
                         , \_ -> Expect.within (Expect.Absolute 0.01) Hull.fresh.health (hitP1Only.player2 |> Maybe.map (.hull >> .health) |> Maybe.withDefault 0)
+                        ]
+                        ()
+            , test "hot-seat auto-targeting selects hostile and peaceful NPCs in range before other player, and targets other player only when no NPCs are in range" <|
+                \_ ->
+                    let
+                        base =
+                            Sail.initSail En Boats.default Archipelago.defaultCourse True Nothing { available = False, enabled = False } 1280 720
+                                |> Sail.enableHotSeat Boats.default
+
+                        friendlyBase =
+                            Sail.setDifficulty Difficulty.FriendlyNpcs base
+                    in
+                    case ( base.pirates, friendlyBase.traffic ) of
+                        ( p :: _, t :: _ ) ->
+                            let
+                                pRec =
+                                    Vec3.toRecord (Pirates.stateAt base.simTime p).position
+
+                                tRec =
+                                    Vec3.toRecord (Pirates.stateAt friendlyBase.simTime t).position
+
+                                placeRelative d1 d2 centerRec model =
+                                    let
+                                        p1Pos =
+                                            vec3 (centerRec.x - d1) 0 centerRec.z
+
+                                        p2Pos =
+                                            vec3 (centerRec.x - d2) 0 centerRec.z
+
+                                        p1State =
+                                            model.state
+                                    in
+                                    { model
+                                        | state = { p1State | position = p1Pos, speed = 0 }
+                                        , player2 =
+                                            Maybe.map
+                                                (\p2 ->
+                                                    let
+                                                        st =
+                                                            p2.state
+                                                    in
+                                                    { p2 | state = { st | position = p2Pos, speed = 0 } }
+                                                )
+                                                model.player2
+                                    }
+
+                                withPirate =
+                                    placeRelative 22 30 pRec { base | pirates = [ p ], traffic = [] }
+
+                                p1PirateTargets =
+                                    Sail.cannonTargets withPirate
+
+                                p2PirateTargets =
+                                    Sail.cannonTargetsFor 2 (withPirate.player2 |> Maybe.map (.state >> .position) |> Maybe.withDefault (vec3 0 0 0)) withPirate
+
+                                p1ExpectedPirate =
+                                    vec3 pRec.x (Vec3.getY (Maybe.withDefault (vec3 0 0 0) (List.head p1PirateTargets))) pRec.z
+
+                                withTraffic =
+                                    placeRelative 22 30 tRec { friendlyBase | pirates = [], traffic = [ t ] }
+
+                                p1TrafficTargets =
+                                    Sail.cannonTargets withTraffic
+
+                                outOfRangeNpc =
+                                    placeRelative 50 65 pRec { base | pirates = [ p ], traffic = [] }
+
+                                p1FallbackTargets =
+                                    Sail.cannonTargets outOfRangeNpc
+
+                                p2FallbackTargets =
+                                    Sail.cannonTargetsFor 2 (outOfRangeNpc.player2 |> Maybe.map (.state >> .position) |> Maybe.withDefault (vec3 0 0 0)) outOfRangeNpc
+                            in
+                            Expect.all
+                                [ \_ -> Expect.equal True (List.any (\pos -> Vec3.distance pos p1ExpectedPirate < 5.0) p1PirateTargets)
+                                , \_ -> Expect.equal False (List.any (\pos -> Vec3.distance pos (vec3 (pRec.x - 30) 0 pRec.z) < 5.0) p1PirateTargets)
+                                , \_ -> Expect.equal True (List.any (\pos -> Vec3.distance pos p1ExpectedPirate < 5.0) p2PirateTargets)
+                                , \_ -> Expect.equal False (List.any (\pos -> Vec3.distance pos (vec3 (pRec.x - 22) 0 pRec.z) < 5.0) p2PirateTargets)
+                                , \_ -> Expect.equal True (List.any (\pos -> Vec3.distance pos (vec3 tRec.x (Vec3.getY pos) tRec.z) < 5.0) p1TrafficTargets)
+                                , \_ -> Expect.equal False (List.any (\pos -> Vec3.distance pos (vec3 (tRec.x - 30) 0 tRec.z) < 5.0) p1TrafficTargets)
+                                , \_ -> Expect.equal True (List.any (\pos -> Vec3.distance pos (vec3 (pRec.x - 65) 0 pRec.z) < 1.0) p1FallbackTargets)
+                                , \_ -> Expect.equal True (List.any (\pos -> Vec3.distance pos (vec3 (pRec.x - 50) 0 pRec.z) < 1.0) p2FallbackTargets)
+                                ]
+                                ()
+
+                        _ ->
+                            Expect.fail "expected at least one pirate and one peaceful traffic ship"
+            , test "pvpShooting setting toggles in Shipyard Config, prevents player targeting & hits when off, while pirate shots still hit" <|
+                \_ ->
+                    let
+                        m0 =
+                            Tuple.first (Main.init flags)
+
+                        ( mPvpOff, _ ) =
+                            Main.update TogglePvpShooting m0
+
+                        ( mSailing, _ ) =
+                            Main.update StartSailing mPvpOff
+
+                        baseOff =
+                            Sail.initSail En Boats.default Archipelago.defaultCourse True Nothing { available = False, enabled = False } 1280 720
+                                |> Sail.enableHotSeat Boats.default
+                                |> Sail.setPvpShooting False
+
+                        p1State =
+                            baseOff.state
+
+                        p2State =
+                            baseOff.player2 |> Maybe.map .state |> Maybe.withDefault p1State
+
+                        placedOff =
+                            { baseOff
+                                | pirates = []
+                                , traffic = []
+                                , state = { p1State | position = vec3 0 0 0, speed = 0 }
+                                , player2 =
+                                    Maybe.map
+                                        (\p2 ->
+                                            { p2 | state = { p2State | position = vec3 20 0 0, speed = 0 } }
+                                        )
+                                        baseOff.player2
+                            }
+
+                        p1BallAtP2 =
+                            { id = 201
+                            , position = vec3 20 0.5 0
+                            , velocity = vec3 0 -1 0
+                            , age = 0.2
+                            , sourceSlot = 1
+                            }
+
+                        p2BallAtP1 =
+                            { id = 202
+                            , position = vec3 0 0.5 0
+                            , velocity = vec3 0 -1 0
+                            , age = 0.2
+                            , sourceSlot = 2
+                            }
+
+                        pirateBallAtP1 =
+                            { id = 203
+                            , position = vec3 0 0.5 0
+                            , velocity = vec3 0 -1 0
+                            , age = 0.2
+                            , sourceSlot = Pirates.shipSlot 0
+                            }
+
+                        afterPlayerBalls =
+                            Tuple.first (Sail.update (Tick 20) { placedOff | cannonballs = [ p1BallAtP2, p2BallAtP1 ] })
+
+                        afterPirateBall =
+                            Tuple.first (Sail.update (Tick 20) { placedOff | cannonballs = [ pirateBallAtP1 ] })
+                    in
+                    Expect.all
+                        [ \_ -> Expect.equal True m0.pvpShooting
+                        , \_ -> Expect.equal False mPvpOff.pvpShooting
+                        , \_ ->
+                            Query.fromHtml (viewShipyardOf mPvpOff)
+                                |> Query.find [ Selector.attribute (Attr.attribute "data-testid" "pvp-shooting-toggle") ]
+                                |> Query.has [ Selector.attribute (Attr.attribute "aria-pressed" "false") ]
+                        , \_ -> Expect.equal (Just False) (Maybe.map .pvpShooting mSailing.sailModel)
+                        , \_ -> Expect.equal False (List.any (\t -> Vec3.distance t (vec3 20 0 0) < 0.1) (Sail.cannonTargets placedOff))
+                        , \_ -> Expect.equal False (List.any (\t -> Vec3.distance t (vec3 0 0 0) < 0.1) (Sail.cannonTargetsFor 2 (vec3 20 0 0) placedOff))
+                        , \_ -> Expect.within (Expect.Absolute 0.01) Hull.fresh.health afterPlayerBalls.hull.health
+                        , \_ -> Expect.within (Expect.Absolute 0.01) Hull.fresh.health (afterPlayerBalls.player2 |> Maybe.map (.hull >> .health) |> Maybe.withDefault 0)
+                        , \_ -> Expect.lessThan Hull.fresh.health afterPirateBall.hull.health
                         ]
                         ()
             ]

@@ -300,7 +300,8 @@ shipyardView helpOpen =
         , activeSlot = Shipyard.SlotPlayer1
         , playerOneName = "Sloop"
         , playerTwoName = "Sloop"
-        , thirdFraming = False
+        , fourthFraming = False
+        , pvpShooting = True
         , isFullscreen = False
         , xboxConnected = False
         , xboxFocus = Nothing
@@ -327,7 +328,8 @@ shipyardView helpOpen =
             , onToggleHelp = Help
             , onSetPlayMode = \_ -> Other
             , onSelectPlayerSlot = \_ -> Other
-            , onToggleThirdFraming = Other
+            , onToggleFourthFraming = Other
+            , onTogglePvpShooting = Other
             , onToggleFullscreen = Other
             }
         }

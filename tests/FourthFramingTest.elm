@@ -1,21 +1,21 @@
-module ThirdFramingTest exposing (suite)
+module FourthFramingTest exposing (suite)
 
-{-| Unit tests for the toggleable rule-of-thirds camera framing (`first`/`last`
-third) in Brick Sails:
+{-| Unit tests for the toggleable rule-of-fourths camera framing (`first`/`last`
+fourth) in Brick Sails:
 
-  - Default (`thirdFraming = False`) centers the ship horizontally at
+  - Default (`fourthFraming = False`) centers the ship horizontally at
     `width / 2` in `CannonPick.projectToScreen`;
-  - With `thirdFraming = True`, points of interest on screen-right shift the
-    ship to the first third (`width / 3`) in both landscape (`1280×720`) and
+  - With `fourthFraming = True`, points of interest on screen-right shift the
+    ship to the first fourth (`width / 4`) in both landscape (`1280×720`) and
     portrait (`480×840`), and points of interest on screen-left shift it to the
-    last third (`2 * width / 3`);
+    last fourth (`3 * width / 4`);
   - Active cannon shots (`setShootFocus`) and turning (`turnRate`) choose the
-    opposite third to give clear look-ahead / line-of-fire space;
-  - `Sail.setThirdFraming True` configures both Player 1 and Player 2 cameras
+    opposite fourth to give clear look-ahead / line-of-fire space;
+  - `Sail.setFourthFraming True` configures both Player 1 and Player 2 cameras
     in 2-player hot-seat voyages;
-  - `Pages.Shipyard` renders `[data-testid="third-framing-toggle"]` at the end
-    of `crew-controls-row`, `Main.ToggleThirdFraming` toggles `aria-pressed`,
-    and `Main.StartSailing` carries `thirdFraming = True` into `SailModel`.
+  - `Pages.Shipyard` renders `[data-testid="fourth-framing-toggle"]` in
+    `config-controls-row`, `Main.ToggleFourthFraming` toggles `aria-pressed`,
+    and `Main.StartSailing` carries `fourthFraming = True` into `SailModel`.
 
 -}
 
@@ -83,7 +83,8 @@ shipyardViewOf m =
         , activeSlot = m.activeSlot
         , playerOneName = T.boatName m.language m.boat.name
         , playerTwoName = T.boatName m.language (Maybe.withDefault m.boat m.playerTwoBoat).name
-        , thirdFraming = m.thirdFraming
+        , fourthFraming = m.fourthFraming
+        , pvpShooting = m.pvpShooting
         , isFullscreen = m.isFullscreen
         , xboxConnected = False
         , xboxFocus = Just m.shipyardFocus
@@ -110,7 +111,8 @@ shipyardViewOf m =
             , onToggleHelp = ToggleShipyardHelp
             , onSetPlayMode = SetPlayMode
             , onSelectPlayerSlot = SelectPlayerSlot
-            , onToggleThirdFraming = ToggleThirdFraming
+            , onToggleFourthFraming = ToggleFourthFraming
+            , onTogglePvpShooting = TogglePvpShooting
             , onToggleFullscreen = ToggleFullscreen
             }
         }
@@ -132,8 +134,8 @@ runFollow steps aspect boat heading hint startFollow =
 
 suite : Test
 suite =
-    describe "Rule-of-thirds dynamic camera framing"
-        [ describe "CameraRig situational third placement"
+    describe "Rule-of-fourths dynamic camera framing"
+        [ describe "CameraRig situational fourth placement"
             [ test "default centered mode keeps the boat at width / 2" <|
                 \_ ->
                     let
@@ -153,7 +155,7 @@ suite =
 
                         Nothing ->
                             Expect.fail "expected boat to project on screen"
-            , test "thirdFraming puts boat on first third when interest is right and last third when interest is left (landscape & portrait)" <|
+            , test "fourthFraming puts boat on first fourth when interest is right and last fourth when interest is left (landscape & portrait)" <|
                 \_ ->
                     let
                         boat =
@@ -173,7 +175,7 @@ suite =
 
                         landFirst =
                             CameraRig.initFollow boat 0
-                                |> CameraRig.setThirdFraming True
+                                |> CameraRig.setFourthFraming True
                                 |> runFollow 80 aspectLand boat 0 (Just interestRight)
 
                         landLast =
@@ -182,34 +184,34 @@ suite =
 
                         portFirst =
                             CameraRig.initFollow boat 0
-                                |> CameraRig.setThirdFraming True
+                                |> CameraRig.setFourthFraming True
                                 |> runFollow 80 aspectPort boat 0 (Just interestRight)
                     in
                     Expect.all
                         [ \_ ->
                             case projectBoatX landFirst 1280 720 boat of
                                 Just sx ->
-                                    Expect.within (Expect.Absolute 35.0) (1280.0 / 3.0) sx
+                                    Expect.within (Expect.Absolute 35.0) (1280.0 / 4.0) sx
 
                                 Nothing ->
-                                    Expect.fail "expected landscape first third projection"
+                                    Expect.fail "expected landscape first fourth projection"
                         , \_ ->
                             case projectBoatX landLast 1280 720 boat of
                                 Just sx ->
-                                    Expect.within (Expect.Absolute 35.0) (2.0 * 1280.0 / 3.0) sx
+                                    Expect.within (Expect.Absolute 35.0) (3.0 * 1280.0 / 4.0) sx
 
                                 Nothing ->
-                                    Expect.fail "expected landscape last third projection"
+                                    Expect.fail "expected landscape last fourth projection"
                         , \_ ->
                             case projectBoatX portFirst 480 840 boat of
                                 Just sx ->
-                                    Expect.within (Expect.Absolute 25.0) (480.0 / 3.0) sx
+                                    Expect.within (Expect.Absolute 25.0) (480.0 / 4.0) sx
 
                                 Nothing ->
-                                    Expect.fail "expected portrait first third projection"
+                                    Expect.fail "expected portrait first fourth projection"
                         ]
                         ()
-            , test "active cannon shots to right/left pick opposite thirds" <|
+            , test "active cannon shots to right/left pick opposite fourths" <|
                 \_ ->
                     let
                         boat =
@@ -223,7 +225,7 @@ suite =
                             List.foldl
                                 (\_ acc -> CameraRig.stepFollowWithHint 0.05 aspect boat 0 5.0 Nothing Nothing acc)
                                 (CameraRig.initFollow boat 0
-                                    |> CameraRig.setThirdFraming True
+                                    |> CameraRig.setFourthFraming True
                                     |> CameraRig.setShootFocus bearing 2.0
                                 )
                                 (List.range 1 30)
@@ -235,11 +237,11 @@ suite =
                             stepShot 90
                     in
                     Expect.all
-                        [ \_ -> Expect.within (Expect.Absolute 0.01) 1.0 shotRight.thirdSide
-                        , \_ -> Expect.within (Expect.Absolute 0.01) -1.0 shotLeft.thirdSide
+                        [ \_ -> Expect.within (Expect.Absolute 0.01) 1.0 shotRight.fourthSide
+                        , \_ -> Expect.within (Expect.Absolute 0.01) -1.0 shotLeft.fourthSide
                         ]
                         ()
-            , test "turning picks look-ahead third when no interest hint dominates" <|
+            , test "turning picks look-ahead fourth when no interest hint dominates" <|
                 \_ ->
                     let
                         boat =
@@ -251,7 +253,7 @@ suite =
                         turnLoop dirDeg =
                             List.foldl
                                 (\i acc -> CameraRig.stepFollowWithHint 0.05 aspect boat (toFloat i * dirDeg) 6.0 Nothing Nothing acc)
-                                (CameraRig.initFollow boat 0 |> CameraRig.setThirdFraming True)
+                                (CameraRig.initFollow boat 0 |> CameraRig.setFourthFraming True)
                                 (List.range 1 25)
 
                         turningLeft =
@@ -261,52 +263,52 @@ suite =
                             turnLoop -3.0
                     in
                     Expect.all
-                        [ \_ -> Expect.within (Expect.Absolute 0.01) -1.0 turningLeft.thirdSide
-                        , \_ -> Expect.within (Expect.Absolute 0.01) 1.0 turningRight.thirdSide
+                        [ \_ -> Expect.within (Expect.Absolute 0.01) -1.0 turningLeft.fourthSide
+                        , \_ -> Expect.within (Expect.Absolute 0.01) 1.0 turningRight.fourthSide
                         ]
                         ()
             ]
         , describe "Sail hot-seat and Shipyard integration"
-            [ test "Sail.setThirdFraming True enables rule-of-thirds framing on both P1 and P2" <|
+            [ test "Sail.setFourthFraming True enables rule-of-fourths framing on both P1 and P2" <|
                 \_ ->
                     let
                         hot =
                             Sail.initSail En Boats.default Archipelago.defaultCourse True Nothing { available = False, enabled = False } 1280 720
                                 |> Sail.enableHotSeat Boats.default
-                                |> Sail.setThirdFraming True
+                                |> Sail.setFourthFraming True
                     in
                     Expect.all
-                        [ \_ -> Expect.equal True hot.thirdFraming
-                        , \_ -> Expect.equal True hot.follow.thirdFraming
-                        , \_ -> Expect.equal (Just True) (Maybe.map (.follow >> .thirdFraming) hot.player2)
+                        [ \_ -> Expect.equal True hot.fourthFraming
+                        , \_ -> Expect.equal True hot.follow.fourthFraming
+                        , \_ -> Expect.equal (Just True) (Maybe.map (.follow >> .fourthFraming) hot.player2)
                         ]
                         ()
-            , test "Shipyard toggles third-framing button in config controls and applies it on StartSailing" <|
+            , test "Shipyard toggles fourth-framing button in config controls and applies it on StartSailing" <|
                 \_ ->
                     let
                         m0 =
                             Tuple.first (Main.init flags)
 
                         ( mToggled, _ ) =
-                            Main.update ToggleThirdFraming m0
+                            Main.update ToggleFourthFraming m0
 
                         ( mSailing, _ ) =
                             Main.update StartSailing mToggled
                     in
                     Expect.all
-                        [ \_ -> Expect.equal False m0.thirdFraming
-                        , \_ -> Expect.equal True mToggled.thirdFraming
+                        [ \_ -> Expect.equal False m0.fourthFraming
+                        , \_ -> Expect.equal True mToggled.fourthFraming
                         , \_ ->
                             Query.fromHtml (shipyardViewOf m0)
                                 |> Query.find [ Selector.attribute (Attr.attribute "data-testid" "config-controls-row") ]
-                                |> Query.find [ Selector.attribute (Attr.attribute "data-testid" "third-framing-toggle") ]
+                                |> Query.find [ Selector.attribute (Attr.attribute "data-testid" "fourth-framing-toggle") ]
                                 |> Query.has [ Selector.attribute (Attr.attribute "aria-pressed" "false"), Selector.tag "svg" ]
                         , \_ ->
                             Query.fromHtml (shipyardViewOf mToggled)
-                                |> Query.find [ Selector.attribute (Attr.attribute "data-testid" "third-framing-toggle") ]
+                                |> Query.find [ Selector.attribute (Attr.attribute "data-testid" "fourth-framing-toggle") ]
                                 |> Query.has [ Selector.attribute (Attr.attribute "aria-pressed" "true") ]
                         , \_ -> Expect.equal ViewSailing mSailing.viewMode
-                        , \_ -> Expect.equal (Just True) (Maybe.map .thirdFraming mSailing.sailModel)
+                        , \_ -> Expect.equal (Just True) (Maybe.map .fourthFraming mSailing.sailModel)
                         ]
                         ()
             ]

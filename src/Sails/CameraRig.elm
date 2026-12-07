@@ -8,8 +8,8 @@ module Sails.CameraRig exposing
     , jolt
     , knockShake
     , setCannonShotFocus
+    , setFourthFraming
     , setShootFocus
-    , setThirdFraming
     , stepFollow
     , stepFollowWithHint
     , stepSharedFollow
@@ -62,9 +62,9 @@ type alias Follow =
     , shootBearing : Float
     , shotAlong : Bool
     , side : Float
-    , thirdFraming : Bool
-    , thirdSide : Float
-    , thirdOffset : Float
+    , fourthFraming : Bool
+    , fourthSide : Float
+    , fourthOffset : Float
     , aspect : Float
     }
 
@@ -107,33 +107,33 @@ initFollow boat heading =
     , shootBearing = 0
     , shotAlong = False
     , side = 1
-    , thirdFraming = False
-    , thirdSide = 1
-    , thirdOffset = 0
+    , fourthFraming = False
+    , fourthSide = 1
+    , fourthOffset = 0
     , aspect = 16.0 / 9.0
     }
 
 
-{-| Enable or disable rule-of-thirds horizontal framing (`first`/`last` third
+{-| Enable or disable rule-of-fourths horizontal framing (`first`/`last` fourth
 based on current cannon/navigation/turn situation).
 -}
-setThirdFraming : Bool -> Follow -> Follow
-setThirdFraming enabled follow =
+setFourthFraming : Bool -> Follow -> Follow
+setFourthFraming enabled follow =
     if enabled then
         { follow
-            | thirdFraming = True
-            , thirdOffset =
-                if abs follow.thirdOffset < 0.01 then
-                    follow.thirdSide
+            | fourthFraming = True
+            , fourthOffset =
+                if abs follow.fourthOffset < 0.01 then
+                    follow.fourthSide
 
                 else
-                    follow.thirdOffset
+                    follow.fourthOffset
         }
 
     else
         { follow
-            | thirdFraming = False
-            , thirdOffset = 0
+            | fourthFraming = False
+            , fourthOffset = 0
         }
 
 
@@ -300,8 +300,8 @@ stepFollow dt aspect boat heading speed next follow =
 
 
 {-| Advance the follow camera one frame with an optional world-space point of
-interest `framingHint` used by rule-of-thirds framing to place the subject in
-the first or last third of the viewport.
+interest `framingHint` used by rule-of-fourths framing to place the subject in
+the first or last fourth of the viewport.
 -}
 stepFollowWithHint : Float -> Float -> Vec3 -> Float -> Float -> Maybe Vec3 -> Maybe Vec3 -> Follow -> Follow
 stepFollowWithHint dt aspect boat heading speed next framingHint follow =
@@ -438,7 +438,7 @@ stepFollowWithHint dt aspect boat heading speed next framingHint follow =
         rightVec =
             vec3 -(cos nextEyeRad) 0 (sin nextEyeRad)
 
-        turnThirdSide =
+        turnFourthSide =
             if turnRate > 0.25 then
                 -1.0
 
@@ -446,9 +446,9 @@ stepFollowWithHint dt aspect boat heading speed next framingHint follow =
                 1.0
 
             else
-                follow.thirdSide
+                follow.fourthSide
 
-        hintThirdSide =
+        hintFourthSide =
             case framingHint of
                 Just hintPos ->
                     let
@@ -476,15 +476,15 @@ stepFollowWithHint dt aspect boat heading speed next framingHint follow =
                             -1.0
 
                         else
-                            turnThirdSide
+                            turnFourthSide
 
                     else
-                        turnThirdSide
+                        turnFourthSide
 
                 Nothing ->
-                    turnThirdSide
+                    turnFourthSide
 
-        nextThirdSide =
+        nextFourthSide =
             if follow.shootFocusTimer > 0 then
                 let
                     sr =
@@ -503,20 +503,20 @@ stepFollowWithHint dt aspect boat heading speed next framingHint follow =
                     -1.0
 
                 else
-                    follow.thirdSide
+                    follow.fourthSide
 
             else
-                hintThirdSide
+                hintFourthSide
 
-        targetThird =
-            if follow.thirdFraming then
-                nextThirdSide
+        targetFourth =
+            if follow.fourthFraming then
+                nextFourthSide
 
             else
                 0.0
 
-        nextThirdOffset =
-            follow.thirdOffset + (targetThird - follow.thirdOffset) * min 1 (2.8 * dt)
+        nextFourthOffset =
+            follow.fourthOffset + (targetFourth - follow.fourthOffset) * min 1 (2.8 * dt)
     in
     -- Rates as the racer's chase camera (distance 5, target 8.5 per second);
     -- yaw is slower than the racer's 9 so a tack or a buoy rounding swings
@@ -540,9 +540,9 @@ stepFollowWithHint dt aspect boat heading speed next framingHint follow =
     , shootBearing = follow.shootBearing
     , shotAlong = follow.shotAlong
     , side = nextSide
-    , thirdFraming = follow.thirdFraming
-    , thirdSide = nextThirdSide
-    , thirdOffset = nextThirdOffset
+    , fourthFraming = follow.fourthFraming
+    , fourthSide = nextFourthSide
+    , fourthOffset = nextFourthOffset
     , aspect = max 0.3 aspect
     }
 
@@ -628,9 +628,9 @@ stepSharedFollow dt aspect pos1 heading1 pos2 heading2 follow =
     , shootBearing = follow.shootBearing
     , shotAlong = False
     , side = 1
-    , thirdFraming = False
-    , thirdSide = 1
-    , thirdOffset = 0
+    , fourthFraming = False
+    , fourthSide = 1
+    , fourthOffset = 0
     , aspect = safeAspect
     }
 
@@ -702,16 +702,22 @@ followView follow =
         baseTarget =
             Vec3.add target jitter
     in
-    if abs follow.thirdOffset > 0.0001 then
+    if abs follow.fourthOffset > 0.0001 then
         let
+            viewFwd =
+                Vec3.normalize (Vec3.sub baseTarget baseEye)
+
             screenRight =
-                vec3 -(cos eyeRad) 0 (sin eyeRad)
+                Vec3.normalize (Vec3.cross viewFwd (vec3 0 1 0))
+
+            focusDepth =
+                max 1.0 (Vec3.dot (Vec3.sub follow.focus baseEye) viewFwd)
 
             halfWidth =
-                follow.distance * tan (degrees 22.5) * follow.aspect
+                focusDepth * tan (degrees 22.5) * follow.aspect
 
             shift =
-                follow.thirdOffset * (1.0 / 3.0) * halfWidth
+                follow.fourthOffset * 0.5 * halfWidth
 
             lateral =
                 Vec3.scale shift screenRight

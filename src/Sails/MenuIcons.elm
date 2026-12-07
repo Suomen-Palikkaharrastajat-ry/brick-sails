@@ -1,7 +1,8 @@
 module Sails.MenuIcons exposing
     ( biome
     , difficulty
-    , ruleOfThirds
+    , pvpShooting
+    , ruleOfFourths
     , season
     , weather
     )
@@ -115,16 +116,33 @@ difficulty setting =
         ]
 
 
-{-| Viewport frame with vertical rule-of-thirds guides and a subject marker
-on the first-third line for the dynamic framing toggle.
+{-| Viewport frame with vertical rule-of-fourths guides and a subject marker
+on the first-fourth line for the dynamic framing toggle.
 -}
-ruleOfThirds : Icon
-ruleOfThirds =
+ruleOfFourths : Icon
+ruleOfFourths =
     FeatherIcons.customIcon
-        [ Svg.rect [ SA.x "3", SA.y "5", SA.width "18", SA.height "14", SA.rx "2" ] []
-        , path "M9 5v14"
-        , path "M15 5v14"
-        , Svg.circle [ SA.cx "9", SA.cy "12", SA.r "1.75", SA.fill "currentColor" ] []
+        [ Svg.rect [ SA.x "2", SA.y "5", SA.width "20", SA.height "14", SA.rx "2" ] []
+        , path "M7 5v14"
+        , path "M12 5v14"
+        , path "M17 5v14"
+        , Svg.circle [ SA.cx "7", SA.cy "12", SA.r "1.75", SA.fill "currentColor" ] []
+        ]
+
+
+{-| Crossed swords icon for toggling player-vs-player (P2P) cannon fire.
+-}
+pvpShooting : Icon
+pvpShooting =
+    FeatherIcons.customIcon
+        [ path "M14.5 17.5L3 6V3h3l11.5 11.5"
+        , path "M13 19l6-6"
+        , path "M16 16l4 4"
+        , path "M19 21l2-2"
+        , path "M14.5 6.5L18 3h3v3l-3.5 3.5"
+        , path "M5 14l4 4"
+        , path "M7 17l-3 3"
+        , path "M3 19l2 2"
         ]
 
 

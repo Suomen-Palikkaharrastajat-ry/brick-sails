@@ -6,6 +6,7 @@ module Pages.Sail exposing
     , SailMsg(..)
     , applyBuiltPlot
     , cannonTargets
+    , cannonTargetsFor
     , captureSnapshot
     , enableHotSeat
     , ensureRenderMeshes
@@ -17,13 +18,14 @@ module Pages.Sail exposing
     , setBuildingFlags
     , setCannons2
     , setDifficulty
+    , setFourthFraming
     , setGamepad
     , setGamepad2
     , setMusicMuted
+    , setPvpShooting
     , setQuality
     , setSafeMode
     , setShareBase
-    , setThirdFraming
     , stepDownQuality
     , subscriptions
     , update
@@ -258,7 +260,8 @@ type alias SailModel =
     , builtPlots : Dict String BuiltPlot
     , quality : QualityTier
     , frameMonitor : Quality.FrameMonitor
-    , thirdFraming : Bool
+    , fourthFraming : Bool
+    , pvpShooting : Bool
     , player2 : Maybe PlayerTwo
     , hotSeatMerged : Bool
     , sharedFollow : Follow
@@ -700,7 +703,8 @@ initSailWith cachedIslands language boat baseCourse audioMuted maybeMulti tilt w
             , detected = Nothing
             }
     , frameMonitor = Quality.initMonitor
-    , thirdFraming = False
+    , fourthFraming = False
+    , pvpShooting = True
     , player2 = Nothing
     , hotSeatMerged = False
     , sharedFollow = follow
@@ -1087,16 +1091,23 @@ setGamepad2 pad model =
     { model | player2 = Maybe.map (\p2 -> { p2 | gamepad = pad }) model.player2 }
 
 
-{-| Enable or disable rule-of-thirds camera framing (`first`/`last` third) for
+{-| Enable or disable rule-of-fourths camera framing (`first`/`last` fourth) for
 both Player 1 and any Player 2 split-screen follow camera.
 -}
-setThirdFraming : Bool -> SailModel -> SailModel
-setThirdFraming enabled model =
+setFourthFraming : Bool -> SailModel -> SailModel
+setFourthFraming enabled model =
     { model
-        | thirdFraming = enabled
-        , follow = CameraRig.setThirdFraming enabled model.follow
-        , player2 = Maybe.map (\p2 -> { p2 | follow = CameraRig.setThirdFraming enabled p2.follow }) model.player2
+        | fourthFraming = enabled
+        , follow = CameraRig.setFourthFraming enabled model.follow
+        , player2 = Maybe.map (\p2 -> { p2 | follow = CameraRig.setFourthFraming enabled p2.follow }) model.player2
     }
+
+
+{-| Enable or disable player-vs-player (P2P) cannon targeting and hits.
+-}
+setPvpShooting : Bool -> SailModel -> SailModel
+setPvpShooting enabled model =
+    { model | pvpShooting = enabled }
 
 
 {-| Update Player 2's built cannon muzzle list once its ship mesh settles.
@@ -1166,7 +1177,7 @@ enableHotSeat p2Boat model =
 
         p2Follow =
             CameraRig.initFollow p2State.position p2State.heading
-                |> CameraRig.setThirdFraming model.thirdFraming
+                |> CameraRig.setFourthFraming model.fourthFraming
 
         midStart =
             vec3 ((p1Pos.x + Vec3.getX p2Start) * 0.5) 0 ((p1Pos.z + Vec3.getZ p2Start) * 0.5)
@@ -1269,18 +1280,21 @@ steerInput model =
                     0
 
 
-{-| What the cannons aim at for `shooterSlot`: the pirate ships still afloat,
-the ghost ship when it can be fought, online rival ships, and in local hot-seat
-the other local player's afloat boat so P1 and P2 can fight each other.
+{-| What the cannons choose among for `shooterSlot` at `fromPos`.
+
+In 2-player hot-seat mode, NPC ships in cannon range are prioritized before
+the other player: hostile NPCs (pirates and the ghost ship) first, then peaceful
+NPC ships, and only when no NPC ships are in range (and `pvpShooting` is
+enabled) is the other local player auto-selected. In 1-player/online mode,
+hostile foes and online rivals (`when pvpShooting`) take priority over peaceful
+traffic and structures.
+
 -}
-aimPointsFor : Int -> SailModel -> List Vec3
-aimPointsFor shooterSlot model =
+cannonTargetsFor : Int -> Vec3 -> SailModel -> List Vec3
+cannonTargetsFor shooterSlot fromPos model =
     let
         pirates =
             afloatPirates model |> List.map (Tuple.second >> .position)
-
-        remotes =
-            remotePlayers model |> List.map .position
 
         ghost =
             if GhostShip.canTarget model.ghostShip then
@@ -1289,41 +1303,66 @@ aimPointsFor shooterSlot model =
             else
                 []
 
+        hostileNpcs =
+            pirates ++ ghost
+
+        peacefulNpcs =
+            List.map (Tuple.second >> .position) (trafficNow model)
+
+        remotes =
+            if model.pvpShooting then
+                remotePlayers model |> List.map .position
+
+            else
+                []
+
         localOpponent =
-            case model.player2 of
-                Just p2 ->
-                    if shooterSlot == mySlot model then
-                        if not (Hull.wrecked p2.hull) then
-                            [ p2.state.position ]
+            if not model.pvpShooting then
+                []
+
+            else
+                case model.player2 of
+                    Just p2 ->
+                        if shooterSlot == mySlot model then
+                            if not (Hull.wrecked p2.hull) then
+                                [ p2.state.position ]
+
+                            else
+                                []
+
+                        else if not (Hull.wrecked model.hull) then
+                            [ model.state.position ]
 
                         else
                             []
 
-                    else if not (Hull.wrecked model.hull) then
-                        [ model.state.position ]
-
-                    else
+                    Nothing ->
                         []
 
-                Nothing ->
-                    []
+        structuresAndPiers =
+            Structures.pierAims Nothing (Harbours.intactFrom model.harbourDamage model.harbourFootprints)
+                ++ List.map Structures.aimPoint (Structures.standing model.structures)
+
+        inRange pos =
+            Physics.horizontalDistance fromPos pos <= Physics.cannonRange
     in
-    pirates ++ remotes ++ ghost ++ localOpponent
+    if model.player2 /= Nothing then
+        if List.any inRange hostileNpcs then
+            hostileNpcs
 
+        else if List.any inRange peacefulNpcs then
+            peacefulNpcs
 
-{-| What the cannons choose among (`Sails.Structures.cannonTargets`): the
-foes of `aimPointsFor` while one is in range, else those and the other targets
-in range: the peaceful ships afloat, the buildings and town piers still
-standing and the harbours' piers.
--}
-cannonTargetsFor : Int -> Vec3 -> SailModel -> List Vec3
-cannonTargetsFor shooterSlot fromPos model =
-    Structures.cannonTargets fromPos
-        (aimPointsFor shooterSlot model)
-        (List.map (Tuple.second >> .position) (trafficNow model)
-            ++ Structures.pierAims Nothing (Harbours.intactFrom model.harbourDamage model.harbourFootprints)
-            ++ List.map Structures.aimPoint (Structures.standing model.structures)
-        )
+        else if List.any inRange localOpponent then
+            localOpponent
+
+        else
+            Structures.cannonTargets fromPos (hostileNpcs ++ localOpponent) (peacefulNpcs ++ structuresAndPiers)
+
+    else
+        Structures.cannonTargets fromPos
+            (hostileNpcs ++ remotes)
+            (peacefulNpcs ++ structuresAndPiers)
 
 
 cannonTargets : SailModel -> List Vec3
@@ -1393,7 +1432,7 @@ isP2Ashore p2 =
 
 
 {-| Pick the most relevant world point-of-interest near `boatState` / `party` for
-rule-of-thirds camera framing (`first`/`last` third): ashore bands, island X
+rule-of-fourths camera framing (`first`/`last` fourth): ashore bands, island X
 marks, boat or plots on foot; hostile pirates/ghost ship, next unvisited harbour
 buoy, or nearby islands at sea.
 -}
@@ -2938,7 +2977,8 @@ updateVoyage msg model =
                 fresh =
                     initSailWith cachedMeshes model.language model.boat model.course model.audioMuted model.multiplayer model.tilt model.viewportWidth model.viewportHeight
                         |> setMusicMuted model.musicMuted
-                        |> setThirdFraming model.thirdFraming
+                        |> setFourthFraming model.fourthFraming
+                        |> setPvpShooting model.pvpShooting
 
                 baseRestart =
                     { fresh
@@ -4133,11 +4173,19 @@ tick dt model =
         p1Slot =
             mySlot model
 
-        -- Partition balls per shooter so P1 and P2 can hit each other in hot-seat
-        -- without self-hitting, while both players' surviving balls hit NPCs, piers,
-        -- and structures, and external balls hit either local boat.
+        -- Partition balls per shooter so P1 and P2 (and online rivals) can hit
+        -- each other when pvpShooting is enabled without self-hitting; when
+        -- pvpShooting is disabled, player-fired balls (< 100) ignore player
+        -- boats while NPC balls (>= 100) still hit players.
+        skipForP1 b =
+            if model.pvpShooting then
+                b.sourceSlot == p1Slot
+
+            else
+                b.sourceSlot < 100
+
         ( p1Balls, notP1Balls ) =
-            List.partition (\b -> b.sourceSlot == p1Slot) flying
+            List.partition skipForP1 flying
 
         ( notP1AfterP1, boatFlashes1, boatHitCount ) =
             if racing then
@@ -4149,9 +4197,16 @@ tick dt model =
         afterP1Hits =
             p1Balls ++ notP1AfterP1
 
+        skipForP2 b =
+            if model.pvpShooting then
+                b.sourceSlot == 2
+
+            else
+                b.sourceSlot < 100
+
         ( p2Balls, notP2Balls ) =
             if model.player2 /= Nothing then
-                List.partition (\b -> b.sourceSlot == 2) afterP1Hits
+                List.partition skipForP2 afterP1Hits
 
             else
                 ( [], afterP1Hits )
@@ -4219,8 +4274,12 @@ tick dt model =
                 []
 
         remoteTargets =
-            remotePlayers model
-                |> List.map (\rp -> { slot = rp.slot, position = rp.position, radius = shipHitRadius })
+            if model.pvpShooting then
+                remotePlayers model
+                    |> List.map (\rp -> { slot = rp.slot, position = rp.position, radius = shipHitRadius })
+
+            else
+                []
 
         -- The peaceful ships afloat this frame: the boat's balls hit and
         -- sink them as they do the pirates.
@@ -5131,7 +5190,7 @@ tick dt model =
             isAshore model && landParty == Aboard
 
         p1FramingHint =
-            if model.thirdFraming then
+            if model.fourthFraming then
                 framingInterestFor model landParty band state
 
             else
@@ -5352,7 +5411,7 @@ tick dt model =
                             p2ShakeVal
 
                         p2FramingHint =
-                            if model.thirdFraming then
+                            if model.fourthFraming then
                                 framingInterestFor model p2Land.landParty p2Land.band pm.state
 
                             else

@@ -165,7 +165,8 @@ type alias Model =
     , playMode : Shipyard.PlayMode
     , activeSlot : Shipyard.PlayerSlot
     , playerTwoBoat : Maybe Boat
-    , thirdFraming : Bool
+    , fourthFraming : Bool
+    , pvpShooting : Bool
     , isFullscreen : Bool
     , shipyardFocus : Shipyard.ShipyardFocus
     , shipyardTime : Float
@@ -225,7 +226,8 @@ type Msg
     | ToggleShipyardHelp
     | SetPlayMode Shipyard.PlayMode
     | SelectPlayerSlot Shipyard.PlayerSlot
-    | ToggleThirdFraming
+    | ToggleFourthFraming
+    | TogglePvpShooting
     | ToggleFullscreen
     | FullscreenChanged Bool
     | ViewportResized { width : Int, height : Int }
@@ -315,7 +317,8 @@ init flags =
             , playMode = Shipyard.SoloPlay
             , activeSlot = Shipyard.SlotPlayer1
             , playerTwoBoat = Nothing
-            , thirdFraming = False
+            , fourthFraming = False
+            , pvpShooting = True
             , isFullscreen = False
             , shipyardFocus = Shipyard.FocusSail
             , shipyardTime = 0
@@ -510,6 +513,7 @@ newSail room model =
                 |> Sail.setShareBase model.baseUrl
                 |> Sail.setDifficulty model.difficulty
                 |> Sail.setSafeMode model.safeMode
+                |> Sail.setPvpShooting model.pvpShooting
     in
     case ( model.safeMode, model.quality ) of
         ( False, Just tier ) ->
@@ -1278,8 +1282,11 @@ update msg model =
         SelectPlayerSlot slot ->
             ( { model | activeSlot = slot }, Cmd.none )
 
-        ToggleThirdFraming ->
-            ( { model | thirdFraming = not model.thirdFraming }, Cmd.none )
+        ToggleFourthFraming ->
+            ( { model | fourthFraming = not model.fourthFraming }, Cmd.none )
+
+        TogglePvpShooting ->
+            ( { model | pvpShooting = not model.pvpShooting }, Cmd.none )
 
         ToggleFullscreen ->
             ( model, GamePorts.toggleFullscreen () )
@@ -1737,7 +1744,7 @@ handleGamepadUpdate raw model =
                                         []
                                    )
                                 ++ [ Shipyard.FocusBiome, Shipyard.FocusSeason, Shipyard.FocusWeather, Shipyard.FocusDifficulty ]
-                                ++ [ Shipyard.FocusMode1P, Shipyard.FocusMode2P, Shipyard.FocusModeOnline2P, Shipyard.FocusModeOnline8P, Shipyard.FocusThirdFraming ]
+                                ++ [ Shipyard.FocusMode1P, Shipyard.FocusMode2P, Shipyard.FocusModeOnline2P, Shipyard.FocusModeOnline8P, Shipyard.FocusFourthFraming, Shipyard.FocusPvpShooting ]
                                 ++ (if xbox1 then
                                         [ Shipyard.FocusFullscreen ]
 
@@ -1825,8 +1832,11 @@ handleGamepadUpdate raw model =
                                 Shipyard.FocusSlotP2 ->
                                     update (SelectPlayerSlot Shipyard.SlotPlayer2) m1
 
-                                Shipyard.FocusThirdFraming ->
-                                    update ToggleThirdFraming m1
+                                Shipyard.FocusFourthFraming ->
+                                    update ToggleFourthFraming m1
+
+                                Shipyard.FocusPvpShooting ->
+                                    update TogglePvpShooting m1
 
                                 Shipyard.FocusFullscreen ->
                                     update ToggleFullscreen m1
@@ -2449,7 +2459,7 @@ attachHotSeat model sail =
     let
         p1Synced =
             Sail.setGamepad (Gamepad.state model.gamepad) sail
-                |> Sail.setThirdFraming model.thirdFraming
+                |> Sail.setFourthFraming model.fourthFraming
 
         p2Boat =
             effectivePlayerTwoBoat model
@@ -2459,7 +2469,7 @@ attachHotSeat model sail =
             |> Sail.enableHotSeat p2Boat
             |> Sail.setGamepad2 (Gamepad.state model.gamepad2)
             |> Sail.setCannons2 (Dict.get p2Boat.name model.meshes |> Maybe.map .cannons |> Maybe.withDefault [])
-            |> Sail.setThirdFraming model.thirdFraming
+            |> Sail.setFourthFraming model.fourthFraming
 
     else
         p1Synced
@@ -2892,7 +2902,8 @@ view model =
                 , activeSlot = model.activeSlot
                 , playerOneName = SailsI18n.boatName model.language model.boat.name
                 , playerTwoName = SailsI18n.boatName model.language p2Boat.name
-                , thirdFraming = model.thirdFraming
+                , fourthFraming = model.fourthFraming
+                , pvpShooting = model.pvpShooting
                 , isFullscreen = model.isFullscreen
                 , xboxConnected = Gamepad.isConnected model.gamepad
                 , xboxFocus = Just model.shipyardFocus
@@ -2919,7 +2930,8 @@ view model =
                     , onToggleHelp = ToggleShipyardHelp
                     , onSetPlayMode = SetPlayMode
                     , onSelectPlayerSlot = SelectPlayerSlot
-                    , onToggleThirdFraming = ToggleThirdFraming
+                    , onToggleFourthFraming = ToggleFourthFraming
+                    , onTogglePvpShooting = TogglePvpShooting
                     , onToggleFullscreen = ToggleFullscreen
                     }
                 }
