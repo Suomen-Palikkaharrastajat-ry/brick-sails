@@ -10,26 +10,33 @@ module Pages.Build exposing
     , PlotConfig
     , ShipCheck(..)
     , StepSize
+    , consumeNewFlattens
     , document
     , handleGamepad
     , history
     , hullLocked
     , init
     , initPlot
+    , isAwaitingFlatten
     , isShipMode
     , modalKeyDecoder
     , netCost
     , plotChecks
+    , plotId
     , previewRequests
+    , receiveGeometryFlattenFailed
+    , receiveGeometryFlattened
     , resize
     , setHistory
     , setLanguage
+    , setPlotBudget
     , setShareBase
     , setXboxConnected
     , shipCheckFix
     , shipCheckText
     , shipChecks
     , subscriptions
+    , subscriptionsEmbedded
     , tickGamepad
     , topModal
     , update
@@ -239,6 +246,8 @@ type alias Model =
     , helpOpen : Bool
     , xboxConnected : Bool
     , drawerCursor : Int
+    , awaitingFlatten : Bool
+    , newFlattenCount : Int
     }
 
 
@@ -420,6 +429,8 @@ initWithMode config mode base doc =
             , helpOpen = False
             , xboxConnected = False
             , drawerCursor = 0
+            , awaitingFlatten = False
+            , newFlattenCount = 0
             }
 
         ( sized, sizeCmd ) =
@@ -542,6 +553,60 @@ setShareBase base model =
 
     else
         { model | shareBase = base }
+
+
+{-| Return the plot id when editing an island plot, or `Nothing` in ship mode.
+-}
+plotId : Model -> Maybe String
+plotId model =
+    case model.mode of
+        PlotMode cfg ->
+            Just cfg.plotId
+
+        ShipMode _ ->
+            Nothing
+
+
+{-| Update the available coin budget while a plot builder is open (for instance
+after the other hot-seat player finishes or buys in shared world state).
+-}
+setPlotBudget : Int -> Model -> Model
+setPlotBudget coins model =
+    case model.mode of
+        PlotMode cfg ->
+            { model | mode = PlotMode { cfg | budgetCoins = max 0 coins } }
+
+        ShipMode _ ->
+            model
+
+
+{-| Whether this builder instance currently has an outstanding geometry flatten request.
+-}
+isAwaitingFlatten : Model -> Bool
+isAwaitingFlatten model =
+    model.awaitingFlatten
+
+
+{-| Return and clear the count of new flatten requests emitted during the most recent step.
+-}
+consumeNewFlattens : Model -> ( Int, Model )
+consumeNewFlattens model =
+    ( model.newFlattenCount, { model | newFlattenCount = 0 } )
+
+
+{-| Deliver a geometry flatten result to this builder instance (used when multiple
+split-screen builders are active and `Main` routes worker responses).
+-}
+receiveGeometryFlattened : String -> Model -> ( Model, Cmd Msg, Outcome )
+receiveGeometryFlattened payload model =
+    update (StudioMsg (Core.geometryFlattened payload)) { model | awaitingFlatten = False }
+
+
+{-| Deliver a geometry flatten failure to this builder instance.
+-}
+receiveGeometryFlattenFailed : String -> Model -> ( Model, Cmd Msg, Outcome )
+receiveGeometryFlattenFailed err model =
+    update (StudioMsg (Core.geometryFlattenFailed err)) { model | awaitingFlatten = False }
 
 
 {-| The parts of the palette row before the player adds any: a hull brick, a
@@ -1611,10 +1676,28 @@ runStudio guarded step model =
                 ( { model | notice = Just err }, Cmd.none, [] )
 
             Nothing ->
-                ( { model | studio = studio }
+                let
+                    newFlattens =
+                        List.length (List.filter isFlattenRequested events)
+                in
+                ( { model
+                    | studio = studio
+                    , awaitingFlatten = model.awaitingFlatten || newFlattens > 0
+                    , newFlattenCount = model.newFlattenCount + newFlattens
+                  }
                 , Cmd.batch (Cmd.map StudioMsg cmd :: List.map eventCmd events)
                 , events
                 )
+
+
+isFlattenRequested : Core.Event -> Bool
+isFlattenRequested event =
+    case event of
+        Core.FlattenRequested _ ->
+            True
+
+        _ ->
+            False
 
 
 {-| Whether a studio event is a double-click on the canvas.
@@ -1793,9 +1876,19 @@ the clipboard and, while a modal dialog is open, its Escape key.
 subscriptions : Model -> Sub Msg
 subscriptions model =
     Sub.batch
-        [ Sub.map StudioMsg (Core.subscriptions model.studio)
-        , GamePorts.geometryFlattened (StudioMsg << Core.geometryFlattened)
+        [ GamePorts.geometryFlattened (StudioMsg << Core.geometryFlattened)
         , GamePorts.geometryFlattenFailed (StudioMsg << Core.geometryFlattenFailed)
+        , subscriptionsEmbedded model
+        ]
+
+
+{-| Subscriptions for a split-screen embedded builder where `Main` routes
+shared geometry worker replies unambiguously to each player's builder.
+-}
+subscriptionsEmbedded : Model -> Sub Msg
+subscriptionsEmbedded model =
+    Sub.batch
+        [ Sub.map StudioMsg (Core.subscriptions model.studio)
         , Ports.thumbnailLoaded ThumbnailLoaded
         , Ports.modelThumbnailLoaded ModelPreviewLoaded
         , Browser.Events.onVisibilityChange PageVisibility
@@ -1874,7 +1967,7 @@ view model =
     div
         [ Attr.class "brick-editor"
         , Attr.attribute "data-testid" "builder-page"
-        , Attr.style "position" "fixed"
+        , Attr.style "position" "absolute"
         , Attr.style "inset" "0"
         , Attr.style "overflow" "hidden"
         , Attr.style "background"
@@ -3326,7 +3419,7 @@ viewShareModal model =
             }
         , if model.xboxConnected then
             div
-                [ Attr.style "position" "fixed"
+                [ Attr.style "position" "absolute"
                 , Attr.style "bottom" "16px"
                 , Attr.style "left" "50%"
                 , Attr.style "transform" "translateX(-50%)"

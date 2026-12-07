@@ -12,6 +12,7 @@ module Sails.CameraRig exposing
     , setThirdFraming
     , stepFollow
     , stepFollowWithHint
+    , stepSharedFollow
     )
 
 {-| Camera placement for Brick Sails.
@@ -543,6 +544,94 @@ stepFollowWithHint dt aspect boat heading speed next framingHint follow =
     , thirdSide = nextThirdSide
     , thirdOffset = nextThirdOffset
     , aspect = max 0.3 aspect
+    }
+
+
+{-| Step a shared camera framing two hot-seat players simultaneously around
+their midpoint, pulling back smoothly with separation so both stay visible.
+-}
+stepSharedFollow : Float -> Float -> Vec3 -> Float -> Vec3 -> Float -> Follow -> Follow
+stepSharedFollow dt aspect pos1 heading1 pos2 heading2 follow =
+    let
+        r1 =
+            Vec3.toRecord pos1
+
+        r2 =
+            Vec3.toRecord pos2
+
+        mid =
+            vec3 ((r1.x + r2.x) * 0.5) 0 ((r1.z + r2.z) * 0.5)
+
+        dx =
+            r2.x - r1.x
+
+        dz =
+            r2.z - r1.z
+
+        sep =
+            sqrt (dx * dx + dz * dz)
+
+        safeAspect =
+            max 0.3 aspect
+
+        portraitBoost =
+            if safeAspect < 1 then
+                1.25
+
+            else
+                1.0
+
+        sepGain =
+            if safeAspect < 1 then
+                1.05
+
+            else
+                0.72
+
+        goalDistance =
+            clamp (chaseDistance + 2.0) 58.0 ((chaseDistance + sep * sepGain) * portraitBoost)
+
+        sx =
+            sin (degrees heading1) + sin (degrees heading2)
+
+        sz =
+            cos (degrees heading1) + cos (degrees heading2)
+
+        vecLen =
+            sqrt (sx * sx + sz * sz)
+
+        goalYaw =
+            if vecLen < 0.15 then
+                follow.yaw
+
+            else
+                atan2 sx sz * 180.0 / pi
+
+        newYaw =
+            dampAngle 3.0 follow.yaw goalYaw dt
+    in
+    { yaw = newYaw
+    , distance = follow.distance + (goalDistance - follow.distance) * min 1 (5.0 * dt)
+    , focus = Vec3.add follow.focus (Vec3.scale (min 1 (8.5 * dt)) (Vec3.sub mid follow.focus))
+    , heading = newYaw
+    , lead = follow.lead + (0 - follow.lead) * min 1 (3.0 * dt)
+    , sink = follow.sink + (0 - follow.sink) * min 1 (2.0 * dt)
+    , shake =
+        if follow.shake < 0.01 then
+            0
+
+        else
+            follow.shake * max 0 (1 - shakeDecay * dt)
+    , clock = follow.clock + dt
+    , broadsideBias = follow.broadsideBias * max 0 (1 - min 1 (4.0 * dt))
+    , shootFocusTimer = 0
+    , shootBearing = follow.shootBearing
+    , shotAlong = False
+    , side = 1
+    , thirdFraming = False
+    , thirdSide = 1
+    , thirdOffset = 0
+    , aspect = safeAspect
     }
 
 

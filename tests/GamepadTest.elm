@@ -187,8 +187,9 @@ shipyardViewOf m =
         , playMode = m.playMode
         , activeSlot = m.activeSlot
         , playerOneName = T.boatName m.language m.boat.name
-        , playerTwoName = T.boatName m.language m.playerTwoBoat.name
+        , playerTwoName = T.boatName m.language (Maybe.withDefault m.boat m.playerTwoBoat).name
         , thirdFraming = m.thirdFraming
+        , isFullscreen = m.isFullscreen
         , xboxConnected = Gamepad.isConnected m.gamepad
         , xboxFocus = Just m.shipyardFocus
         , actions =
@@ -216,6 +217,7 @@ shipyardViewOf m =
             , onSetPlayMode = SetPlayMode
             , onSelectPlayerSlot = SelectPlayerSlot
             , onToggleThirdFraming = ToggleThirdFraming
+            , onToggleFullscreen = ToggleFullscreen
             }
         }
 

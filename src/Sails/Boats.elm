@@ -1,6 +1,6 @@
-module Sails.Boats exposing (all, byName, custom, customName, default)
+module Sails.Boats exposing (all, byName, custom, customName, customNamed, default, playerTwoCustomName)
 
-{-| The four toy boats on offer. They differ only a little: a faster boat
+{-| The three toy boats on offer. They differ only a little: a faster boat
 turns wider, a nimbler one is a touch slower.
 
 Every boat is a real brick model: the LDraw text below lists the bricks,
@@ -21,7 +21,7 @@ default =
 
 all : List Boat
 all =
-    [ sloop, cutter, schooner, catamaran ]
+    [ sloop, schooner, catamaran ]
 
 
 {-| Name of the boat picker entry for a ship loaded from a build link.
@@ -31,13 +31,28 @@ customName =
     "Your ship"
 
 
+{-| Distinct cache name for Player 2's own custom hot-seat build so it never
+overwrites Player 1's `"Your ship"` entry.
+-}
+playerTwoCustomName : String
+playerTwoCustomName =
+    "Player 2 ship"
+
+
 {-| A ship loaded from a build link. Its look is the loaded build and its
 handling comes from the build's analysis (`Sails.Handling.fromSpec`).
 -}
 custom : String -> Handling -> Boat
-custom title handling =
+custom =
+    customNamed customName
+
+
+{-| Like `custom`, with an explicit cache key name.
+-}
+customNamed : String -> String -> Handling -> Boat
+customNamed boatNameKey title handling =
     { kind = CustomShip
-    , name = customName
+    , name = boatNameKey
     , description =
         if String.isEmpty (String.trim title) then
             "Your own build."
@@ -69,19 +84,6 @@ sloop =
     , sailColour = Just 15
     , topSpeed = 9.0
     , turnRate = 95.0
-    , acceleration = 1.3
-    }
-
-
-cutter : Boat
-cutter =
-    { kind = Cutter
-    , name = "Cutter"
-    , description = "Nimble: turns on a stud."
-    , ldraw = cutterLdr
-    , sailColour = Just 14
-    , topSpeed = 8.6
-    , turnRate = 125.0
     , acceleration = 1.3
     }
 
@@ -168,54 +170,6 @@ sloopLdr =
         , "1 15 0 -184 -50 0 0 1 0 1 0 -1 0 0 3004.dat"
         , "1 15 0 -208 -40 0 0 1 0 1 0 -1 0 0 3005.dat"
         , "1 15 0 -232 -40 0 0 1 0 1 0 -1 0 0 3005.dat"
-        ]
-
-
-{-| LDraw source of the cutter.
--}
-cutterLdr : String
-cutterLdr =
-    String.join "\n"
-        [ "0 FILE cutter.ldr"
-        , "0 Name: Cutter"
-        , "0 Author: Brick Sails"
-        , "0 // Hull, upper layer"
-        , "1 1 -20 0 -40 0 0 1 0 1 0 -1 0 0 3001.dat"
-        , "1 1 -20 0 40 0 0 1 0 1 0 -1 0 0 3001.dat"
-        , "1 1 -20 0 -90 1 0 0 0 1 0 0 0 1 3660b.dat"
-        , "1 1 20 0 -40 0 0 1 0 1 0 -1 0 0 3001.dat"
-        , "1 1 20 0 40 0 0 1 0 1 0 -1 0 0 3001.dat"
-        , "1 1 20 0 -90 1 0 0 0 1 0 0 0 1 3660b.dat"
-        , "0 // Cabin and bowsprit"
-        , "1 15 0 -24 40 1 0 0 0 1 0 0 0 1 3003.dat"
-        , "1 1 0 -32 40 1 0 0 0 1 0 0 0 1 3068b.dat"
-        , "1 15 0 -8 -100 0 0 1 0 1 0 -1 0 0 3020.dat"
-        , "0 // Mast, boom and pennant"
-        , "1 15 0 -8 -20 1 0 0 0 1 0 0 0 1 87580.dat"
-        , "1 15 0 -152 -20 1 0 0 0 1 0 0 0 1 43888.dat"
-        , "1 15 0 -296 -20 1 0 0 0 1 0 0 0 1 43888.dat"
-        , "1 15 0 -40 30 0 0 1 0 1 0 -1 0 0 2431.dat"
-        , "1 4 0 -380 -20 1 0 0 0 1 0 0 0 1 2335.dat"
-        , "0 // Mainsail, staysail and jib"
-        , "1 14 0 -64 30 0 0 1 0 1 0 -1 0 0 3010.dat"
-        , "1 14 0 -88 30 0 0 1 0 1 0 -1 0 0 3010.dat"
-        , "1 14 0 -112 30 0 0 1 0 1 0 -1 0 0 3010.dat"
-        , "1 14 0 -136 20 0 0 1 0 1 0 -1 0 0 3622.dat"
-        , "1 14 0 -160 20 0 0 1 0 1 0 -1 0 0 3622.dat"
-        , "1 14 0 -184 10 0 0 1 0 1 0 -1 0 0 3004.dat"
-        , "1 14 0 -208 10 0 0 1 0 1 0 -1 0 0 3004.dat"
-        , "1 14 0 -232 0 0 0 1 0 1 0 -1 0 0 3005.dat"
-        , "1 14 0 -256 0 0 0 1 0 1 0 -1 0 0 3005.dat"
-        , "1 14 0 -280 0 0 0 1 0 1 0 -1 0 0 3005.dat"
-        , "1 14 0 -64 -60 0 0 1 0 1 0 -1 0 0 3622.dat"
-        , "1 14 0 -88 -60 0 0 1 0 1 0 -1 0 0 3622.dat"
-        , "1 14 0 -112 -50 0 0 1 0 1 0 -1 0 0 3004.dat"
-        , "1 14 0 -136 -50 0 0 1 0 1 0 -1 0 0 3004.dat"
-        , "1 14 0 -160 -40 0 0 1 0 1 0 -1 0 0 3005.dat"
-        , "1 14 0 -184 -40 0 0 1 0 1 0 -1 0 0 3005.dat"
-        , "1 14 0 -64 -110 0 0 1 0 1 0 -1 0 0 3004.dat"
-        , "1 14 0 -88 -110 0 0 1 0 1 0 -1 0 0 3004.dat"
-        , "1 14 0 -112 -100 0 0 1 0 1 0 -1 0 0 3005.dat"
         ]
 
 

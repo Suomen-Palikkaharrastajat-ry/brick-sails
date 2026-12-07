@@ -61,6 +61,7 @@ type ShipyardFocus
     | FocusSlotP1
     | FocusSlotP2
     | FocusThirdFraming
+    | FocusFullscreen
     | FocusMute
     | FocusHelp
 
@@ -90,6 +91,7 @@ type alias ShipyardActions msg =
     , onSetPlayMode : PlayMode -> msg
     , onSelectPlayerSlot : PlayerSlot -> msg
     , onToggleThirdFraming : msg
+    , onToggleFullscreen : msg
     }
 
 
@@ -141,6 +143,7 @@ viewShipyard :
     , playerOneName : String
     , playerTwoName : String
     , thirdFraming : Bool
+    , isFullscreen : Bool
     , xboxConnected : Bool
     , xboxFocus : Maybe ShipyardFocus
     , actions : ShipyardActions msg
@@ -172,10 +175,11 @@ viewShipyard cfg =
                         text ""
                 , div
                     [ Attr.attribute "data-testid" "options-row"
-                    , Attr.class "w-full grid grid-cols-1 md:grid-cols-2 gap-4 items-stretch"
+                    , Attr.class "w-full grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 items-stretch"
                     ]
                     [ viewTrackSection cfg
                     , viewCrew cfg
+                    , viewConfigSection cfg
                     ]
                 ]
             ]
@@ -790,7 +794,6 @@ viewCrew :
         | language : Language
         , roomCode : String
         , playMode : PlayMode
-        , thirdFraming : Bool
         , xboxConnected : Bool
         , xboxFocus : Maybe ShipyardFocus
         , actions : ShipyardActions msg
@@ -888,8 +891,81 @@ viewCrew cfg =
                     , scanRoomButton language actions.onScanRoomCode
                     , iconButton (actions.onJoinMultiplayer roomCode) (T.joinRace language) FeatherIcons.logIn
                     ]
-                , span [ Attr.class "w-px h-8 bg-white/15 mx-1", Attr.attribute "aria-hidden" "true" ] []
-                , button
+                ]
+            , viewCrewStatusRow language cfg.playMode roomCode
+            ]
+        ]
+
+
+{-| Configuration panel next to World and Crew: rule-of-thirds camera framing
+and, when a gamepad is connected, a fullscreen toggle button.
+-}
+viewConfigSection :
+    { a
+        | language : Language
+        , thirdFraming : Bool
+        , isFullscreen : Bool
+        , xboxConnected : Bool
+        , xboxFocus : Maybe ShipyardFocus
+        , actions : ShipyardActions msg
+    }
+    -> Html msg
+viewConfigSection cfg =
+    let
+        language =
+            cfg.language
+
+        actions =
+            cfg.actions
+
+        fsLabel =
+            if cfg.isFullscreen then
+                T.exitFullscreenLabel language
+
+            else
+                T.fullscreenLabel language
+
+        fsIcon =
+            if cfg.isFullscreen then
+                FeatherIcons.minimize2
+
+            else
+                FeatherIcons.maximize2
+
+        statusText =
+            (if cfg.thirdFraming then
+                T.thirdFramingLabel language
+
+             else
+                T.thirdFramingOffLabel language
+            )
+                ++ (if cfg.xboxConnected && cfg.isFullscreen then
+                        " • " ++ T.fullscreenLabel language
+
+                    else
+                        ""
+                   )
+    in
+    section
+        [ Attr.attribute "aria-label" (T.configHeading language)
+        , Attr.attribute "data-testid" "config-section"
+        , Attr.class "flex flex-row items-stretch gap-3 p-3 rounded-2xl bg-[#0d2235]/95 border border-white/10 w-full h-full md:col-span-2 lg:col-span-1"
+        ]
+        [ div
+            [ Attr.class "flex items-center justify-center select-none shrink-0 pr-3 border-r border-white/10"
+            , Attr.attribute "aria-hidden" "true"
+            ]
+            [ span
+                [ Attr.class "text-xs font-black uppercase tracking-widest text-brand-yellow"
+                , Attr.style "writing-mode" "vertical-rl"
+                , Attr.style "transform" "rotate(180deg)"
+                ]
+                [ text (T.configHeading language) ]
+            ]
+        , div
+            [ Attr.class "flex-1 flex flex-col justify-between gap-2 min-w-0" ]
+            [ div [ Attr.class "flex flex-wrap items-center gap-2", Attr.attribute "data-testid" "config-controls-row" ]
+                [ button
                     ([ Attr.type_ "button"
                      , onClick actions.onToggleThirdFraming
                      , Attr.title (T.thirdFramingLabel language)
@@ -915,18 +991,56 @@ viewCrew cfg =
                         ++ focusAttrs (isFocusedTarget cfg FocusThirdFraming)
                     )
                     [ MenuIcons.ruleOfThirds |> FeatherIcons.withSize 20 |> FeatherIcons.toHtml [ Attr.attribute "aria-hidden" "true" ] ]
+                , if cfg.xboxConnected then
+                    button
+                        ([ Attr.type_ "button"
+                         , onClick actions.onToggleFullscreen
+                         , Attr.title fsLabel
+                         , Attr.attribute "aria-label" fsLabel
+                         , Attr.attribute "aria-pressed"
+                            (if cfg.isFullscreen then
+                                "true"
+
+                             else
+                                "false"
+                            )
+                         , Attr.attribute "data-testid" "fullscreen-toggle"
+                         , Attr.class
+                            ("w-11 h-11 shrink-0 flex items-center justify-center rounded-xl border cursor-pointer transition-colors "
+                                ++ (if cfg.isFullscreen then
+                                        "bg-brand-yellow text-brand border-brand-yellow"
+
+                                    else
+                                        "bg-slate-900/80 text-white border-slate-400/30 hover:border-white/50"
+                                   )
+                            )
+                         ]
+                            ++ focusAttrs (isFocusedTarget cfg FocusFullscreen)
+                        )
+                        [ fsIcon |> FeatherIcons.withSize 20 |> FeatherIcons.toHtml [ Attr.attribute "aria-hidden" "true" ] ]
+
+                  else
+                    text ""
                 ]
-            , viewCrewStatusRow language cfg.playMode cfg.thirdFraming roomCode
+            , div
+                [ Attr.class "flex items-center justify-end gap-1.5 pt-1 w-full"
+                , Attr.attribute "data-testid" "config-status-row"
+                ]
+                [ span
+                    [ Attr.class "min-h-[32px] px-2 flex items-center text-xs font-medium text-slate-400"
+                    ]
+                    [ text statusText ]
+                ]
             ]
         ]
 
 
 {-| A written description of the chosen gameplay combination under the crew controls.
 -}
-viewCrewStatusRow : Language -> PlayMode -> Bool -> String -> Html msg
-viewCrewStatusRow language playMode thirdFraming roomCode =
+viewCrewStatusRow : Language -> PlayMode -> String -> Html msg
+viewCrewStatusRow language playMode roomCode =
     let
-        baseDesc =
+        desc =
             if not (String.isEmpty (String.trim roomCode)) then
                 case language of
                     I18n.Fi ->
@@ -950,13 +1064,6 @@ viewCrewStatusRow language playMode thirdFraming roomCode =
 
                     I18n.En ->
                         "Solo voyage (1 player) • Host room for multiplayer"
-
-        desc =
-            if thirdFraming then
-                baseDesc ++ " • " ++ T.thirdFramingLabel language
-
-            else
-                baseDesc
     in
     div
         [ Attr.class "flex items-center justify-end gap-1.5 pt-1 w-full"

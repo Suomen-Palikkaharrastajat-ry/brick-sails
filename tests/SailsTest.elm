@@ -282,9 +282,9 @@ suite =
                             Expect.fail err
             , test "a built-in boat is shared by name" <|
                 \_ ->
-                    case Ingest.decodeSharedShip "Cutter" of
+                    case Ingest.decodeSharedShip "Schooner" of
                         Ingest.SharedBoat name ->
-                            Expect.equal "Cutter" name
+                            Expect.equal "Schooner" name
 
                         _ ->
                             Expect.fail "a boat name was not recognised"
@@ -326,7 +326,7 @@ suite =
                                 , floats = Ingest.validateShip (Document.parse b.ldraw) |> Result.map (\_ -> True) |> Result.withDefault False
                                 }
                             )
-                        |> Expect.equal (List.repeat 4 { parts = True, known = True, sails = True, floats = True })
+                        |> Expect.equal (List.repeat 3 { parts = True, known = True, sails = True, floats = True })
             , test "boat geometry is scaled to the course and its hull is lifted one brick above the waterline" <|
                 \_ ->
                     let
@@ -430,13 +430,12 @@ suite =
                             derived
                         )
                         ()
-            , test "the four built-in boats keep their handling" <|
+            , test "the three built-in boats keep their handling" <|
                 \_ ->
                     Boats.all
                         |> List.map (\b -> ( b.name, ( b.topSpeed, b.turnRate, b.acceleration ) ))
                         |> Expect.equal
                             [ ( "Sloop", ( 9.0, 95.0, 1.3 ) )
-                            , ( "Cutter", ( 8.6, 125.0, 1.3 ) )
                             , ( "Schooner", ( 9.5, 85.0, 1.3 ) )
                             , ( "Catamaran", ( 10.0, 72.0, 1.3 ) )
                             ]

@@ -64,9 +64,6 @@ suite =
                         catamaran =
                             Boats.byName "Catamaran"
 
-                        cutter =
-                            Boats.byName "Cutter"
-
                         sloop =
                             Boats.byName "Sloop"
 
@@ -75,7 +72,6 @@ suite =
                     in
                     Expect.all
                         [ \_ -> Expect.lessThan 1.0 (Physics.boatDraft catamaran)
-                        , \_ -> Expect.lessThan 1.0 (Physics.boatDraft cutter)
                         , \_ -> Expect.atLeast 1.0 (Physics.boatDraft sloop)
                         , \_ -> Expect.atLeast 1.0 (Physics.boatDraft schooner)
                         ]
@@ -83,22 +79,22 @@ suite =
             , test "light boat without standard clears reef shallows safely" <|
                 \_ ->
                     let
-                        cutter =
-                            Boats.byName "Cutter"
+                        catamaran =
+                            Boats.byName "Catamaran"
 
                         state =
                             Physics.initSailingState Archipelago.defaultCourse
                     in
                     Expect.all
-                        [ \_ -> Expect.equal False (Physics.isDeepDraft cutter state)
-                        , \_ -> Expect.lessThan 1.0 (Physics.effectiveDraft cutter state)
+                        [ \_ -> Expect.equal False (Physics.isDeepDraft catamaran state)
+                        , \_ -> Expect.lessThan 1.0 (Physics.effectiveDraft catamaran state)
                         ]
                         ()
             , test "Keel Burden: carrying a Regalia standard increases effective draft by 0.5 m, forcing grounding risk" <|
                 \_ ->
                     let
-                        cutter =
-                            Boats.byName "Cutter"
+                        catamaran =
+                            Boats.byName "Catamaran"
 
                         baseState =
                             Physics.initSailingState Archipelago.defaultCourse
@@ -107,8 +103,8 @@ suite =
                             { baseState | carriedStandard = Just Pirates }
                     in
                     Expect.all
-                        [ \_ -> Expect.atLeast 1.0 (Physics.effectiveDraft cutter burdenedState)
-                        , \_ -> Expect.equal True (Physics.isDeepDraft cutter burdenedState)
+                        [ \_ -> Expect.atLeast 1.0 (Physics.effectiveDraft catamaran burdenedState)
+                        , \_ -> Expect.equal True (Physics.isDeepDraft catamaran burdenedState)
                         ]
                         ()
             , test "deep boat (Sloop) grounds on coral reef and suffers rock knock damage" <|
@@ -140,11 +136,11 @@ suite =
 
                         Nothing ->
                             Expect.fail "Expected deep boat to ground on reef"
-            , test "light boat (Cutter) without standard glides safely through coral reef without grounding" <|
+            , test "light boat (Catamaran) without standard glides safely through coral reef without grounding" <|
                 \_ ->
                     let
-                        cutter =
-                            Boats.byName "Cutter"
+                        catamaran =
+                            Boats.byName "Catamaran"
 
                         base =
                             Physics.initSailingState Archipelago.defaultCourse
@@ -155,12 +151,12 @@ suite =
                         after =
                             { base | position = reef, speed = 8.0 }
                     in
-                    Expect.equal Nothing (Physics.checkReefGrounding reefs cutter before after)
+                    Expect.equal Nothing (Physics.checkReefGrounding reefs catamaran before after)
             , test "light boat under Keel Burden grounds when passing through coral reef" <|
                 \_ ->
                     let
-                        cutter =
-                            Boats.byName "Cutter"
+                        catamaran =
+                            Boats.byName "Catamaran"
 
                         base =
                             Physics.initSailingState Archipelago.defaultCourse
@@ -171,7 +167,7 @@ suite =
                         after =
                             { base | position = reef, speed = 8.0, carriedStandard = Just RedCoats }
                     in
-                    case Physics.checkReefGrounding reefs cutter before after of
+                    case Physics.checkReefGrounding reefs catamaran before after of
                         Just impactSpeed ->
                             Expect.atLeast 8.8 impactSpeed
 

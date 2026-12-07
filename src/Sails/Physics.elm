@@ -2146,7 +2146,6 @@ reefDraftLimit =
 {-| Nominal draft (m) for each boat type:
 
   - Catamaran: 0.6 m (light / shallow)
-  - Cutter: 0.8 m (light / shallow)
   - Sloop: 1.1 m (deep)
   - Schooner: 1.3 m (deep)
   - CustomShip: 1.1 m (deep)
@@ -2157,9 +2156,6 @@ boatDraft boat =
     case boat.kind of
         Catamaran ->
             0.6
-
-        Cutter ->
-            0.8
 
         Sloop ->
             1.1

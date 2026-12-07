@@ -1,4 +1,4 @@
-module Main exposing (Flags, Model, Msg(..), init, main, update)
+module Main exposing (Flags, Model, Msg(..), init, main, update, view)
 
 {-| Top-level Elm Architecture entry point for Brick Sails (`brick-sails`).
 Deployed to <https://ohoi.palikkaharrastajat.fi>.
@@ -77,7 +77,8 @@ import Game.MapParams as MapParams exposing (Biome, MapParams, Pick(..), Season,
 import Game.Multiplayer as Multiplayer
 import Game.PartLoading as PartLoading
 import Game.Ports as GamePorts
-import Html exposing (Html)
+import Html exposing (Html, div)
+import Html.Attributes as Attr
 import Http
 import I18n exposing (Language(..))
 import Json.Decode as Decode
@@ -163,8 +164,9 @@ type alias Model =
     , gamepad2 : Gamepad.Pad
     , playMode : Shipyard.PlayMode
     , activeSlot : Shipyard.PlayerSlot
-    , playerTwoBoat : Boat
+    , playerTwoBoat : Maybe Boat
     , thirdFraming : Bool
+    , isFullscreen : Bool
     , shipyardFocus : Shipyard.ShipyardFocus
     , shipyardTime : Float
     , shipyardMotionPaused : Bool
@@ -178,6 +180,9 @@ type alias Model =
     , supportsPointerEvents : Bool
     , baseUrl : String
     , builder : Maybe Build.Model
+    , plotBuilder1 : Maybe Build.Model
+    , plotBuilder2 : Maybe Build.Model
+    , flattenQueue : List Int
     , buildHistory : History
     , plotHistory : History
     , legacyBuildings : List BuildHistory.Entry
@@ -221,6 +226,8 @@ type Msg
     | SetPlayMode Shipyard.PlayMode
     | SelectPlayerSlot Shipyard.PlayerSlot
     | ToggleThirdFraming
+    | ToggleFullscreen
+    | FullscreenChanged Bool
     | ViewportResized { width : Int, height : Int }
     | SailMessage Sail.SailMsg
     | PartFetched String (Result Http.Error String)
@@ -231,6 +238,10 @@ type Msg
     | StartBuild String
     | EditShip
     | BuildMsg Build.Msg
+    | PlotBuildMsg1 Build.Msg
+    | PlotBuildMsg2 Build.Msg
+    | PlotGeometryFlattened String
+    | PlotGeometryFlattenFailed String
     | PickBiome (Pick Biome)
     | PickSeason (Pick Season)
     | PickWeather (Pick WeatherKind)
@@ -303,8 +314,9 @@ init flags =
             , gamepad2 = Gamepad.init
             , playMode = Shipyard.SoloPlay
             , activeSlot = Shipyard.SlotPlayer1
-            , playerTwoBoat = List.drop 1 Boats.all |> List.head |> Maybe.withDefault Boats.default
+            , playerTwoBoat = Nothing
             , thirdFraming = False
+            , isFullscreen = False
             , shipyardFocus = Shipyard.FocusSail
             , shipyardTime = 0
             , shipyardMotionPaused = flags.reducedMotion
@@ -318,6 +330,9 @@ init flags =
             , baseUrl = flags.baseUrl
             , supportsPointerEvents = flags.supportsPointerEvents
             , builder = Nothing
+            , plotBuilder1 = Nothing
+            , plotBuilder2 = Nothing
+            , flattenQueue = []
             , buildHistory = BuildHistory.empty
             , plotHistory = BuildHistory.empty
             , legacyBuildings = []
@@ -725,11 +740,27 @@ update msg model =
                     ( next, Cmd.batch [ cmd, GamePorts.setUrlHash (mapLink next) ] )
 
                 Nothing ->
-                    if model.viewMode == ViewShipyard then
-                        scanIntoRoomField scanned model
+                    case ( model.plotBuilder1, model.plotBuilder2 ) of
+                        ( Just _, _ ) ->
+                            let
+                                ( next, cmd ) =
+                                    update (PlotBuildMsg1 (Build.ScannedCode scanned)) model
+                            in
+                            ( next, Cmd.batch [ cmd, GamePorts.setUrlHash (mapLink next) ] )
 
-                    else
-                        ( model, Cmd.none )
+                        ( Nothing, Just _ ) ->
+                            let
+                                ( next, cmd ) =
+                                    update (PlotBuildMsg2 (Build.ScannedCode scanned)) model
+                            in
+                            ( next, Cmd.batch [ cmd, GamePorts.setUrlHash (mapLink next) ] )
+
+                        _ ->
+                            if model.viewMode == ViewShipyard then
+                                scanIntoRoomField scanned model
+
+                            else
+                                ( model, Cmd.none )
 
         QrScannerError err ->
             case model.builder of
@@ -737,7 +768,15 @@ update msg model =
                     update (BuildMsg (Build.ScannerFailed err)) model
 
                 Nothing ->
-                    ( model, Cmd.none )
+                    case ( model.plotBuilder1, model.plotBuilder2 ) of
+                        ( Just _, _ ) ->
+                            update (PlotBuildMsg1 (Build.ScannerFailed err)) model
+
+                        ( Nothing, Just _ ) ->
+                            update (PlotBuildMsg2 (Build.ScannerFailed err)) model
+
+                        _ ->
+                            ( model, Cmd.none )
 
         ScanRoomCode ->
             ( { model | loadError = Nothing }, GamePorts.openQrScanner () )
@@ -1096,7 +1135,14 @@ update msg model =
                 ( kept, savedCmd ) =
                     keepSavedGame model
             in
-            ( { kept | viewMode = ViewShipyard, sailModel = Nothing, roomCodeInput = "" }
+            ( { kept
+                | viewMode = ViewShipyard
+                , sailModel = Nothing
+                , roomCodeInput = ""
+                , plotBuilder1 = Nothing
+                , plotBuilder2 = Nothing
+                , flattenQueue = []
+              }
             , Cmd.batch [ GamePorts.leaveMultiplayerRoom (), silenceAudio, savedCmd ]
             )
 
@@ -1220,25 +1266,77 @@ update msg model =
         ToggleThirdFraming ->
             ( { model | thirdFraming = not model.thirdFraming }, Cmd.none )
 
+        ToggleFullscreen ->
+            ( model, GamePorts.toggleFullscreen () )
+
+        FullscreenChanged fs ->
+            ( { model | isFullscreen = fs }, Cmd.none )
+
         ViewportResized dims ->
             let
+                halfDims =
+                    splitHalfDims dims.width dims.height
+
                 sized =
                     { model
                         | viewportWidth = dims.width
                         , viewportHeight = dims.height
                         , sailModel = model.sailModel |> Maybe.map (\s -> { s | viewportWidth = dims.width, viewportHeight = dims.height })
                     }
-            in
-            case model.builder of
-                Just build ->
-                    let
-                        ( nextBuild, buildCmd ) =
-                            Build.resize dims.width dims.height build
-                    in
-                    ( { sized | builder = Just nextBuild }, Cmd.map BuildMsg buildCmd )
 
-                Nothing ->
-                    ( sized, Cmd.none )
+                ( withMainBuilder, mainCmd ) =
+                    case sized.builder of
+                        Just build ->
+                            let
+                                ( nextBuild, buildCmd ) =
+                                    Build.resize dims.width dims.height build
+                            in
+                            ( { sized | builder = Just nextBuild }, Cmd.map BuildMsg buildCmd )
+
+                        Nothing ->
+                            ( sized, Cmd.none )
+
+                ( withPlot1, plot1Cmd ) =
+                    case withMainBuilder.plotBuilder1 of
+                        Just b1 ->
+                            let
+                                ( nextB1, b1Cmd ) =
+                                    Build.resize halfDims.width halfDims.height b1
+
+                                ( cnt, clearedB1 ) =
+                                    Build.consumeNewFlattens nextB1
+                            in
+                            ( { withMainBuilder
+                                | plotBuilder1 = Just clearedB1
+                                , flattenQueue = withMainBuilder.flattenQueue ++ List.repeat cnt 1
+                              }
+                            , Cmd.map PlotBuildMsg1 b1Cmd
+                            )
+
+                        Nothing ->
+                            ( withMainBuilder, Cmd.none )
+
+                ( withPlot2, plot2Cmd ) =
+                    case withPlot1.plotBuilder2 of
+                        Just b2 ->
+                            let
+                                ( nextB2, b2Cmd ) =
+                                    Build.resize halfDims.width halfDims.height b2
+
+                                ( cnt, clearedB2 ) =
+                                    Build.consumeNewFlattens nextB2
+                            in
+                            ( { withPlot1
+                                | plotBuilder2 = Just clearedB2
+                                , flattenQueue = withPlot1.flattenQueue ++ List.repeat cnt 2
+                              }
+                            , Cmd.map PlotBuildMsg2 b2Cmd
+                            )
+
+                        Nothing ->
+                            ( withPlot1, Cmd.none )
+            in
+            ( withPlot2, Cmd.batch [ mainCmd, plot1Cmd, plot2Cmd ] )
 
         StartBuild hullId ->
             case List.filter (\b -> b.id == hullId) Editor.bases |> List.head of
@@ -1282,30 +1380,72 @@ update msg model =
                 Nothing ->
                     ( model, Cmd.none )
 
+        PlotBuildMsg1 buildMsg ->
+            case model.plotBuilder1 of
+                Just build ->
+                    let
+                        ( nextBuild, buildCmd, outcome ) =
+                            Build.update buildMsg build
+                    in
+                    applyPlotBuilderOutcome 1 nextBuild buildCmd outcome model
+
+                Nothing ->
+                    ( model, Cmd.none )
+
+        PlotBuildMsg2 buildMsg ->
+            case model.plotBuilder2 of
+                Just build ->
+                    let
+                        ( nextBuild, buildCmd, outcome ) =
+                            Build.update buildMsg build
+                    in
+                    applyPlotBuilderOutcome 2 nextBuild buildCmd outcome model
+
+                Nothing ->
+                    ( model, Cmd.none )
+
+        PlotGeometryFlattened payload ->
+            routePlotGeometry True payload model
+
+        PlotGeometryFlattenFailed err ->
+            routePlotGeometry False err model
+
         SailMessage (Sail.OpenPlotBuilder req) ->
             case model.sailModel of
                 Just sModel ->
-                    let
-                        ( build, buildCmd ) =
-                            Build.initPlot
-                                { ldrawBase = model.ldrawBase
-                                , ldrawFallbackBase = model.ldrawFallbackBase
-                                , supportsPointerEvents = model.supportsPointerEvents
-                                , language = model.language
-                                , width = model.viewportWidth
-                                , height = model.viewportHeight
-                                }
-                                { plotId = req.plot.id
-                                , budgetCoins = sModel.progress.coins
-                                , existingBricks = req.existingBricks
-                                , footprintStuds = ( req.plot.widthStuds, req.plot.depthStuds )
-                                , maxHeightPlates = 24
-                                }
-                                req.existingDoc
-                    in
-                    ( { model | builder = Just (Build.setShareBase model.baseUrl (Build.setHistory model.plotHistory build)), loadError = Nothing }
-                    , Cmd.map BuildMsg buildCmd
-                    )
+                    if sModel.player2 /= Nothing then
+                        openSplitPlotBuilder 1 req sModel model
+
+                    else
+                        let
+                            ( build, buildCmd ) =
+                                Build.initPlot
+                                    { ldrawBase = model.ldrawBase
+                                    , ldrawFallbackBase = model.ldrawFallbackBase
+                                    , supportsPointerEvents = model.supportsPointerEvents
+                                    , language = model.language
+                                    , width = model.viewportWidth
+                                    , height = model.viewportHeight
+                                    }
+                                    { plotId = req.plot.id
+                                    , budgetCoins = sModel.progress.coins
+                                    , existingBricks = req.existingBricks
+                                    , footprintStuds = ( req.plot.widthStuds, req.plot.depthStuds )
+                                    , maxHeightPlates = 24
+                                    }
+                                    req.existingDoc
+                        in
+                        ( { model | builder = Just (Build.setShareBase model.baseUrl (Build.setHistory model.plotHistory build)), loadError = Nothing }
+                        , Cmd.map BuildMsg buildCmd
+                        )
+
+                Nothing ->
+                    ( model, Cmd.none )
+
+        SailMessage (Sail.OpenPlotBuilderP2 req) ->
+            case model.sailModel of
+                Just sModel ->
+                    openSplitPlotBuilder 2 req sModel model
 
                 Nothing ->
                     ( model, Cmd.none )
@@ -1381,8 +1521,61 @@ update msg model =
 
                                 _ ->
                                     steppedSail
+
+                        withTickedBuilders =
+                            case sMsg of
+                                Sail.Tick dtMs ->
+                                    let
+                                        dtSec =
+                                            min 0.05 (dtMs / 1000)
+
+                                        ticked1 =
+                                            releasedModel.plotBuilder1
+                                                |> Maybe.map
+                                                    (\b ->
+                                                        if Gamepad.isConnected releasedModel.gamepad then
+                                                            b
+                                                                |> Build.setXboxConnected True
+                                                                |> Build.tickGamepad dtSec (Gamepad.state releasedModel.gamepad)
+
+                                                        else
+                                                            b
+                                                    )
+
+                                        ticked2 =
+                                            releasedModel.plotBuilder2
+                                                |> Maybe.map
+                                                    (\b ->
+                                                        if Gamepad.isConnected releasedModel.gamepad2 then
+                                                            b
+                                                                |> Build.setXboxConnected True
+                                                                |> Build.tickGamepad dtSec (Gamepad.state releasedModel.gamepad2)
+
+                                                        else
+                                                            b
+                                                    )
+                                    in
+                                    { releasedModel | plotBuilder1 = ticked1, plotBuilder2 = ticked2 }
+
+                                Sail.RestartCourse ->
+                                    { releasedModel
+                                        | plotBuilder1 = Nothing
+                                        , plotBuilder2 = Nothing
+                                        , flattenQueue = []
+                                    }
+
+                                _ ->
+                                    releasedModel
+
+                        finalSail =
+                            case sMsg of
+                                Sail.RestartCourse ->
+                                    Sail.setBuildingFlags False False nextSail
+
+                                _ ->
+                                    nextSail
                     in
-                    ( { releasedModel | sailModel = Just nextSail, quality = Just nextSail.quality }, Cmd.map SailMessage sCmd )
+                    ( { withTickedBuilders | sailModel = Just finalSail, quality = Just finalSail.quality }, Cmd.map SailMessage sCmd )
 
                 Nothing ->
                     ( model, Cmd.none )
@@ -1404,16 +1597,28 @@ handleGamepadUpdate raw model =
                     ( m2, Cmd.none )
 
                 else
-                    case sModel.player2 of
-                        Just p2 ->
-                            if Hull.wrecked sModel.hull && Hull.wrecked p2.hull && edges2.b && not sModel.tradeOpen && not p2.tradeOpen then
-                                update ReturnToShipyard m2
+                    case m2.plotBuilder2 of
+                        Just b2 ->
+                            let
+                                synced2 =
+                                    Build.setXboxConnected (Gamepad.isConnected nextPad2) b2
 
-                            else
-                                update (SailMessage (Sail.GamepadInputP2 (Gamepad.state nextPad2) edges2)) m2
+                                ( nextBuild, buildCmd, outcome ) =
+                                    Build.handleGamepad (Gamepad.state nextPad2) edges2 synced2
+                            in
+                            applyPlotBuilderOutcome 2 nextBuild buildCmd outcome { m2 | plotBuilder2 = Just nextBuild }
 
                         Nothing ->
-                            ( m2, Cmd.none )
+                            case sModel.player2 of
+                                Just p2 ->
+                                    if Hull.wrecked sModel.hull && Hull.wrecked p2.hull && edges2.b && not sModel.tradeOpen && not p2.tradeOpen then
+                                        update ReturnToShipyard m2
+
+                                    else
+                                        update (SailMessage (Sail.GamepadInputP2 (Gamepad.state nextPad2) edges2)) m2
+
+                                Nothing ->
+                                    ( m2, Cmd.none )
 
             _ ->
                 ( m2, Cmd.none )
@@ -1468,17 +1673,29 @@ handleGamepadUpdate raw model =
                 applyBuilderOutcome nextBuild buildCmd outcome { m1 | builder = Just nextBuild }
 
             ( Nothing, ViewSailing, Just sModel ) ->
-                if sModel.graphics.lost && GraphicsLoss.gaveUp sModel.graphics && (edges.b || edges.back) then
-                    update ReturnToShipyard m1
+                case m1.plotBuilder1 of
+                    Just b1 ->
+                        let
+                            synced1 =
+                                Build.setXboxConnected xbox1 b1
 
-                else if Hull.wrecked sModel.hull && edges.b && not sModel.showHelp && not sModel.showRoomQr && not sModel.tradeOpen then
-                    update ReturnToShipyard m1
+                            ( nextBuild, buildCmd, outcome ) =
+                                Build.handleGamepad (Gamepad.state nextPad) edges synced1
+                        in
+                        applyPlotBuilderOutcome 1 nextBuild buildCmd outcome { m1 | plotBuilder1 = Just nextBuild }
 
-                else if sModel.anchored && sModel.landParty == Aboard && not sModel.showHelp && not sModel.showRoomQr && not sModel.tradeOpen && edges.back then
-                    update ReturnToShipyard m1
+                    Nothing ->
+                        if sModel.graphics.lost && GraphicsLoss.gaveUp sModel.graphics && (edges.b || edges.back) then
+                            update ReturnToShipyard m1
 
-                else
-                    update (SailMessage (Sail.GamepadInput (Gamepad.state nextPad) edges)) m1
+                        else if Hull.wrecked sModel.hull && edges.b && not sModel.showHelp && not sModel.showRoomQr && not sModel.tradeOpen then
+                            update ReturnToShipyard m1
+
+                        else if sModel.anchored && sModel.landParty == Aboard && not sModel.showHelp && not sModel.showRoomQr && not sModel.tradeOpen && edges.back then
+                            update ReturnToShipyard m1
+
+                        else
+                            update (SailMessage (Sail.GamepadInput (Gamepad.state nextPad) edges)) m1
 
             _ ->
                 if m1.shipyardHelpOpen then
@@ -1500,6 +1717,12 @@ handleGamepadUpdate raw model =
                                    )
                                 ++ [ Shipyard.FocusBiome, Shipyard.FocusSeason, Shipyard.FocusWeather, Shipyard.FocusDifficulty ]
                                 ++ [ Shipyard.FocusMode1P, Shipyard.FocusMode2P, Shipyard.FocusThirdFraming ]
+                                ++ (if xbox1 then
+                                        [ Shipyard.FocusFullscreen ]
+
+                                    else
+                                        []
+                                   )
                                 ++ [ Shipyard.FocusMute, Shipyard.FocusHelp ]
 
                         moveFocus dir =
@@ -1577,6 +1800,9 @@ handleGamepadUpdate raw model =
 
                                 Shipyard.FocusThirdFraming ->
                                     update ToggleThirdFraming m1
+
+                                Shipyard.FocusFullscreen ->
+                                    update ToggleFullscreen m1
 
                                 Shipyard.FocusMute ->
                                     update ToggleMute m1
@@ -1826,12 +2052,12 @@ applyBuilderOutcome nextBuild buildCmd outcome model =
                                         "P2 " ++ hullName model.language nextBuild.base
 
                                     p2Ship =
-                                        Boats.custom title (Handling.fromSpec spec)
+                                        Boats.customNamed Boats.playerTwoCustomName title (Handling.fromSpec spec)
 
                                     ( nextModel, partsCmd ) =
                                         requestParts
                                             { withHistory
-                                                | playerTwoBoat = p2Ship
+                                                | playerTwoBoat = Just p2Ship
                                                 , documents = Dict.insert p2Ship.name doc withHistory.documents
                                                 , meshes = Dict.remove p2Ship.name withHistory.meshes
                                                 , builder = Nothing
@@ -1917,18 +2143,295 @@ applyBuilderOutcome nextBuild buildCmd outcome model =
                             ( { withHistory | builder = Nothing }, Cmd.map BuildMsg buildCmd )
 
 
+splitHalfDims : Int -> Int -> { width : Int, height : Int }
+splitHalfDims w h =
+    if w >= h then
+        { width = max 1 (w // 2), height = max 1 h }
+
+    else
+        { width = max 1 w, height = max 1 (h // 2) }
+
+
+openSplitPlotBuilder : Int -> Sail.PlotBuildRequest -> Sail.SailModel -> Model -> ( Model, Cmd Msg )
+openSplitPlotBuilder slot req sModel model =
+    let
+        otherBuilder =
+            if slot == 1 then
+                model.plotBuilder2
+
+            else
+                model.plotBuilder1
+
+        busy =
+            (otherBuilder |> Maybe.andThen Build.plotId) == Just req.plot.id
+    in
+    if busy then
+        let
+            busyToast =
+                Just ( SailsI18n.plotBusyToast model.language, 2.2 )
+
+            toastedSail =
+                if slot == 1 then
+                    { sModel | toast = busyToast }
+
+                else
+                    { sModel | player2 = Maybe.map (\p2 -> { p2 | toast = busyToast }) sModel.player2 }
+        in
+        ( { model | sailModel = Just toastedSail }, Cmd.none )
+
+    else
+        let
+            halfDims =
+                splitHalfDims model.viewportWidth model.viewportHeight
+
+            pad =
+                if slot == 1 then
+                    model.gamepad
+
+                else
+                    model.gamepad2
+
+            ( build, buildCmd ) =
+                Build.initPlot
+                    { ldrawBase = model.ldrawBase
+                    , ldrawFallbackBase = model.ldrawFallbackBase
+                    , supportsPointerEvents = model.supportsPointerEvents
+                    , language = model.language
+                    , width = halfDims.width
+                    , height = halfDims.height
+                    }
+                    { plotId = req.plot.id
+                    , budgetCoins = sModel.progress.coins
+                    , existingBricks = req.existingBricks
+                    , footprintStuds = ( req.plot.widthStuds, req.plot.depthStuds )
+                    , maxHeightPlates = 24
+                    }
+                    req.existingDoc
+
+            configured =
+                build
+                    |> Build.setHistory model.plotHistory
+                    |> Build.setShareBase model.baseUrl
+                    |> Build.setXboxConnected (Gamepad.isConnected pad)
+
+            ( newFlattens, cleared ) =
+                Build.consumeNewFlattens configured
+
+            ( nextB1, nextB2, mappedCmd ) =
+                if slot == 1 then
+                    ( Just cleared, model.plotBuilder2, Cmd.map PlotBuildMsg1 buildCmd )
+
+                else
+                    ( model.plotBuilder1, Just cleared, Cmd.map PlotBuildMsg2 buildCmd )
+
+            updatedSail =
+                Sail.setBuildingFlags (nextB1 /= Nothing) (nextB2 /= Nothing) sModel
+        in
+        ( { model
+            | plotBuilder1 = nextB1
+            , plotBuilder2 = nextB2
+            , sailModel = Just updatedSail
+            , flattenQueue = model.flattenQueue ++ List.repeat newFlattens slot
+            , loadError = Nothing
+          }
+        , mappedCmd
+        )
+
+
+applyPlotBuilderOutcome : Int -> Build.Model -> Cmd Build.Msg -> Build.Outcome -> Model -> ( Model, Cmd Msg )
+applyPlotBuilderOutcome slot nextBuild buildCmd outcome model =
+    let
+        ( newFlattens, clearedBuild ) =
+            Build.consumeNewFlattens nextBuild
+
+        baseModel =
+            { model
+                | plotHistory = Build.history clearedBuild
+                , flattenQueue = model.flattenQueue ++ List.repeat newFlattens slot
+            }
+
+        mapCmd =
+            if slot == 1 then
+                Cmd.map PlotBuildMsg1
+
+            else
+                Cmd.map PlotBuildMsg2
+
+        setSlotBuild maybeB m =
+            if slot == 1 then
+                { m | plotBuilder1 = maybeB }
+
+            else
+                { m | plotBuilder2 = maybeB }
+
+        syncBuildingFlags m =
+            { m
+                | sailModel =
+                    Maybe.map (Sail.setBuildingFlags (m.plotBuilder1 /= Nothing) (m.plotBuilder2 /= Nothing)) m.sailModel
+            }
+    in
+    case outcome of
+        Build.Stay ->
+            ( setSlotBuild (Just clearedBuild) baseModel |> syncBuildingFlags, mapCmd buildCmd )
+
+        Build.Quit ->
+            ( setSlotBuild Nothing baseModel |> syncBuildingFlags, mapCmd buildCmd )
+
+        Build.Finished doc ->
+            case ( clearedBuild.mode, baseModel.sailModel ) of
+                ( Build.PlotMode plotCfg, Just sModel ) ->
+                    let
+                        maybePlot =
+                            sModel.islandMeshes
+                                |> List.concatMap .plots
+                                |> List.filter (\p -> p.id == plotCfg.plotId)
+                                |> List.head
+                    in
+                    case maybePlot of
+                        Just plot ->
+                            let
+                                brickCount =
+                                    Editor.brickCount doc
+
+                                deltaCost =
+                                    brickCount - plotCfg.existingBricks
+
+                                ldraw =
+                                    Writer.writeDocument doc
+
+                                built =
+                                    { doc = doc
+                                    , ldraw = ldraw
+                                    , brickCount = brickCount
+                                    }
+
+                                propModel =
+                                    BrickProps.buildWith (Render.propDetailOptions "dec:house:cottage") ldraw baseModel.partCache
+
+                                progress =
+                                    sModel.progress
+
+                                updatedCoins =
+                                    max 0 (progress.coins - deltaCost)
+
+                                updatedSail =
+                                    { sModel | progress = { progress | coins = updatedCoins } }
+                                        |> Sail.applyBuiltPlot plot built propModel
+
+                                needed =
+                                    (BrickProps.progress ldraw baseModel.partCache).needed
+
+                                afterSlot =
+                                    setSlotBuild Nothing baseModel
+
+                                withUpdatedOtherBudget =
+                                    if slot == 1 then
+                                        { afterSlot | plotBuilder2 = Maybe.map (Build.setPlotBudget updatedCoins) afterSlot.plotBuilder2 }
+
+                                    else
+                                        { afterSlot | plotBuilder1 = Maybe.map (Build.setPlotBudget updatedCoins) afterSlot.plotBuilder1 }
+                            in
+                            ( { withUpdatedOtherBudget
+                                | sailModel = Just (Sail.setBuildingFlags (withUpdatedOtherBudget.plotBuilder1 /= Nothing) (withUpdatedOtherBudget.plotBuilder2 /= Nothing) updatedSail)
+                                , viewMode = ViewSailing
+                                , partCache = Resolve.markLoading needed baseModel.partCache
+                              }
+                            , Cmd.batch
+                                [ mapCmd buildCmd
+                                , PartLoading.fetchParts baseModel.resolver PartFetched needed
+                                ]
+                            )
+
+                        Nothing ->
+                            ( setSlotBuild Nothing baseModel |> syncBuildingFlags, mapCmd buildCmd )
+
+                _ ->
+                    ( setSlotBuild Nothing baseModel |> syncBuildingFlags, mapCmd buildCmd )
+
+
+routePlotGeometry : Bool -> String -> Model -> ( Model, Cmd Msg )
+routePlotGeometry ok payload model =
+    let
+        awaiting1 =
+            model.plotBuilder1 |> Maybe.map Build.isAwaitingFlatten |> Maybe.withDefault False
+
+        awaiting2 =
+            model.plotBuilder2 |> Maybe.map Build.isAwaitingFlatten |> Maybe.withDefault False
+
+        ( targetSlot, remainingQueue ) =
+            if awaiting1 && not awaiting2 then
+                ( Just 1, List.filter (\s -> s /= 1) model.flattenQueue )
+
+            else if awaiting2 && not awaiting1 then
+                ( Just 2, List.filter (\s -> s /= 2) model.flattenQueue )
+
+            else
+                case model.flattenQueue of
+                    first :: rest ->
+                        ( Just first, rest )
+
+                    [] ->
+                        if awaiting1 then
+                            ( Just 1, [] )
+
+                        else if awaiting2 then
+                            ( Just 2, [] )
+
+                        else
+                            ( Nothing, [] )
+
+        deliver slot build =
+            let
+                ( nextB, bCmd, outcome ) =
+                    if ok then
+                        Build.receiveGeometryFlattened payload build
+
+                    else
+                        Build.receiveGeometryFlattenFailed payload build
+            in
+            applyPlotBuilderOutcome slot nextB bCmd outcome { model | flattenQueue = remainingQueue }
+    in
+    case targetSlot of
+        Just 1 ->
+            case model.plotBuilder1 of
+                Just b1 ->
+                    deliver 1 b1
+
+                Nothing ->
+                    ( { model | flattenQueue = remainingQueue }, Cmd.none )
+
+        Just 2 ->
+            case model.plotBuilder2 of
+                Just b2 ->
+                    deliver 2 b2
+
+                Nothing ->
+                    ( { model | flattenQueue = remainingQueue }, Cmd.none )
+
+        _ ->
+            ( { model | flattenQueue = remainingQueue }, Cmd.none )
+
+
+effectivePlayerTwoBoat : Model -> Boat
+effectivePlayerTwoBoat model =
+    Maybe.withDefault model.boat model.playerTwoBoat
+
+
 attachHotSeat : Model -> Sail.SailModel -> Sail.SailModel
 attachHotSeat model sail =
     let
         p1Synced =
             Sail.setGamepad (Gamepad.state model.gamepad) sail
                 |> Sail.setThirdFraming model.thirdFraming
+
+        p2Boat =
+            effectivePlayerTwoBoat model
     in
     if model.playMode == Shipyard.HotSeatTwoPlayer then
         p1Synced
-            |> Sail.enableHotSeat model.playerTwoBoat
+            |> Sail.enableHotSeat p2Boat
             |> Sail.setGamepad2 (Gamepad.state model.gamepad2)
-            |> Sail.setCannons2 (Dict.get model.playerTwoBoat.name model.meshes |> Maybe.map .cannons |> Maybe.withDefault [])
+            |> Sail.setCannons2 (Dict.get p2Boat.name model.meshes |> Maybe.map .cannons |> Maybe.withDefault [])
             |> Sail.setThirdFraming model.thirdFraming
 
     else
@@ -1940,17 +2443,30 @@ or newest saved build.
 -}
 builderTarget : Model -> Maybe ( Editor.Base, Document )
 builderTarget model =
-    if model.playMode == Shipyard.HotSeatTwoPlayer && model.activeSlot == Shipyard.SlotPlayer2 then
-        Dict.get model.playerTwoBoat.name model.documents
-            |> Maybe.andThen (\doc -> Editor.baseOf doc |> Maybe.map (\base -> ( base, doc )))
+    let
+        defaultShipTarget =
+            case model.draft of
+                Just found ->
+                    Just found
 
-    else
-        case model.draft of
-            Just found ->
-                Just found
+                Nothing ->
+                    editableShip model
+    in
+    if model.playMode == Shipyard.HotSeatTwoPlayer && model.activeSlot == Shipyard.SlotPlayer2 then
+        case model.playerTwoBoat of
+            Just p2Boat ->
+                if p2Boat.kind == CustomShip then
+                    Dict.get p2Boat.name model.documents
+                        |> Maybe.andThen (\doc -> Editor.baseOf doc |> Maybe.map (\base -> ( base, doc )))
+
+                else
+                    defaultShipTarget
 
             Nothing ->
-                editableShip model
+                defaultShipTarget
+
+    else
+        defaultShipTarget
 
 
 {-| Find the build the editor button resumes: the newest saved build, unless
@@ -2160,21 +2676,33 @@ sailRule name doc model =
 sailRuleForBoat : String -> Document -> Model -> Document.Placement -> Bool
 sailRuleForBoat name doc model =
     let
-        boat =
-            if name == model.playerTwoBoat.name then
-                model.playerTwoBoat
-
-            else
-                case model.customShip of
-                    Just ship ->
-                        if ship.name == name then
-                            ship
+        p2Custom =
+            model.playerTwoBoat
+                |> Maybe.andThen
+                    (\p2Boat ->
+                        if p2Boat.name == name then
+                            Just p2Boat
 
                         else
-                            Boats.byName name
+                            Nothing
+                    )
 
-                    Nothing ->
-                        Boats.byName name
+        boat =
+            case p2Custom of
+                Just p2Boat ->
+                    p2Boat
+
+                Nothing ->
+                    case model.customShip of
+                        Just ship ->
+                            if ship.name == name then
+                                ship
+
+                            else
+                                Boats.byName name
+
+                        Nothing ->
+                            Boats.byName name
     in
     case boat.sailColour of
         Just code ->
@@ -2212,6 +2740,7 @@ subscriptions model =
         , GamePorts.multiplayerVehicleLoaded MultiplayerVehicleLoaded
         , GamePorts.tiltStatus TiltStatusChanged
         , GamePorts.gamepadState GamepadUpdated
+        , GamePorts.fullscreenChanged FullscreenChanged
         , GamePorts.hashChanged HashChanged
         , GamePorts.qrCodeScanned QrCodeScanned
         , GamePorts.qrScannerError QrScannerError
@@ -2236,7 +2765,29 @@ subscriptions model =
                     Sub.map BuildMsg (Build.subscriptions build)
 
             ( Nothing, ViewSailing, Just sModel ) ->
-                Sub.map SailMessage (Sail.subscriptions sModel)
+                Sub.batch
+                    [ Sub.map SailMessage (Sail.subscriptions sModel)
+                    , case model.plotBuilder1 of
+                        Just b1 ->
+                            Sub.map PlotBuildMsg1 (Build.subscriptionsEmbedded b1)
+
+                        Nothing ->
+                            Sub.none
+                    , case model.plotBuilder2 of
+                        Just b2 ->
+                            Sub.map PlotBuildMsg2 (Build.subscriptionsEmbedded b2)
+
+                        Nothing ->
+                            Sub.none
+                    , if model.plotBuilder1 /= Nothing || model.plotBuilder2 /= Nothing then
+                        Sub.batch
+                            [ GamePorts.geometryFlattened PlotGeometryFlattened
+                            , GamePorts.geometryFlattenFailed PlotGeometryFlattenFailed
+                            ]
+
+                      else
+                        Sub.none
+                    ]
 
             _ ->
                 Browser.Events.onAnimationFrameDelta ShipyardTick
@@ -2247,25 +2798,43 @@ view : Model -> Html Msg
 view model =
     case ( model.builder, model.viewMode, model.sailModel ) of
         ( Just build, _, _ ) ->
-            Html.map BuildMsg (Build.view (Build.setXboxConnected (Gamepad.isConnected model.gamepad) build))
+            div [ Attr.class "fixed inset-0" ]
+                [ Html.map BuildMsg (Build.view (Build.setXboxConnected (Gamepad.isConnected model.gamepad) build)) ]
 
         ( Nothing, ViewSailing, Just sModel ) ->
-            Html.map SailMessage
-                (Sail.viewSail sModel
-                    { onReturnToShipyard = Sail.ReturnToShipyard
-                    , onRestartCourse = Sail.RestartCourse
-                    , onNewMap = Sail.NewMap
-                    , meshFor = \name -> Dict.get name model.meshes
-                    , remoteShip = remoteShipFor model
-                    , props = model.props
-                    }
-                )
+            Sail.viewSailWithBuilders sModel
+                { onReturnToShipyard = Sail.ReturnToShipyard
+                , onRestartCourse = Sail.RestartCourse
+                , onNewMap = Sail.NewMap
+                , meshFor = \name -> Dict.get name model.meshes
+                , remoteShip = remoteShipFor model
+                , props = model.props
+                }
+                { p1Builder =
+                    Maybe.map
+                        (Build.setXboxConnected (Gamepad.isConnected model.gamepad)
+                            >> Build.view
+                            >> Html.map PlotBuildMsg1
+                        )
+                        model.plotBuilder1
+                , p2Builder =
+                    Maybe.map
+                        (Build.setXboxConnected (Gamepad.isConnected model.gamepad2)
+                            >> Build.view
+                            >> Html.map PlotBuildMsg2
+                        )
+                        model.plotBuilder2
+                , mapSail = SailMessage
+                }
 
         _ ->
             let
+                p2Boat =
+                    effectivePlayerTwoBoat model
+
                 heroBoat =
                     if model.playMode == Shipyard.HotSeatTwoPlayer && model.activeSlot == Shipyard.SlotPlayer2 then
-                        model.playerTwoBoat
+                        p2Boat
 
                     else
                         model.boat
@@ -2295,8 +2864,9 @@ view model =
                 , playMode = model.playMode
                 , activeSlot = model.activeSlot
                 , playerOneName = SailsI18n.boatName model.language model.boat.name
-                , playerTwoName = SailsI18n.boatName model.language model.playerTwoBoat.name
+                , playerTwoName = SailsI18n.boatName model.language p2Boat.name
                 , thirdFraming = model.thirdFraming
+                , isFullscreen = model.isFullscreen
                 , xboxConnected = Gamepad.isConnected model.gamepad
                 , xboxFocus = Just model.shipyardFocus
                 , actions =
@@ -2324,5 +2894,6 @@ view model =
                     , onSetPlayMode = SetPlayMode
                     , onSelectPlayerSlot = SelectPlayerSlot
                     , onToggleThirdFraming = ToggleThirdFraming
+                    , onToggleFullscreen = ToggleFullscreen
                     }
                 }

@@ -299,8 +299,9 @@ shipyardView helpOpen =
         , playMode = Shipyard.SoloPlay
         , activeSlot = Shipyard.SlotPlayer1
         , playerOneName = "Sloop"
-        , playerTwoName = "Cutter"
+        , playerTwoName = "Sloop"
         , thirdFraming = False
+        , isFullscreen = False
         , xboxConnected = False
         , xboxFocus = Nothing
         , actions =
@@ -328,6 +329,7 @@ shipyardView helpOpen =
             , onSetPlayMode = \_ -> Other
             , onSelectPlayerSlot = \_ -> Other
             , onToggleThirdFraming = Other
+            , onToggleFullscreen = Other
             }
         }
 

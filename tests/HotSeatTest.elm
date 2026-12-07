@@ -146,7 +146,7 @@ suite : Test
 suite =
     describe "Brick Sails 2-player hot-seat"
         [ describe "split-screen layout and badges"
-            [ test "enableHotSeat creates offset player2 and renders flex-row/flex-col split-screen with dual LS Xbox hints" <|
+            [ test "enableHotSeat starts merged when close and renders flex-row/flex-col split-screen with dual LS Xbox hints when separated" <|
                 \_ ->
                     let
                         p1 =
@@ -160,6 +160,7 @@ suite =
                                 | viewportWidth = 1280
                                 , viewportHeight = 720
                                 , gamepad = p1
+                                , hotSeatMerged = False
                             }
                                 |> Sail.setGamepad2 p2
 
@@ -173,7 +174,14 @@ suite =
                             viewSailHtml portrait
                     in
                     Expect.all
-                        [ \_ ->
+                        [ \_ -> Expect.equal True freshHotSeat.hotSeatMerged
+                        , \_ ->
+                            Query.fromHtml (viewSailHtml { landscape | hotSeatMerged = True })
+                                |> Query.has
+                                    [ Selector.attribute (Attr.attribute "data-testid" "hotseat-merged-viewport")
+                                    , Selector.attribute (Attr.attribute "data-testid" "merged-p2-hud")
+                                    ]
+                        , \_ ->
                             case landscape.player2 of
                                 Just second ->
                                     Expect.greaterThan 1.0 (Vec3.distance landscape.state.position second.state.position)
@@ -201,8 +209,8 @@ suite =
                         ]
                         ()
             ]
-        , describe "dual Xbox controllers and co-op fire"
-            [ test "slot 0 steers/adjusts P1 and slot 1 steers/adjusts P2 independently with zero friendly fire" <|
+        , describe "dual Xbox controllers and PvP fire"
+            [ test "slot 0 steers/adjusts P1 and slot 1 steers/adjusts P2 independently and cannonballs never self-hit" <|
                 \_ ->
                     let
                         startMain =
@@ -220,11 +228,25 @@ suite =
                                     let
                                         warm =
                                             stepFrames 200 sm
+
+                                        farP2 =
+                                            warm.player2
+                                                |> Maybe.map
+                                                    (\p ->
+                                                        let
+                                                            st =
+                                                                p.state
+                                                        in
+                                                        { p
+                                                            | cannonCooldown = 0
+                                                            , state = { st | position = vec3 (Vec3.getX st.position + 150) (Vec3.getY st.position) (Vec3.getZ st.position) }
+                                                        }
+                                                    )
                                     in
                                     { warm
                                         | pirates = []
                                         , cannonCooldown = 0
-                                        , player2 = Maybe.map (\p -> { p | cannonCooldown = 0 }) warm.player2
+                                        , player2 = farP2
                                     }
 
                                 Nothing ->
@@ -239,14 +261,14 @@ suite =
                         p2Pad =
                             padSlot 1
 
-                        -- Neutral first frame, then P1 turns left + drops sail, P2 turns right + raises sail
+                        -- Neutral first frame, then P1 turns left + drops sail, P2 turns right + lowers sail
                         ( afterSlot0, _ ) =
                             Main.update (GamepadUpdated { p1Pad | leftX = -0.9, lb = True }) readyMain
 
                         ( afterSlot1, _ ) =
                             Main.update (GamepadUpdated { p2Pad | leftX = 0.9, lb = True }) afterSlot0
 
-                        -- Both fire cannons while continuing to steer opposite directions
+                        -- Both fire cannons while far apart so shots miss the other boat and never self-hit
                         ( afterFire1, _ ) =
                             Main.update (GamepadUpdated { p1Pad | leftX = -0.9, rt = 0.9 }) afterSlot1
 
@@ -470,8 +492,8 @@ suite =
                                     Expect.greaterThan
                                         (List.length freshHotSeat.structures.structures)
                                         (List.length applied.structures.structures)
-                                , \_ -> Expect.equal True (withPlotOpen.builder /= Nothing)
-                                , \_ -> Expect.equal Nothing finishedPlot.builder
+                                , \_ -> Expect.equal True (withPlotOpen.plotBuilder1 /= Nothing)
+                                , \_ -> Expect.equal Nothing finishedPlot.plotBuilder1
                                 , \_ -> Expect.equal True builtAfterMain
                                 ]
                                 ()

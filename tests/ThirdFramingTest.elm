@@ -82,8 +82,9 @@ shipyardViewOf m =
         , playMode = m.playMode
         , activeSlot = m.activeSlot
         , playerOneName = T.boatName m.language m.boat.name
-        , playerTwoName = T.boatName m.language m.playerTwoBoat.name
+        , playerTwoName = T.boatName m.language (Maybe.withDefault m.boat m.playerTwoBoat).name
         , thirdFraming = m.thirdFraming
+        , isFullscreen = m.isFullscreen
         , xboxConnected = False
         , xboxFocus = Just m.shipyardFocus
         , actions =
@@ -111,6 +112,7 @@ shipyardViewOf m =
             , onSetPlayMode = SetPlayMode
             , onSelectPlayerSlot = SelectPlayerSlot
             , onToggleThirdFraming = ToggleThirdFraming
+            , onToggleFullscreen = ToggleFullscreen
             }
         }
 
@@ -280,7 +282,7 @@ suite =
                         , \_ -> Expect.equal (Just True) (Maybe.map (.follow >> .thirdFraming) hot.player2)
                         ]
                         ()
-            , test "Shipyard toggles third-framing button at end of crew controls and applies it on StartSailing" <|
+            , test "Shipyard toggles third-framing button in config controls and applies it on StartSailing" <|
                 \_ ->
                     let
                         m0 =
@@ -297,7 +299,7 @@ suite =
                         , \_ -> Expect.equal True mToggled.thirdFraming
                         , \_ ->
                             Query.fromHtml (shipyardViewOf m0)
-                                |> Query.find [ Selector.attribute (Attr.attribute "data-testid" "crew-controls-row") ]
+                                |> Query.find [ Selector.attribute (Attr.attribute "data-testid" "config-controls-row") ]
                                 |> Query.find [ Selector.attribute (Attr.attribute "data-testid" "third-framing-toggle") ]
                                 |> Query.has [ Selector.attribute (Attr.attribute "aria-pressed" "false"), Selector.tag "svg" ]
                         , \_ ->

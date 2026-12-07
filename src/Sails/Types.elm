@@ -201,11 +201,10 @@ type alias Course =
     }
 
 
-{-| The four built-in toy boats, plus a ship loaded from a build link.
+{-| The three built-in toy boats, plus a ship loaded from a build link.
 -}
 type BoatKind
     = Sloop
-    | Cutter
     | Schooner
     | Catamaran
     | CustomShip

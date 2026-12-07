@@ -32,6 +32,7 @@ module Sails.I18n exposing
     , coinsGained
     , coinsLabel
     , coinsScoreLabel
+    , configHeading
     , continueSavedGame
     , controlsTitle
     , copyButton
@@ -48,6 +49,7 @@ module Sails.I18n exposing
     , dropAnchor
     , editSeed
     , editShipButton
+    , exitFullscreenLabel
     , extraKeysHelp
     , factionBoardingToast
     , factionName
@@ -57,6 +59,7 @@ module Sails.I18n exposing
     , fireButton
     , fireTitle
     , fromFlag
+    , fullscreenLabel
     , gamepadHelp
     , ghostShipAppearedToast
     , ghostShipBanishedToast
@@ -104,6 +107,7 @@ module Sails.I18n exposing
     , playerOneLabel
     , playerTwoLabel
     , plotBuildHelp
+    , plotBusyToast
     , qrCameraFailed
     , qrScanButton
     , qrScanNotABuild
@@ -159,6 +163,7 @@ module Sails.I18n exposing
     , steerLabel
     , tapAnchorToMoorLabel
     , thirdFramingLabel
+    , thirdFramingOffLabel
     , tiltSailHelp
     , tiltToSteerLabel
     , title
@@ -385,9 +390,6 @@ boatName lang name =
             case name of
                 "Sloop" ->
                     "Slooppi"
-
-                "Cutter" ->
-                    "Kutteri"
 
                 "Schooner" ->
                     "Kuunari"
@@ -1226,10 +1228,14 @@ allPhrases =
     , ( "difficulty FewHostile", \l -> difficultyName l FewHostile )
     , ( "difficulty Hostile", \l -> difficultyName l Hostile )
     , ( "boatName Sloop", \l -> boatName l "Sloop" )
-    , ( "boatName Cutter", \l -> boatName l "Cutter" )
     , ( "boatName Schooner", \l -> boatName l "Schooner" )
     , ( "boatName Catamaran", \l -> boatName l "Catamaran" )
     , ( "boatName Your ship", \l -> boatName l "Your ship" )
+    , ( "configHeading", configHeading )
+    , ( "fullscreenLabel", fullscreenLabel )
+    , ( "exitFullscreenLabel", exitFullscreenLabel )
+    , ( "thirdFramingOffLabel", thirdFramingOffLabel )
+    , ( "plotBusyToast", plotBusyToast )
     , ( "loadingBricks", \l -> loadingBricks l 1 2 )
     , ( "muteLabel muted", \l -> muteLabel l True )
     , ( "muteLabel unmuted", \l -> muteLabel l False )
@@ -2120,3 +2126,38 @@ playerTwoLabel lang =
 thirdFramingLabel : Language -> String
 thirdFramingLabel lang =
     pick lang "Kolmannesrajaus" "Rule-of-thirds framing"
+
+
+{-| Heading of the Shipyard Settings / Configuration panel.
+-}
+configHeading : Language -> String
+configHeading lang =
+    pick lang "Asetukset" "Settings"
+
+
+{-| Fullscreen toggle button label when entering fullscreen.
+-}
+fullscreenLabel : Language -> String
+fullscreenLabel lang =
+    pick lang "Koko näyttö" "Fullscreen"
+
+
+{-| Fullscreen toggle button label when exiting fullscreen.
+-}
+exitFullscreenLabel : Language -> String
+exitFullscreenLabel lang =
+    pick lang "Poistu koko näytöstä" "Exit fullscreen"
+
+
+{-| Status label when rule-of-thirds camera framing is off (centered framing).
+-}
+thirdFramingOffLabel : Language -> String
+thirdFramingOffLabel lang =
+    pick lang "Keskellä" "Centered"
+
+
+{-| Toast shown when the other hot-seat player is already building on that plot.
+-}
+plotBusyToast : Language -> String
+plotBusyToast lang =
+    pick lang "Toinen pelaaja rakentaa tällä tontilla" "Other player is building on this plot"
