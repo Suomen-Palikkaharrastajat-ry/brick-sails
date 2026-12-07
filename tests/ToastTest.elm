@@ -2,7 +2,7 @@ module ToastTest exposing (suite)
 
 {-| Unit tests verifying the iconized Sailing HUD toast badges (`Sails.Toast`):
 
-  - All 21 gameplay/combat toasts render in `"icon"` mode (`data-toast-mode="icon"`)
+  - All 20 gameplay/combat toasts render in `"icon"` mode (`data-toast-mode="icon"`)
     with SVG icons, compact numeric values where appropriate, and complete
     accessible Finnish & English `aria-label` text;
   - The 4 rare system recovery and network error toasts render in `"text"` mode
@@ -39,7 +39,6 @@ iconToasts =
     , FactionSunk Pirates 10
     , PeacefulSunk 20
     , FactionBoarding BlueCoats 10
-    , HarbourHit 2
     , HarbourSmashed
     , GhostShipAppeared
     , GhostShipBanished

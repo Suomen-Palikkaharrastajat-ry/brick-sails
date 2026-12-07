@@ -4879,12 +4879,7 @@ tick dt model =
                 Just ( Toast.HarbourSmashed, 1.8 )
 
             else
-                case List.reverse harbourHits of
-                    i :: _ ->
-                        Just ( Toast.HarbourHit (Harbours.hitsLeft harbourDamage i), 1.2 )
-
-                    [] ->
-                        Nothing
+                Nothing
 
         hitToast =
             if countedHits > 0 then

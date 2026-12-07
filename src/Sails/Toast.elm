@@ -15,7 +15,6 @@ import FeatherIcons
 import Html exposing (Html, span, text)
 import Html.Attributes as Attr
 import I18n exposing (Language)
-import Sails.Harbours as Harbours
 import Sails.I18n as T
 import Sails.Types exposing (Faction(..))
 import Svg exposing (Svg)
@@ -35,7 +34,6 @@ type Toast
     | FactionSunk Faction Int
     | PeacefulSunk Int
     | FactionBoarding Faction Int
-    | HarbourHit Int
     | HarbourSmashed
     | GhostShipAppeared
     | GhostShipBanished
@@ -108,9 +106,6 @@ kindKey toast =
 
         FactionBoarding _ _ ->
             "faction-boarding"
-
-        HarbourHit _ ->
-            "harbour-hit"
 
         HarbourSmashed ->
             "harbour-smashed"
@@ -189,9 +184,6 @@ label language toast =
 
         FactionBoarding faction coins ->
             T.factionBoardingToast faction language ++ " " ++ T.coinsGained language coins
-
-        HarbourHit left ->
-            T.harbourHitToast language left
 
         HarbourSmashed ->
             T.harbourSmashedToast language
@@ -354,24 +346,6 @@ view language toast =
                     , coinDelta True coins
                     ]
 
-                HarbourHit left ->
-                    let
-                        pip idx =
-                            let
-                                pipColor =
-                                    if idx <= left then
-                                        "bg-amber-300"
-
-                                    else
-                                        "bg-white/20"
-                            in
-                            span [ Attr.class ("w-2 h-2 rounded-full " ++ pipColor) ] []
-                    in
-                    [ iconNode "text-amber-300" pierIcon
-                    , span [ Attr.class "inline-flex items-center gap-1", Attr.attribute "aria-hidden" "true" ]
-                        (List.map pip (List.range 1 Harbours.hitsToDestroy))
-                    ]
-
                 HarbourSmashed ->
                     [ iconNode "text-rose-400" brokenPierIcon
                     , iconNode "text-rose-400" FeatherIcons.x
@@ -507,17 +481,6 @@ chestIcon =
         [ Svg.rect [ SA.x "3", SA.y "8", SA.width "18", SA.height "12", SA.rx "2" ] []
         , path "M3 12h18"
         , path "M12 10v4"
-        ]
-
-
-pierIcon : FeatherIcons.Icon
-pierIcon =
-    FeatherIcons.customIcon
-        [ path "M3 10h18"
-        , path "M6 10v9"
-        , path "M12 10v9"
-        , path "M18 10v9"
-        , path "M3 6l4-2 4 2"
         ]
 
 

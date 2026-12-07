@@ -3,7 +3,7 @@
 This document records the canonical catalog of notifications and toasts in **Brick Sails**, separated into:
 
 1. **Sailing HUD Toasts (`Sails.Toast`)** — live-region (`role="status"`, `aria-live="polite"`) badges rendered by [`Sails.HUD.viewToast`](../src/Sails/HUD.elm).
-   - **21 gameplay & combat toasts** are **iconized** (`data-toast-mode="icon"`): compact SVG icons + optional numbers/pips keep split-screen viewports clean and language-neutral, while `<span class="sr-only">` and `aria-label` retain full localized screen-reader phrases from [`Sails.I18n`](../src/Sails/I18n.elm).
+   - **20 gameplay & combat toasts** are **iconized** (`data-toast-mode="icon"`): compact SVG icons + optional numbers/pips keep split-screen viewports clean and language-neutral, while `<span class="sr-only">` and `aria-label` retain full localized screen-reader phrases from [`Sails.I18n`](../src/Sails/I18n.elm).
    - **4 recovery & runtime error toasts** remain **icon + text** (`data-toast-mode="text"`) because they communicate rare or actionable system states.
 2. **Builder, Shipyard & Fullscreen Overlay Notifications** — explanatory copy that stays textual so players know why an edit or load failed and how to resolve it.
 
@@ -23,7 +23,6 @@ This document records the canonical catalog of notifications and toasts in **Bri
 | `FactionSunk faction coins` | `faction-sunk` | Icon | Faction-coloured Ship + Red X (`text-rose-400`) + Coin `+coins` | 1.4 s | `Merirosvo/Sinitakki/Punatakki upposi! +<c> kolikkoa` / `Pirate/BlueCoat/RedCoat sunk! +<c> coins` | Patrol ship sunk by cannon fire (`Pages.Sail`) |
 | `PeacefulSunk coins` | `peaceful-sunk` | Icon | White-sail Ship + Red X (`text-rose-400`) + Red Coin `-coins` | 1.6 s | `Rauhallinen laiva upposi. -<c> kolikkoa.` / `Peaceful ship sunk. -<c> coins.` | Peaceful merchant ship sunk (`Pages.Sail`) |
 | `FactionBoarding faction coins` | `faction-boarding` | Icon | Faction-coloured Crossed Swords + Coin `+coins` | 1.4 s | `Merirosvot/Sinitakit/Punatakit kimppuun! +<c> kolikkoa` / `Pirates/BlueCoats/RedCoats boarded! +<c> coins` | Patrol ship boards player boat (`Pages.Sail`) |
-| `HarbourHit left` | `harbour-hit` | Icon | Pier (`text-amber-300`) + `Harbours.hitsToDestroy` health pips (`left` lit amber) | 1.2 s | `Osuma laituriin! Kestää vielä <n> osuman/osumaa.` / `Pier hit! It holds for <n> more hit(s).` | Cannonball hits intact harbour pier (`Pages.Sail`) |
 | `HarbourSmashed` | `harbour-smashed` | Icon | Broken Pier (`text-rose-400`) + Red X (`text-rose-400`) | 1.8 s | `Laituri hajosi! Sinne ei voi enää kiinnittyä.` / `The pier is smashed! No docking there now.` | Harbour pier destroyed by fire or ramming (`Pages.Sail`) |
 | `GhostShipAppeared` | `ghost-ship-appeared` | Icon | Ghost (`text-cyan-300`) + Alert Circle (`text-cyan-300`) | 2.0 s | `Aavelaiva nousee sumusta!` / `The Ghost Ship rises from the mist!` | Stormy weather spawns the spectral ghost ship (`Pages.Sail`) |
 | `GhostShipBanished` | `ghost-ship-banished` | Icon | Ghost (`text-cyan-300`) + Check (`text-emerald-400`) | 2.5 s | `Aavelaiva karkotettu!` / `Ghost Ship banished!` | Ghost ship banished by cannon hit (`Pages.Sail`) |

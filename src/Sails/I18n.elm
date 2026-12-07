@@ -76,7 +76,6 @@ module Sails.I18n exposing
     , groupDisabledLabel
     , groupLockedLabel
     , groupOpenLabel
-    , harbourHitToast
     , harbourSmashedToast
     , harbourToast
     , harbourTradeHelp
@@ -1062,20 +1061,6 @@ peacefulSunkToast lang n =
         ++ "."
 
 
-{-| A cannon ball hit a harbour's pier, which takes `left` more hits.
--}
-harbourHitToast : Language -> Int -> String
-harbourHitToast lang left =
-    pick lang "Osuma laituriin! Kestää vielä " "Pier hit! It holds for "
-        ++ String.fromInt left
-        ++ (if left == 1 then
-                pick lang " osuman." " more hit."
-
-            else
-                pick lang " osumaa." " more hits."
-           )
-
-
 {-| A harbour's pier was smashed: no docking there now, sail on.
 -}
 harbourSmashedToast : Language -> String
@@ -1271,8 +1256,6 @@ allPhrases =
     , ( "shipLoadError too big", \l -> shipLoadError l "That build is too big to sail here (900 parts, at most 400)." )
     , ( "shipLoadError not a boat", \l -> shipLoadError l "Not a boat: Ship has insufficient hull volume to float upright." )
     , ( "shipLoadError file", \l -> shipLoadError l "Could not open that file: x" )
-    , ( "harbourHitToast", \l -> harbourHitToast l 3 )
-    , ( "harbourHitToast one", \l -> harbourHitToast l 1 )
     , ( "harbourSmashedToast", harbourSmashedToast )
     , ( "windDirection", windDirection )
     , ( "weather Squall", \l -> weatherName l "Squall" )
