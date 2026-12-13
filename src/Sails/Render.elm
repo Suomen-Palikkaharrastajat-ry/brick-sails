@@ -57,6 +57,7 @@ import Game.BrickModels as BrickModels
 import Game.BrickProps as BrickProps exposing (PropModel)
 import Game.MapParams exposing (MapParams)
 import Game.Precipitation as Precipitation
+import Game.Quality exposing (QualityTier(..))
 import Html exposing (Html)
 import Html.Attributes as Attr
 import LDraw.Flex as Flex
@@ -78,7 +79,7 @@ import Sails.IslandMesh as IslandMesh
 import Sails.LandParty as LandParty
 import Sails.OceanShader as Ocean exposing (Ctx, PropVertex)
 import Sails.Physics as Physics
-import Sails.Quality as Quality exposing (QualityTier(..))
+import Sails.Quality as Quality
 import Sails.Scenery as Scenery
 import Sails.ShipMesh exposing (ShipMesh)
 import Sails.Structures as Structures

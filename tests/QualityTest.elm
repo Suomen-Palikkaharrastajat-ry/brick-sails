@@ -5,7 +5,8 @@ proactive hitch / low-scale step-down monitoring.
 -}
 
 import Expect
-import Sails.Quality as Quality exposing (QualityTier(..))
+import Game.Quality exposing (QualityTier(..))
+import Sails.Quality as Quality
 import Test exposing (Test, describe, test)
 
 

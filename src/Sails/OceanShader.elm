@@ -38,12 +38,13 @@ shipyard preview).
 import Game.BrickLook as BrickLook
 import Game.BrickProps as BrickProps
 import Game.MapParams exposing (MapParams)
+import Game.Quality exposing (QualityTier(..))
 import Math.Matrix4 as Mat4 exposing (Mat4)
 import Math.Vector2 exposing (Vec2)
 import Math.Vector3 as Vec3 exposing (Vec3, vec3)
 import Math.Vector4 exposing (Vec4, vec4)
 import Sails.IslandMesh exposing (IslandVertex)
-import Sails.Quality as Quality exposing (QualityTier(..))
+import Sails.Quality as Quality
 import Sails.Scenery as Scenery
 import Sails.Types exposing (Course, Island)
 import Sails.World as World exposing (SeaPalette)

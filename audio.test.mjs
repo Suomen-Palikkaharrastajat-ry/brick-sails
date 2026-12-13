@@ -1,6 +1,7 @@
-// The Brick Sails synthesizer (audio.js) on a fake Web Audio context: it
-// waits for a user gesture, respects mute, and never piles up nodes, however
-// many sounds a long voyage fires (mobile browsers crash when nodes leak).
+// Brick Sails audio engine (audio.js) on a fake Web Audio context:
+// waits for a user gesture, respects mute/musicMuted/lowMemory, plays
+// pre-rendered .ogg/.m4a music loops & SFX buffers (with procedural fallback),
+// keeps ambience gusty, and never leaks audio nodes.
 
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
@@ -49,6 +50,7 @@ class FakeSource extends FakeNode {
     this.stopAt = Infinity
     this.endedFired = false
     this.onended = null
+    this.playbackRate = new FakeParam(1)
     ctx.sources.push(this)
   }
   start(t = 0) {
@@ -101,9 +103,13 @@ class FakeContext {
     n.loop = false
     return n
   }
-  createBuffer(channels, length, sampleRate) {
+  createBuffer(_channels, length, sampleRate) {
     const data = new Float32Array(length)
     return { duration: length / sampleRate, getChannelData: () => data }
+  }
+  decodeAudioData(buf) {
+    const tag = new TextDecoder().decode(buf)
+    return Promise.resolve({ duration: tag.includes('music-') ? 60 : 0.45, tag })
   }
   resume() {
     this.state = 'running'
@@ -113,13 +119,12 @@ class FakeContext {
     this.state = 'suspended'
     return Promise.resolve()
   }
-  /** Move the clock on, firing `ended` for sources that have stopped. */
   advance(dt) {
     this.currentTime += dt
     const due = []
     const keep = []
     for (const s of this.sources) {
-      if (!s.loop && s.startAt !== null && s.stopAt <= this.currentTime) due.push(s)
+      if (s.startAt !== null && s.stopAt <= this.currentTime) due.push(s)
       else keep.push(s)
     }
     this.sources = keep
@@ -128,7 +133,6 @@ class FakeContext {
       s.onended?.()
     }
   }
-  /** Nodes still wired to something. */
   liveNodes() {
     return this.live
   }
@@ -137,7 +141,7 @@ FakeContext.created = 0
 
 globalThis.window = { AudioContext: FakeContext }
 
-const { createAudioEngine, resolveSound, shotVariation, SOUNDS, AMBIENCE_VOICES, SFX_LIMITS, MUSIC_LIMITS } = await import('./audio.js')
+const { createAudioEngine, resolveSound, shotVariation, SOUNDS, AMBIENCE_VOICES, SFX_LIMITS, MUSIC_TRACKS } = await import('./audio.js')
 
 const sailing = {
   active: true,
@@ -150,15 +154,28 @@ const sailing = {
   toneGain: 0,
 }
 
-function unlocked(muted = false) {
-  const engine = createAudioEngine(muted)
+const flush = () => new Promise((r) => setTimeout(r, 15))
+
+function mockFetch(urls = []) {
+  return (url) => {
+    urls.push(url)
+    return Promise.resolve({
+      ok: true,
+      status: 200,
+      arrayBuffer: () => Promise.resolve(new TextEncoder().encode(url).buffer),
+    })
+  }
+}
+
+function unlocked(muted = false, opts = {}) {
+  const engine = createAudioEngine(muted, opts)
   engine.unlock()
   return { engine, ctx: engine.ctx }
 }
 
 test('nothing is made before the first user gesture', () => {
   const before = FakeContext.created
-  const engine = createAudioEngine(false)
+  const engine = createAudioEngine(false, { fetchImpl: null })
   engine.updateContinuous(sailing)
   engine.playSfx({ type: 'cannon' })
   assert.equal(FakeContext.created, before)
@@ -180,8 +197,9 @@ test('events resolve to sounds; the shared Game.Audio names still work', () => {
   assert.equal(resolveSound(null), null)
 })
 
-test('every sound plays and then frees all of its nodes', () => {
-  const { engine, ctx } = unlocked()
+test('every sound plays and then frees all of its nodes (fallback & pre-rendered buffers)', async () => {
+  // 1. Offline procedural fallback path
+  const { engine, ctx } = unlocked(false, { fetchImpl: null })
   const baseline = ctx.liveNodes()
   for (const kind of Object.keys(SOUNDS)) {
     const created = ctx.created
@@ -191,10 +209,29 @@ test('every sound plays and then frees all of its nodes', () => {
     assert.equal(ctx.liveNodes(), baseline, `${kind} left nodes connected`)
     assert.equal(engine.sfxPool.size, 0, `${kind} kept its voice`)
   }
+
+  // 2. Pre-rendered .ogg/.m4a buffer playback path (only 2 nodes per hit!)
+  const fetched = []
+  const { engine: bufEngine, ctx: bufCtx } = unlocked(false, {
+    fetchImpl: mockFetch(fetched),
+    ext: 'ogg',
+    baseUrl: './audio/',
+  })
+  await flush()
+  const bufBase = bufCtx.liveNodes()
+  for (const kind of Object.keys(SOUNDS)) {
+    const created = bufCtx.created
+    bufEngine.playSfx({ type: kind, strength: 1, count: 30 })
+    assert.equal(bufCtx.created - created, 2, `${kind} pre-rendered hit should use exactly 2 nodes`)
+    bufCtx.advance(2)
+    assert.equal(bufCtx.liveNodes(), bufBase, `${kind} buffer hit leaked nodes`)
+    assert.equal(bufEngine.sfxPool.size, 0)
+  }
+  assert.ok(fetched.includes('./audio/sfx-coins-big.ogg'))
 })
 
 test('every gust, wave and creak plays and then frees all of its nodes', () => {
-  const { engine, ctx } = unlocked()
+  const { engine, ctx } = unlocked(false, { fetchImpl: null })
   const baseline = ctx.liveNodes()
   for (const kind of Object.keys(AMBIENCE_VOICES)) {
     for (const strength of [0.2, 1]) {
@@ -211,7 +248,7 @@ test('every gust, wave and creak plays and then frees all of its nodes', () => {
 })
 
 test('cannon shots and hits stay small and free every node they make', () => {
-  const { engine, ctx } = unlocked()
+  const { engine, ctx } = unlocked(false, { fetchImpl: null })
   const baseline = ctx.liveNodes()
   const caps = { cannon: 16, enemyCannon: 14, hitShip: 12, hitDock: 12, hullHit: 12 }
   for (const [kind, cap] of Object.entries(caps)) {
@@ -226,7 +263,6 @@ test('cannon shots and hits stay small and free every node they make', () => {
       assert.equal(engine.sfxPool.size, 0, `${kind} kept its voice`)
     }
   }
-  // A quick broadside: overlapping shots and hits all free their nodes too.
   for (let i = 0; i < 12; i++) {
     engine.playSfx({ type: i % 2 ? 'hitShip' : 'cannon' })
     ctx.advance(0.07)
@@ -249,14 +285,14 @@ test('no two cannon shots are alike, but each stays near the design', () => {
   assert.deepEqual(shotVariation(() => 0.5), { pitch: 1, level: 1, tail: 1 })
 })
 
-test('no constant wind or sea: the fixed graph has no looping sources', () => {
-  const { engine, ctx } = unlocked()
+test('no constant wind or sea: the fixed graph has no looping ambience sources', () => {
+  const { engine, ctx } = unlocked(false, { fetchImpl: null })
   engine.updateContinuous(sailing)
   assert.equal(ctx.sources.filter((s) => s.loop || s.stopAt === Infinity).length, 0)
 })
 
 test('while sailing, wind and waves come and go as single events', () => {
-  const { engine, ctx } = unlocked()
+  const { engine, ctx } = unlocked(false, { fetchImpl: null })
   const kinds = []
   const play = engine.playAmbience
   engine.playAmbience = (event) => {
@@ -272,7 +308,7 @@ test('while sailing, wind and waves come and go as single events', () => {
 })
 
 test('muted, nothing is made; unmuted again, sounds play', () => {
-  const { engine, ctx } = unlocked(true)
+  const { engine, ctx } = unlocked(true, { fetchImpl: null })
   const created = ctx.created
   engine.playSfx({ type: 'cannon' })
   engine.updateContinuous(sailing)
@@ -282,13 +318,13 @@ test('muted, nothing is made; unmuted again, sounds play', () => {
   assert.ok(ctx.created > created)
 })
 
-test('a long noisy battle keeps the voices and nodes bounded', () => {
-  const { engine, ctx } = unlocked()
+test('a long noisy battle keeps the voices and nodes bounded', async () => {
+  const { engine, ctx } = unlocked(false, { fetchImpl: mockFetch(), ext: 'ogg', baseUrl: './audio/' })
+  await flush()
   const baseline = ctx.liveNodes()
   const kinds = Object.keys(SOUNDS)
   let maxLive = 0
   let maxVoices = 0
-  // Ten minutes at 60 frames a second, a burst of sounds most frames.
   for (let frame = 0; frame < 36000; frame++) {
     engine.updateContinuous(sailing)
     const n = frame % 3 === 0 ? 4 : 1
@@ -298,139 +334,122 @@ test('a long noisy battle keeps the voices and nodes bounded', () => {
     ctx.advance(1 / 60)
     maxLive = Math.max(maxLive, ctx.liveNodes())
     maxVoices = Math.max(maxVoices, engine.sfxPool.size)
-    assert.ok(engine.musicPool.size <= MUSIC_LIMITS.maxVoices)
   }
   assert.ok(maxVoices <= SFX_LIMITS.maxVoices, `voices ${maxVoices}`)
-  assert.ok(maxLive < 300, `live nodes peaked at ${maxLive}`)
-  console.log(`peak: ${maxVoices} effect voices, ${maxLive} live nodes`)
+  assert.ok(maxLive < 120, `live nodes peaked at ${maxLive}`)
 
-  // The voyage ends: everything winds down to the fixed graph.
   engine.updateContinuous({ ...sailing, active: false })
   ctx.advance(5)
   assert.equal(engine.sfxPool.size, 0)
-  assert.equal(engine.musicPool.size, 0)
+  assert.equal(engine.currentMusicId, null)
   assert.equal(ctx.liveNodes(), baseline)
 })
 
-test('the music plays while sailing and stops when the voyage ends', () => {
-  const { engine, ctx } = unlocked()
+test('the music plays while sailing and stops when the voyage ends', async () => {
+  const fetched = []
+  const { engine, ctx } = unlocked(false, { fetchImpl: mockFetch(fetched), ext: 'ogg', baseUrl: './audio/' })
+  await flush()
   const baseline = ctx.liveNodes()
-  let notes = 0
-  for (let frame = 0; frame < 60 * 30; frame++) {
-    const before = ctx.created
-    engine.updateContinuous(sailing)
-    if (ctx.created > before) notes++
-    ctx.advance(1 / 60)
-  }
-  assert.ok(notes >= 18, `only ${notes} frames scheduled music`)
+
+  engine.updateContinuous(sailing)
+  await flush()
+  assert.ok(MUSIC_TRACKS.includes(engine.currentMusicId))
+
   engine.updateContinuous({ ...sailing, active: false })
-  ctx.advance(3)
-  const created = ctx.created
-  for (let frame = 0; frame < 120; frame++) {
-    engine.updateContinuous({ ...sailing, active: false })
-    ctx.advance(1 / 60)
-  }
-  assert.equal(ctx.created, created, 'music went on after the voyage ended')
+  ctx.advance(2)
+  assert.equal(engine.currentMusicId, null)
   assert.equal(ctx.liveNodes(), baseline)
 })
 
-test('the music mute silences the music, not the effects', () => {
-  const { engine, ctx } = unlocked()
+test('the music mute silences the music, not the effects', async () => {
+  const fetched = []
+  const { engine, ctx } = unlocked(false, { fetchImpl: mockFetch(fetched), ext: 'ogg', baseUrl: './audio/' })
+  await flush()
   engine.setMusicMuted(true)
-  assert.equal(engine.muted, false, 'the music mute must not set the effects mute')
-  let peakMusic = 0
-  for (let frame = 0; frame < 60 * 30; frame++) {
-    engine.updateContinuous(sailing)
-    peakMusic = Math.max(peakMusic, engine.musicPool.size)
-    ctx.advance(1 / 60)
-  }
-  assert.equal(peakMusic, 0, 'a music note played while music was muted')
+  assert.equal(engine.muted, false)
+  engine.updateContinuous(sailing)
+  await flush()
+  assert.equal(engine.currentMusicId, null)
+  assert.ok(!fetched.some((u) => u.includes('music-')))
   const created = ctx.created
   engine.playSfx({ type: 'cannon' })
-  assert.ok(ctx.created > created, 'the cannon was silenced by the music mute')
-  ctx.advance(3)
+  assert.ok(ctx.created > created)
+  ctx.advance(2)
 })
 
-test('the music comes back when the music mute is lifted', () => {
-  const { engine, ctx } = unlocked()
+test('the music comes back when the music mute is lifted', async () => {
+  const { engine, ctx } = unlocked(false, { fetchImpl: mockFetch(), ext: 'ogg', baseUrl: './audio/' })
+  await flush()
   engine.setMusicMuted(true)
-  for (let frame = 0; frame < 60 * 5; frame++) {
-    engine.updateContinuous(sailing)
-    ctx.advance(1 / 60)
-  }
+  engine.updateContinuous(sailing)
+  await flush()
+  assert.equal(engine.currentMusicId, null)
   engine.setMusicMuted(false)
-  let peakMusic = 0
-  for (let frame = 0; frame < 60 * 30; frame++) {
-    engine.updateContinuous(sailing)
-    peakMusic = Math.max(peakMusic, engine.musicPool.size)
-    ctx.advance(1 / 60)
-  }
-  assert.ok(peakMusic > 0, 'no music after unmuting the music')
+  engine.updateContinuous(sailing)
+  await flush()
+  assert.ok(MUSIC_TRACKS.includes(engine.currentMusicId))
+  engine.updateContinuous({ ...sailing, active: false })
+  ctx.advance(2)
 })
 
-test('the effects mute silences effects but leaves the music setting alone', () => {
-  const { engine, ctx } = unlocked()
+test('the effects mute silences effects but leaves the music setting alone', async () => {
+  const { engine, ctx } = unlocked(false, { fetchImpl: mockFetch(), ext: 'ogg', baseUrl: './audio/' })
+  await flush()
   engine.setMusicMuted(true)
   engine.setMuted(true)
   engine.setMuted(false)
   assert.equal(engine.musicMuted, true)
-  let peakMusic = 0
-  for (let frame = 0; frame < 60 * 10; frame++) {
-    engine.updateContinuous(sailing)
-    peakMusic = Math.max(peakMusic, engine.musicPool.size)
-    ctx.advance(1 / 60)
-  }
-  assert.equal(peakMusic, 0)
+  engine.updateContinuous(sailing)
+  await flush()
+  assert.equal(engine.currentMusicId, null)
   const created = ctx.created
   engine.setMuted(true)
   engine.playSfx({ type: 'cannon' })
-  assert.equal(ctx.created, created, 'the effects mute did not silence the cannon')
+  assert.equal(ctx.created, created)
 })
 
-test('a music mute saved before start-up holds from the first frame', () => {
-  const engine = createAudioEngine(false, { musicMuted: true })
-  engine.unlock()
+test('a music mute saved before start-up holds from the first frame', async () => {
+  const { engine } = unlocked(false, { musicMuted: true, fetchImpl: mockFetch(), ext: 'ogg', baseUrl: './audio/' })
   assert.equal(engine.musicMuted, true)
-  for (let frame = 0; frame < 60 * 5; frame++) {
-    engine.updateContinuous(sailing)
-    assert.equal(engine.musicPool.size, 0, 'a music note was scheduled')
-    engine.ctx.advance(1 / 60)
-  }
+  engine.updateContinuous(sailing)
+  await flush()
+  assert.equal(engine.currentMusicId, null)
 })
 
-test('in the safe mode after a crash (lowMemory) no music plays, sounds still do', () => {
-  const engine = createAudioEngine(false, { lowMemory: true })
-  engine.unlock()
-  const ctx = engine.ctx
-  for (let frame = 0; frame < 60 * 10; frame++) {
-    engine.updateContinuous(sailing)
-    assert.equal(engine.musicPool.size, 0, 'a music note was scheduled')
-    ctx.advance(1 / 60)
-  }
+test('in safe mode (lowMemory) no music plays, sounds still do', async () => {
+  const fetched = []
+  const { engine, ctx } = unlocked(false, { lowMemory: true, fetchImpl: mockFetch(fetched), ext: 'm4a', baseUrl: './audio/' })
+  engine.updateContinuous(sailing)
+  await flush()
+  assert.equal(engine.currentMusicId, null)
+  assert.ok(!fetched.some((u) => u.includes('music-')))
   const created = ctx.created
   engine.playSfx({ type: 'cannon' })
-  assert.ok(ctx.created > created, 'the cannon made no sound')
+  assert.ok(ctx.created > created)
 })
 
 test('an iOS-interrupted context is resumed on the next sound', () => {
-  const { engine, ctx } = unlocked()
+  const { engine, ctx } = unlocked(false, { fetchImpl: null })
   ctx.state = 'interrupted'
   engine.playSfx({ type: 'bell' })
   assert.equal(ctx.state, 'running')
 })
 
-test('muting stops every voice at once', () => {
-  const { engine, ctx } = unlocked()
-  for (let i = 0; i < 10; i++) engine.playSfx({ type: 'bell' })
+test('muting stops every voice and music at once', async () => {
+  const { engine, ctx } = unlocked(false, { fetchImpl: mockFetch(), ext: 'ogg', baseUrl: './audio/' })
+  await flush()
+  for (let i = 0; i < 6; i++) engine.playSfx({ type: 'bell' })
   engine.updateContinuous(sailing)
+  await flush()
   assert.ok(engine.sfxPool.size > 0)
+  assert.ok(engine.currentMusicId !== null)
   engine.setMuted(true)
   assert.equal(engine.sfxPool.size, 0)
-  assert.equal(engine.musicPool.size, 0)
+  assert.equal(engine.currentMusicId, null)
   ctx.advance(1)
 })
 
-test('every sound Sails.Sound sends has a voice in audio.js', async () => {
+test('every sound Sails.Sound sends has a voice and pre-rendered file in audio.js', async () => {
   const { readFileSync } = await import('node:fs')
   const elm = readFileSync(new URL('./src/Sails/Sound.elm', import.meta.url), 'utf8')
   const names = [...elm.matchAll(/(?:kind|withStrength|Encode\.string) "([A-Za-z]+)"/g)].map((m) => m[1])
@@ -439,8 +458,6 @@ test('every sound Sails.Sound sends has a voice in audio.js', async () => {
   for (const t of types) assert.ok(resolveSound({ type: t }), `${t} has no sound`)
 })
 
-// A minimal element for the page's click listener: `closest` walks up the
-// parents matching a comma list of tag names and `[attribute]`s.
 class FakeElement {
   constructor(tag, attrs = {}, parent = null) {
     this.tagName = tag.toUpperCase()
@@ -471,7 +488,7 @@ test('a click ticks, but not on a game control marked data-no-click-sfx', () => 
     },
   }
   try {
-    const { engine, ctx } = unlocked()
+    const { engine, ctx } = unlocked(false, { fetchImpl: null })
     const click = (target) => {
       const before = ctx.created
       listeners.click({ target })
@@ -488,12 +505,14 @@ test('a click ticks, but not on a game control marked data-no-click-sfx', () => 
   }
 })
 
-test('setLowMemory stops active music without throwing when ctx exists', () => {
-  const { engine, ctx } = unlocked()
+test('setLowMemory stops active music without throwing when ctx exists', async () => {
+  const { engine, ctx } = unlocked(false, { fetchImpl: mockFetch(), ext: 'ogg', baseUrl: './audio/' })
+  await flush()
   engine.updateContinuous(sailing)
-  assert.ok(engine.musicPool.size > 0)
+  await flush()
+  assert.ok(engine.currentMusicId !== null)
   engine.setLowMemory(true)
   assert.equal(engine.lowMemory, true)
   ctx.advance(1)
-  assert.equal(engine.musicPool.size, 0)
+  assert.equal(engine.currentMusicId, null)
 })

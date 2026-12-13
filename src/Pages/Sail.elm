@@ -88,6 +88,7 @@ import Game.Gamepad as Gamepad
 import Game.GraphicsLoss as GraphicsLoss exposing (Graphics)
 import Game.Multiplayer as Multiplayer exposing (Role(..), RoomState, RoomStatus(..))
 import Game.Ports as GamePorts
+import Game.Quality exposing (QualityTier(..))
 import Game.XboxHints as XboxHints exposing (Button(..))
 import Html exposing (Html, button, div, span, text)
 import Html.Attributes as Attr
@@ -118,7 +119,7 @@ import Sails.NpcShips as NpcShips
 import Sails.Physics as Physics
 import Sails.Pirates as Pirates exposing (Pirate)
 import Sails.QrShare as QrShare
-import Sails.Quality as Quality exposing (QualityTier(..))
+import Sails.Quality as Quality
 import Sails.Render as Render exposing (RenderBoat)
 import Sails.Scenery as Scenery
 import Sails.ShipMesh exposing (Muzzle, ShipMesh)
@@ -900,7 +901,7 @@ stepDownQuality model =
     in
     if nextTier /= model.quality then
         ( setQuality nextTier model
-        , Ports.qualityTierChanged (Quality.toString nextTier)
+        , GamePorts.qualityTierChanged (Quality.toString nextTier)
         )
 
     else
@@ -2015,7 +2016,7 @@ updateVoyage msg model =
 
                 ( lostModel, qualityCmd ) =
                     if lostModel0.quality /= Low then
-                        ( setQuality Low lostModel0, Ports.qualityTierChanged (Quality.toString Low) )
+                        ( setQuality Low lostModel0, GamePorts.qualityTierChanged (Quality.toString Low) )
 
                     else
                         ( lostModel0, Cmd.none )

@@ -77,6 +77,7 @@ import Game.MapParams as MapParams exposing (Biome, MapParams, Pick(..), Season,
 import Game.Multiplayer as Multiplayer
 import Game.PartLoading as PartLoading
 import Game.Ports as GamePorts
+import Game.Quality exposing (QualityTier(..))
 import Html exposing (Html, div)
 import Html.Attributes as Attr
 import Http
@@ -102,7 +103,7 @@ import Sails.Ingest as Ingest
 import Sails.LandParty as LandParty exposing (Party(..))
 import Sails.NpcShips as NpcShips
 import Sails.QrShare as QrShare
-import Sails.Quality as Quality exposing (QualityTier(..))
+import Sails.Quality as Quality
 import Sails.Render as Render
 import Sails.Room as SailsRoom
 import Sails.SavedGame as SavedGame exposing (SavedGame)
@@ -1011,7 +1012,7 @@ update msg model =
                     in
                     if nextTier /= currentTier then
                         ( { model | quality = Just nextTier }
-                        , Ports.qualityTierChanged (Quality.toString nextTier)
+                        , GamePorts.qualityTierChanged (Quality.toString nextTier)
                         )
 
                     else
@@ -2856,8 +2857,8 @@ subscriptions model =
         , Ports.difficultyLoaded DifficultyLoaded
         , Ports.musicMutedLoaded MusicMutedLoaded
         , Ports.safeModeChanged SafeModeChanged
-        , Ports.qualityLoaded QualityLoaded
-        , Ports.qualityStepDown QualityStepDown
+        , GamePorts.qualityLoaded QualityLoaded
+        , GamePorts.qualityStepDown QualityStepDown
         , Ports.voyageSnapshotFound VoyageSnapshotFound
         , Ports.savedGameLoaded SavedGameLoaded
         , case ( model.builder, model.viewMode, model.sailModel ) of

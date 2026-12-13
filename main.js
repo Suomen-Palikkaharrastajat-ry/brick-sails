@@ -7,7 +7,7 @@ import { initVoyageFlag } from './voyage-flag.js'
 import { initWebglRelease } from './vendor/packages/brick-frame-viewport/runtime/webgl-release.js'
 import { installBufferCache } from './vendor/packages/brick-frame-viewport/runtime/webgl-buffer-cache.js'
 import { initCrashGuard } from './vendor/packages/brick-frame-game/runtime/crash-guard.js'
-import { bufferCacheOptionsFor, detectInitialQuality, initQualityMonitor } from './quality-monitor.js'
+import { bufferCacheOptionsFor, detectInitialQuality, initQualityMonitor } from './vendor/packages/brick-frame-game/runtime/quality-monitor.js'
 import { createVoyageSnapshotStore } from './vendor/packages/brick-frame-game/runtime/snapshot-store.js'
 import { setupBuilderShare } from './vendor/packages/brick-frame-game/runtime/builder-share.js'
 import { initFocusTrap } from './vendor/packages/brick-frame-game/runtime/focus-trap.js'
@@ -32,7 +32,7 @@ const crashGuard = await initCrashGuard({
   logPrefix: '[brick-sails]',
 })
 const safeMode = crashGuard.safeMode
-const initialQuality = detectInitialQuality({ safeMode })
+const initialQuality = detectInitialQuality({ storageKey: 'palikkakehys.sails.qualityTier', safeMode })
 const notice = createNotice()
 
 // Phones play in landscape. On the first touch, ask for fullscreen and lock the
@@ -102,9 +102,10 @@ const { ports, qrScanner } = bootGame({
 // so a load after the browser killed the tab mid-voyage is logged once.
 initVoyageFlag(ports)
 initQualityMonitor(ports, {
+  storageKey: 'palikkakehys.sails.qualityTier',
   safeMode,
   initialTier: initialQuality,
-  getAudioEngine: () => audioEngine,
+  onLowMemory: (low) => audioEngine?.setLowMemory?.(low),
 })
 
 // Elm's WebGL never frees the context of a canvas it drops (the shipyard

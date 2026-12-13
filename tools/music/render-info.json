@@ -1,0 +1,182 @@
+{
+  "soundfont": "FluidR3_GM2-2.sf2 (Frank Wen, MIT; nixpkgs soundfont-fluid)",
+  "music-sails-voyage": {
+    "song": "Blow the Man Down (trad.), sailing shuffle march",
+    "key": "G major",
+    "meter": "2/4 (triplet shuffle)",
+    "bpm": 128,
+    "passes": 8,
+    "samples": 2646000,
+    "seconds": 60.0,
+    "beats": 128.0,
+    "stem_rms_dbfs": {
+      "bass": -23.4,
+      "chords": -40.5,
+      "drums": -23.1,
+      "lead": -20.8
+    },
+    "limiter_max_gain_reduction_db": -0.85,
+    "rms_dbfs": -17.5,
+    "peak_dbfs": -1.8
+  },
+  "music-sails-shanty": {
+    "song": "What Shall We Do with the Drunken Sailor? (trad.)",
+    "key": "D dorian",
+    "meter": "2/4",
+    "bpm": 124,
+    "passes": 4,
+    "samples": 2731355,
+    "seconds": 61.9355,
+    "beats": 128.0,
+    "stem_rms_dbfs": {
+      "bass": -21.7,
+      "brass": -40.9,
+      "chords": -40.6,
+      "drums": -27.5,
+      "lead": -20.5
+    },
+    "limiter_max_gain_reduction_db": -0.08,
+    "rms_dbfs": -17.5,
+    "peak_dbfs": -1.8
+  },
+  "music-sails-horizon": {
+    "song": "Original call-and-response shanty \u2014 Horizon (Brick Sails)",
+    "key": "C major",
+    "meter": "4/4",
+    "bpm": 120,
+    "units": 8,
+    "samples": 2822400,
+    "seconds": 64.0,
+    "beats": 128.0,
+    "stem_rms_dbfs": {
+      "bass": -22.7,
+      "chords": -38.9,
+      "crew": -22.3,
+      "drums": -26.6,
+      "lead": -24.1
+    },
+    "limiter_max_gain_reduction_db": 0.0,
+    "rms_dbfs": -17.5,
+    "peak_dbfs": -2.54
+  },
+  "sfx-cannon": {
+    "seconds": 0.95,
+    "rms_dbfs": -17.44,
+    "peak_dbfs": -2.5
+  },
+  "sfx-enemy-cannon": {
+    "seconds": 1.25,
+    "rms_dbfs": -15.63,
+    "peak_dbfs": -4.0
+  },
+  "sfx-splash": {
+    "seconds": 0.68,
+    "rms_dbfs": -22.77,
+    "peak_dbfs": -3.0
+  },
+  "sfx-hit-ship": {
+    "seconds": 0.44,
+    "rms_dbfs": -17.57,
+    "peak_dbfs": -2.5
+  },
+  "sfx-hit-dock": {
+    "seconds": 0.48,
+    "rms_dbfs": -17.16,
+    "peak_dbfs": -2.5
+  },
+  "sfx-hit-building": {
+    "seconds": 0.52,
+    "rms_dbfs": -17.54,
+    "peak_dbfs": -2.5
+  },
+  "sfx-sunk": {
+    "seconds": 1.15,
+    "rms_dbfs": -15.3,
+    "peak_dbfs": -2.5
+  },
+  "sfx-collapse": {
+    "seconds": 0.92,
+    "rms_dbfs": -19.06,
+    "peak_dbfs": -2.5
+  },
+  "sfx-hull-hit": {
+    "seconds": 0.45,
+    "rms_dbfs": -16.99,
+    "peak_dbfs": -2.5
+  },
+  "sfx-wrecked": {
+    "seconds": 1.95,
+    "rms_dbfs": -14.43,
+    "peak_dbfs": -2.5
+  },
+  "sfx-bump": {
+    "seconds": 0.4,
+    "rms_dbfs": -19.19,
+    "peak_dbfs": -3.0
+  },
+  "sfx-coins": {
+    "seconds": 0.66,
+    "rms_dbfs": -21.23,
+    "peak_dbfs": -3.0
+  },
+  "sfx-coins-big": {
+    "seconds": 0.82,
+    "rms_dbfs": -20.98,
+    "peak_dbfs": -3.0
+  },
+  "sfx-debris-collected": {
+    "seconds": 0.34,
+    "rms_dbfs": -17.54,
+    "peak_dbfs": -3.0
+  },
+  "sfx-bell": {
+    "seconds": 1.95,
+    "rms_dbfs": -18.29,
+    "peak_dbfs": -3.0
+  },
+  "sfx-finish": {
+    "seconds": 2.45,
+    "rms_dbfs": -21.31,
+    "peak_dbfs": -2.5
+  },
+  "sfx-horn": {
+    "seconds": 1.55,
+    "rms_dbfs": -19.49,
+    "peak_dbfs": -2.8
+  },
+  "sfx-anchor-drop": {
+    "seconds": 1.05,
+    "rms_dbfs": -23.47,
+    "peak_dbfs": -3.0
+  },
+  "sfx-anchor-weigh": {
+    "seconds": 0.56,
+    "rms_dbfs": -21.68,
+    "peak_dbfs": -3.0
+  },
+  "sfx-thunder": {
+    "seconds": 1.85,
+    "rms_dbfs": -18.91,
+    "peak_dbfs": -2.5
+  },
+  "sfx-ghost-appear": {
+    "seconds": 1.75,
+    "rms_dbfs": -16.48,
+    "peak_dbfs": -3.5
+  },
+  "sfx-ghost-banish": {
+    "seconds": 1.15,
+    "rms_dbfs": -20.37,
+    "peak_dbfs": -3.0
+  },
+  "sfx-click": {
+    "seconds": 0.085,
+    "rms_dbfs": -18.64,
+    "peak_dbfs": -4.0
+  },
+  "sfx-gull": {
+    "seconds": 0.78,
+    "rms_dbfs": -16.43,
+    "peak_dbfs": -6.0
+  }
+}

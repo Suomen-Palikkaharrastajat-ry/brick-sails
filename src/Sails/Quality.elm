@@ -1,6 +1,5 @@
 module Sails.Quality exposing
     ( FrameMonitor
-    , QualityTier(..)
     , Settings
     , fromString
     , initMonitor
@@ -14,21 +13,13 @@ module Sails.Quality exposing
 {-| Three-tier adaptive graphics quality (`High`, `Balanced`, `Low`) for Brick
 Sails.
 
-High-end desktops run at full detail (`High`). Mobile devices and mid-range
-hardware start at `Balanced`, while low-memory devices or post-crash restarts
-start at `Low`. During a voyage, `FrameMonitor` watches for sustained slow
-canvas scaling or repeated frame hitches (`dtMs > 80 ms`) and proactively steps
-quality down one tier at a time.
+Wraps the shared `Game.Quality` tier state and `FrameMonitor`, adding Sails'
+per-tier ocean, prop, stud, and wake distance budgets consumed by
+`OceanShader`, `Render`, and `Sail`.
 
 -}
 
-
-{-| Rendering and resource quality tier.
--}
-type QualityTier
-    = High
-    | Balanced
-    | Low
+import Game.Quality as Shared exposing (QualityTier(..))
 
 
 {-| Per-tier rendering budgets consumed by `OceanShader`, `Render`, and `Sail`.
@@ -54,74 +45,30 @@ type alias Settings =
 {-| Serialise a quality tier for ports and `localStorage`.
 -}
 toString : QualityTier -> String
-toString tier =
-    case tier of
-        High ->
-            "high"
-
-        Balanced ->
-            "balanced"
-
-        Low ->
-            "low"
+toString =
+    Shared.toString
 
 
 {-| Parse a quality tier from JS boot flags or `localStorage`.
 -}
 fromString : String -> Maybe QualityTier
-fromString raw =
-    case String.toLower (String.trim raw) of
-        "high" ->
-            Just High
-
-        "balanced" ->
-            Just Balanced
-
-        "low" ->
-            Just Low
-
-        _ ->
-            Nothing
+fromString =
+    Shared.fromString
 
 
 {-| Step down one tier when the device is under frame-time or memory pressure.
 -}
 stepDown : QualityTier -> QualityTier
-stepDown tier =
-    case tier of
-        High ->
-            Balanced
-
-        Balanced ->
-            Low
-
-        Low ->
-            Low
+stepDown =
+    Shared.stepDown
 
 
 {-| Choose the starting quality tier from crash safe-mode, mobile viewport,
 and any saved/detected tier from JS.
 -}
 initialTier : { safeMode : Bool, isMobile : Bool, detected : Maybe QualityTier } -> QualityTier
-initialTier opts =
-    if opts.safeMode then
-        Low
-
-    else
-        case opts.detected of
-            Just tier ->
-                if opts.isMobile && tier == High then
-                    Balanced
-
-                else
-                    tier
-
-            Nothing ->
-                if opts.isMobile then
-                    Balanced
-
-                else
-                    High
+initialTier =
+    Shared.initialTier
 
 
 {-| Concrete rendering and distance budgets for a quality tier.
@@ -129,9 +76,9 @@ initialTier opts =
 settings : QualityTier -> Settings
 settings tier =
     case tier of
-        High ->
-            { tier = High
-            , renderScaleCeiling = 1.0
+        Shared.High ->
+            { tier = Shared.High
+            , renderScaleCeiling = Shared.renderScaleCeiling Shared.High
             , fogNearScale = 90
             , fogNearGloom = 45
             , fogFarScale = 340
@@ -146,9 +93,9 @@ settings tier =
             , edgeShader = True
             }
 
-        Balanced ->
-            { tier = Balanced
-            , renderScaleCeiling = 0.75
+        Shared.Balanced ->
+            { tier = Shared.Balanced
+            , renderScaleCeiling = Shared.renderScaleCeiling Shared.Balanced
             , fogNearScale = 60
             , fogNearGloom = 30
             , fogFarScale = 220
@@ -163,9 +110,9 @@ settings tier =
             , edgeShader = False
             }
 
-        Low ->
-            { tier = Low
-            , renderScaleCeiling = 0.7
+        Shared.Low ->
+            { tier = Shared.Low
+            , renderScaleCeiling = Shared.renderScaleCeiling Shared.Low
             , fogNearScale = 45
             , fogNearGloom = 20
             , fogFarScale = 170
@@ -186,99 +133,19 @@ and sustained low render scale (`scale <= 0.70`) to trigger a proactive tier
 step-down.
 -}
 type alias FrameMonitor =
-    { hitches : Int
-    , lowScaleSeconds : Float
-    , cooldownSeconds : Float
-    }
+    Shared.FrameMonitor
 
 
 {-| Fresh frame monitor state.
 -}
 initMonitor : FrameMonitor
 initMonitor =
-    { hitches = 0
-    , lowScaleSeconds = 0
-    , cooldownSeconds = 0
-    }
-
-
-hitchThresholdMs : Float
-hitchThresholdMs =
-    80
-
-
-maxTrackedFrameMs : Float
-maxTrackedFrameMs =
-    250
-
-
-hitchCountLimit : Int
-hitchCountLimit =
-    5
-
-
-lowScaleThreshold : Float
-lowScaleThreshold =
-    0.7
-
-
-lowScaleWindowSeconds : Float
-lowScaleWindowSeconds =
-    4.0
-
-
-stepDownCooldownSeconds : Float
-stepDownCooldownSeconds =
-    8.0
+    Shared.initMonitor
 
 
 {-| Record one animation frame (`dtMs`, current `renderScale`) and report
 whether quality should proactively step down one tier.
 -}
 recordFrame : Float -> Float -> FrameMonitor -> ( FrameMonitor, Bool )
-recordFrame dtMs renderScale monitor =
-    if dtMs <= 0 || dtMs > maxTrackedFrameMs then
-        ( monitor, False )
-
-    else
-        let
-            dtSec : Float
-            dtSec =
-                dtMs / 1000
-        in
-        if monitor.cooldownSeconds > 0 then
-            ( { monitor | cooldownSeconds = max 0 (monitor.cooldownSeconds - dtSec) }, False )
-
-        else
-            let
-                nextHitches : Int
-                nextHitches =
-                    if dtMs > hitchThresholdMs then
-                        monitor.hitches + 1
-
-                    else
-                        monitor.hitches
-
-                nextLowScale : Float
-                nextLowScale =
-                    if renderScale <= lowScaleThreshold then
-                        monitor.lowScaleSeconds + dtSec
-
-                    else
-                        max 0 (monitor.lowScaleSeconds - dtSec * 0.5)
-            in
-            if nextHitches >= hitchCountLimit || nextLowScale >= lowScaleWindowSeconds then
-                ( { hitches = 0
-                  , lowScaleSeconds = 0
-                  , cooldownSeconds = stepDownCooldownSeconds
-                  }
-                , True
-                )
-
-            else
-                ( { monitor
-                    | hitches = nextHitches
-                    , lowScaleSeconds = nextLowScale
-                  }
-                , False
-                )
+recordFrame =
+    Shared.recordFrame

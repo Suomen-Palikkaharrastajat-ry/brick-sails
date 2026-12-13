@@ -10,9 +10,6 @@ port module Ports exposing
     , musicMutedLoaded
     , playSfx
     , plotHistoryLoaded
-    , qualityLoaded
-    , qualityStepDown
-    , qualityTierChanged
     , readClipboard
     , requestModelThumbnails
     , requestThumbnails
@@ -215,21 +212,3 @@ port setMusicMuted : Bool -> Cmd msg
 {-| The saved music mute, handed to Elm once at start-up by `main.js`.
 -}
 port musicMutedLoaded : (Bool -> msg) -> Sub msg
-
-
-{-| The detected or saved starting quality tier (`"high"`, `"balanced"`, or
-`"low"`), sent by `main.js` at start-up.
--}
-port qualityLoaded : (String -> msg) -> Sub msg
-
-
-{-| Sent by `main.js`'s resource monitor when heap or WebGL mesh cache
-pressure warrants stepping graphics quality down one tier.
--}
-port qualityStepDown : (String -> msg) -> Sub msg
-
-
-{-| Inform `main.js` whenever Elm changes the active quality tier (`"high"`,
-`"balanced"`, `"low"`), so audio and persistence stay in sync.
--}
-port qualityTierChanged : String -> Cmd msg
