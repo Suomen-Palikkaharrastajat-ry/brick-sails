@@ -8,10 +8,12 @@ module Pages.Sail exposing
     , cannonTargets
     , cannonTargetsFor
     , captureSnapshot
+    , connectionPadAction
     , enableHotSeat
     , ensureRenderMeshes
     , graphicsGaveUp
     , initSail
+    , leaveRoom
     , multiplayerTelemetry
     , nextHotSeatMerged
     , restoreSnapshot
@@ -886,7 +888,7 @@ setConnection : Multiplayer.Connection -> SailModel -> SailModel
 setConnection connection model =
     let
         toast =
-            if connection.change /= model.connection.change then
+            if ( connection.change, connection.changeName ) /= ( model.connection.change, model.connection.changeName ) then
                 case Toast.roleChange connection of
                     Just announced ->
                         Just ( announced, 3.0 )
@@ -898,6 +900,14 @@ setConnection connection model =
                 model.toast
     in
     { model | connection = connection, toast = toast }
+
+
+{-| The voyage out of its room (the room's state said no room): no room
+and no connection, so no banner, no greyed seat and no clock; no toast.
+-}
+leaveRoom : SailModel -> SailModel
+leaveRoom model =
+    { model | multiplayer = Nothing, connection = Multiplayer.emptyConnection }
 
 
 {-| The page the room link of the HUD's room QR code opens (`Main` sets the
@@ -3300,6 +3310,35 @@ openNearbyPlotBuilderFor ctor party model =
             ( model, Cmd.none )
 
 
+{-| The controller's buttons for the room's connection banner while it asks
+the player what to do: Start continues solo while the host is lost, Back
+leaves the room for the boats while the host is lost or this page takes the
+room over. Nothing out of a room or while all is well.
+-}
+connectionPadAction : Gamepad.Edges -> SailModel -> Maybe SailMsg
+connectionPadAction edges model =
+    case ( model.multiplayer, model.connection.state ) of
+        ( Just _, Multiplayer.HostLost ) ->
+            if edges.start then
+                Just ContinueSolo
+
+            else if edges.back then
+                Just ReturnToShipyard
+
+            else
+                Nothing
+
+        ( Just _, Multiplayer.Migrating ) ->
+            if edges.back then
+                Just ReturnToShipyard
+
+            else
+                Nothing
+
+        _ ->
+            Nothing
+
+
 applySailMsgs : List SailMsg -> SailModel -> ( SailModel, Cmd SailMsg )
 applySailMsgs msgs model =
     List.foldl
@@ -3385,6 +3424,15 @@ handleGamepadInput padState edges model =
 
         else
             ( m0, Cmd.none )
+
+    else if connectionPadAction edges m0 /= Nothing then
+        -- The connection banner's buttons, sent back through `Main` (which
+        -- leaves the room and fixes the page's hash).
+        ( m0
+        , connectionPadAction edges m0
+            |> Maybe.map (\msg -> Task.perform (\() -> msg) (Task.succeed ()))
+            |> Maybe.withDefault Cmd.none
+        )
 
     else if Hull.wrecked m0.hull then
         if edges.a || edges.start then
@@ -5772,8 +5820,10 @@ subscriptions : SailModel -> Sub SailMsg
 subscriptions model =
     Sub.batch
         [ Browser.Events.onAnimationFrameDelta Tick
-        , if model.connection.deadlineMs /= Nothing then
-            Time.every 1000 (Time.posixToMillis >> toFloat >> ConnectionClock)
+        , -- The banner's countdown to a lost host's deadline, only in a room;
+          -- a quarter second so its m:ss never skips a second.
+          if model.multiplayer /= Nothing && model.connection.deadlineMs /= Nothing then
+            Time.every 250 (Time.posixToMillis >> toFloat >> ConnectionClock)
 
           else
             Sub.none
@@ -6642,7 +6692,14 @@ viewConnectionBanner model onLeave maybeRoom =
     in
     case maybeRoom of
         Just _ ->
-            MultiplayerUI.viewConnectionBanner
+            MultiplayerUI.viewConnectionBannerWithHints
+                -- The controller's buttons for it (`connectionPadAction`).
+                (if model.gamepad.connected then
+                    Just { continueSolo = BtnStart, leave = BtnView }
+
+                 else
+                    Nothing
+                )
                 { connection =
                     { connection
                         | change = Multiplayer.NoChange

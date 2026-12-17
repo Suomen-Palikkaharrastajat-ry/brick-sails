@@ -9,6 +9,8 @@ of a voyage, which changes the room's `role` but keeps this page's seat
 
 import Dict
 import Expect
+import Game.Gamepad as Gamepad
+import Game.MapParams as MapParams
 import Game.Multiplayer as Multiplayer exposing (Connection, ConnectionState(..), RemotePlayer, Role(..), RoleChange(..), RoomState, RoomStatus(..))
 import Html.Attributes as Attr
 import I18n exposing (Language(..))
@@ -143,8 +145,16 @@ run msgs model =
 -}
 roomJson : String -> Int -> Encode.Value
 roomJson role mySlot =
+    roomJsonOn "" role mySlot
+
+
+{-| A room state on the host's map `courseId` ("" for none).
+-}
+roomJsonOn : String -> String -> Int -> Encode.Value
+roomJsonOn courseId role mySlot =
     Encode.object
         [ ( "roomId", Encode.string "CREW42" )
+        , ( "courseId", Encode.string courseId )
         , ( "role", Encode.string role )
         , ( "mySlot", Encode.int mySlot )
         , ( "status", Encode.string "lobby" )
@@ -153,6 +163,45 @@ roomJson role mySlot =
         , ( "players", Encode.list identity [] )
         , ( "events", Encode.list identity [] )
         ]
+
+
+{-| The state of no room that `leaveMultiplayerRoom` answers with.
+-}
+noRoomJson : Encode.Value
+noRoomJson =
+    Encode.object
+        [ ( "roomId", Encode.string "" )
+        , ( "role", Encode.string "" )
+        , ( "mySlot", Encode.int 1 )
+        , ( "status", Encode.string "lobby" )
+        , ( "countdown", Encode.int 3 )
+        , ( "maxPlayers", Encode.int 4 )
+        , ( "players", Encode.list identity [] )
+        , ( "events", Encode.list identity [] )
+        ]
+
+
+hostLostJson : Encode.Value
+hostLostJson =
+    Encode.object
+        [ ( "roomId", Encode.string "CREW42" )
+        , ( "state", Encode.string "host_lost" )
+        , ( "deadlineMs", Encode.float 61000 )
+        ]
+
+
+pad : Gamepad.State
+pad =
+    let
+        empty =
+            Gamepad.empty
+    in
+    { empty | connected = True }
+
+
+pressed : (Gamepad.Edges -> Gamepad.Edges) -> Gamepad.Edges
+pressed press =
+    press Gamepad.noEdges
 
 
 connectionJson : String -> String -> Encode.Value
@@ -254,8 +303,134 @@ suite =
                         |> Maybe.map (\s -> ( s.connection.change, toastOf s ))
                         |> Expect.equal (Just ( RejoinedAsPlayer, Just (RejoinedCrew "Sailor 2") ))
             ]
+        , describe "Leaving the room"
+            [ test "the state of no room clears the connection of the game and of the voyage" <|
+                \_ ->
+                    let
+                        left =
+                            run
+                                [ Main.MultiplayerRoomChanged (roomJson "player" 2)
+                                , Main.MultiplayerConnectionChanged hostLostJson
+                                , Main.MultiplayerRoomChanged noRoomJson
+                                ]
+                                (Tuple.first (Main.init flags))
+                    in
+                    Expect.equal
+                        ( Multiplayer.emptyConnection, Just ( Nothing, Multiplayer.emptyConnection, Nothing ) )
+                        ( left.connection, Maybe.map (\v -> ( v.multiplayer, v.connection, toastOf v )) (sailOf left) )
+            , test "the voyage sails on after the room is left" <|
+                \_ ->
+                    run
+                        [ Main.MultiplayerRoomChanged (roomJson "player" 2)
+                        , Main.MultiplayerConnectionChanged hostLostJson
+                        , Main.SailMessage ContinueSolo
+                        , Main.MultiplayerRoomChanged noRoomJson
+                        ]
+                        (Tuple.first (Main.init flags))
+                        |> .viewMode
+                        |> Expect.equal ViewSailing
+            , test "a voyage out of its room has no connection and so no banner" <|
+                \_ ->
+                    sail (Just (room JoinedPlayer 2))
+                        |> step (UpdateMultiplayerConnection (connection HostLost NoChange))
+                        |> Sail.leaveRoom
+                        |> (\m -> ( m.multiplayer, m.connection ))
+                        |> Expect.equal ( Nothing, Multiplayer.emptyConnection )
+            , test "back to the boats clears the connection" <|
+                \_ ->
+                    run
+                        [ Main.MultiplayerRoomChanged (roomJson "player" 2)
+                        , Main.MultiplayerConnectionChanged hostLostJson
+                        , Main.ReturnToShipyard
+                        ]
+                        (Tuple.first (Main.init flags))
+                        |> .connection
+                        |> Expect.equal Multiplayer.emptyConnection
+            ]
+        , describe "The banner's controller buttons"
+            [ test "Start continues solo while the host is lost" <|
+                \_ ->
+                    step (UpdateMultiplayerConnection (connection HostLost NoChange)) (sail (Just (room JoinedPlayer 2)))
+                        |> Sail.connectionPadAction (pressed (\e -> { e | start = True }))
+                        |> Expect.equal (Just ContinueSolo)
+            , test "Back leaves for the boats while the host is lost" <|
+                \_ ->
+                    step (UpdateMultiplayerConnection (connection HostLost NoChange)) (sail (Just (room JoinedPlayer 2)))
+                        |> Sail.connectionPadAction (pressed (\e -> { e | back = True }))
+                        |> Expect.equal (Just ReturnToShipyard)
+            , test "Back leaves while this page takes the room over; Start does not continue solo" <|
+                \_ ->
+                    let
+                        migrating =
+                            step (UpdateMultiplayerConnection (connection Migrating NoChange)) (sail (Just (room JoinedPlayer 2)))
+                    in
+                    Expect.equal ( Just ReturnToShipyard, Nothing )
+                        ( Sail.connectionPadAction (pressed (\e -> { e | back = True })) migrating
+                        , Sail.connectionPadAction (pressed (\e -> { e | start = True })) migrating
+                        )
+            , test "while all is well the buttons do what they always do" <|
+                \_ ->
+                    step (UpdateMultiplayerConnection (connection Connected NoChange)) (sail (Just (room JoinedPlayer 2)))
+                        |> Sail.connectionPadAction (pressed (\e -> { e | start = True }))
+                        |> Expect.equal Nothing
+            , test "out of a room the buttons do what they always do" <|
+                \_ ->
+                    step (UpdateMultiplayerConnection (connection HostLost NoChange)) (sail Nothing)
+                        |> Sail.connectionPadAction (pressed (\e -> { e | back = True }))
+                        |> Expect.equal Nothing
+            , test "with a controller connected the banner shows the controller's buttons" <|
+                \_ ->
+                    sail (Just (room JoinedPlayer 2))
+                        |> step (UpdateMultiplayerConnection (connection HostLost NoChange))
+                        |> (\m -> { m | gamepad = pad })
+                        |> view
+                        |> Query.find [ Selector.classes [ "top-14", "inset-x-0" ] ]
+                        |> Expect.all
+                            [ Query.has [ Selector.attribute (Attr.attribute "data-xbox-hint" "Start") ]
+                            , Query.has [ Selector.attribute (Attr.attribute "data-xbox-hint" "View") ]
+                            ]
+            , test "without a controller the banner shows no controller buttons" <|
+                \_ ->
+                    sail (Just (room JoinedPlayer 2))
+                        |> step (UpdateMultiplayerConnection (connection HostLost NoChange))
+                        |> view
+                        |> Query.find [ Selector.classes [ "top-14", "inset-x-0" ] ]
+                        |> Query.hasNot [ Selector.attribute (Attr.attribute "data-xbox-hint" "Start") ]
+            , test "Start while the host is lost does not open the help" <|
+                \_ ->
+                    step (UpdateMultiplayerConnection (connection HostLost NoChange)) (sail (Just (room JoinedPlayer 2)))
+                        |> step (GamepadInput pad (pressed (\e -> { e | start = True })))
+                        |> .showHelp
+                        |> Expect.equal False
+            ]
         , describe "Change-of-host toasts"
-            [ test "this page taking the room over shows the now-hosting toast" <|
+            [ test "a second crewmate taking the room over is announced too" <|
+                \_ ->
+                    let
+                        first =
+                            step (UpdateMultiplayerConnection (connection Connected HostChanged)) (sail (Just (room JoinedPlayer 3)))
+
+                        c =
+                            connection Connected HostChanged
+                    in
+                    toastOf (step (UpdateMultiplayerConnection { c | changeName = "Sailor 4" }) { first | toast = Nothing })
+                        |> Expect.equal (Just (NewHost "Sailor 4"))
+            , test "a voyage rebuilt for the host's map does not announce the change of host again" <|
+                \_ ->
+                    let
+                        otherMap =
+                            MapParams.toCode { biome = MapParams.Desert, season = MapParams.Winter, weather = MapParams.Snow, seed = 4242 }
+                    in
+                    run
+                        [ Main.MultiplayerRoomChanged (roomJson "player" 2)
+                        , Main.MultiplayerConnectionChanged (connectionJson "connected" "host_changed")
+                        , Main.MultiplayerRoomChanged (roomJsonOn otherMap "player" 2)
+                        ]
+                        (Tuple.first (Main.init flags))
+                        |> sailOf
+                        |> Maybe.map toastOf
+                        |> Expect.equal (Just Nothing)
+            , test "this page taking the room over shows the now-hosting toast" <|
                 \_ ->
                     toastOf (step (UpdateMultiplayerConnection (connection Connected BecameHost)) (sail (Just (room HostCommentator 2))))
                         |> Expect.equal (Just (NowHosting "CREW42"))

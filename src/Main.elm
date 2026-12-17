@@ -519,6 +519,13 @@ nextRandomSeed seed =
     modBy 999999 (abs (seed * 1664525 + 1013904223)) + 1
 
 
+{-| A connection without its change of host, to hand on without announcing it.
+-}
+quietConnection : Multiplayer.Connection -> Multiplayer.Connection
+quietConnection connection =
+    { connection | change = Multiplayer.NoChange, changeName = "" }
+
+
 newSail : Maybe Multiplayer.RoomState -> Model -> Sail.SailModel
 newSail room model =
     let
@@ -534,11 +541,13 @@ newSail room model =
                 |> Sail.setUnsinkableHull model.unsinkableHull
                 |> withRoomConnection
 
-        -- Only a voyage in a room starts with the room's connection: a solo
-        -- voyage after leaving one must not announce its change of host.
+        -- Only a voyage in a room starts with the room's connection, and
+        -- without its change of host: a voyage rebuilt for the host's map
+        -- must not announce it again (a voyage first opened in a room does,
+        -- see `MultiplayerRoomChanged`).
         withRoomConnection =
             if room /= Nothing then
-                Sail.setConnection model.connection
+                Sail.setConnection (quietConnection model.connection)
 
             else
                 identity
@@ -1083,7 +1092,7 @@ update msg model =
             case SailsRoom.fromPort rawJson of
                 SailsRoom.NoRoom ->
                     -- Left the room (or never in one): stay where we are, in no room.
-                    ( { model | sailModel = model.sailModel |> Maybe.map (\s -> { s | multiplayer = Nothing }) }, Cmd.none )
+                    ( { model | sailModel = Maybe.map Sail.leaveRoom model.sailModel, connection = Multiplayer.emptyConnection }, Cmd.none )
 
                 SailsRoom.InRoom room ->
                     let
@@ -1130,7 +1139,7 @@ update msg model =
 
                                 ( refreshed, partsCmd ) =
                                     syncCourseProps model.course.map
-                                        { joined | viewMode = ViewSailing, sailModel = Just (newSail (Just room) joined) }
+                                        { joined | viewMode = ViewSailing, sailModel = Just (Sail.setConnection model.connection (newSail (Just room) joined)) }
                             in
                             ( refreshed
                             , Cmd.batch
@@ -1206,8 +1215,11 @@ update msg model =
                 , plotBuilder1 = Nothing
                 , plotBuilder2 = Nothing
                 , flattenQueue = []
+                , connection = Multiplayer.emptyConnection
               }
-            , Cmd.batch [ GamePorts.leaveMultiplayerRoom (), silenceAudio, savedCmd ]
+              -- Out of the room, the page's hash is the course's again
+              -- (not `#room=`), so a reload does not rejoin the room.
+            , Cmd.batch [ GamePorts.leaveMultiplayerRoom (), silenceAudio, savedCmd, GamePorts.setUrlHash (mapLink kept) ]
             )
 
         SavedGameLoaded json ->
@@ -1543,6 +1555,11 @@ update msg model =
 
         SailMessage Sail.ReturnToShipyard ->
             update ReturnToShipyard model
+
+        SailMessage Sail.ContinueSolo ->
+            -- Leave the room but sail on alone; the page's hash becomes the
+            -- solo course's, so a reload does not rejoin the room.
+            ( model, Cmd.batch [ GamePorts.leaveMultiplayerRoom (), GamePorts.setUrlHash (mapLink model) ] )
 
         SailMessage Sail.ToggleMute ->
             update ToggleMute model
