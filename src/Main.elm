@@ -205,6 +205,9 @@ type alias Model =
       -- chance saves one). Saves come every `voyageSaveInterval` seconds.
       voyageSavedAt : Maybe Float
     , savedGame : Maybe SavedGame
+    , -- The connection of a resilient room (`GamePorts.multiplayerConnectionChanged`),
+      -- kept here too so a voyage opened after it arrives starts with it.
+      connection : Multiplayer.Connection
     }
 
 
@@ -214,6 +217,7 @@ type Msg
     | JoinMultiplayer String
     | RoomCodeChanged String
     | MultiplayerRoomChanged Decode.Value
+    | MultiplayerConnectionChanged Decode.Value
     | MultiplayerError String
     | MultiplayerVehicleLoaded { id : String, payload : String }
     | ReturnToShipyard
@@ -361,6 +365,7 @@ init flags =
             , pendingSnapshot = Nothing
             , voyageSavedAt = Nothing
             , savedGame = Nothing
+            , connection = Multiplayer.emptyConnection
             }
 
         hasPayload =
@@ -527,6 +532,16 @@ newSail room model =
                 |> Sail.setPvpShooting model.pvpShooting
                 |> Sail.setDynamicSplit model.dynamicSplit
                 |> Sail.setUnsinkableHull model.unsinkableHull
+                |> withRoomConnection
+
+        -- Only a voyage in a room starts with the room's connection: a solo
+        -- voyage after leaving one must not announce its change of host.
+        withRoomConnection =
+            if room /= Nothing then
+                Sail.setConnection model.connection
+
+            else
+                identity
     in
     case ( model.safeMode, model.quality ) of
         ( False, Just tier ) ->
@@ -1133,6 +1148,23 @@ update msg model =
                             )
 
                 SailsRoom.Unreadable ->
+                    ( model, Cmd.none )
+
+        MultiplayerConnectionChanged rawJson ->
+            case Decode.decodeValue Multiplayer.decodeConnection rawJson of
+                Ok connection ->
+                    case model.sailModel of
+                        Just sModel ->
+                            let
+                                ( nextSail, sCmd ) =
+                                    Sail.update (Sail.UpdateMultiplayerConnection connection) sModel
+                            in
+                            ( { model | connection = connection, sailModel = Just nextSail }, Cmd.map SailMessage sCmd )
+
+                        Nothing ->
+                            ( { model | connection = connection }, Cmd.none )
+
+                Err _ ->
                     ( model, Cmd.none )
 
         MultiplayerError err ->
@@ -2844,6 +2876,7 @@ subscriptions model =
     Sub.batch
         [ GamePorts.viewportResized ViewportResized
         , GamePorts.multiplayerRoomStateChanged MultiplayerRoomChanged
+        , GamePorts.multiplayerConnectionChanged MultiplayerConnectionChanged
         , GamePorts.multiplayerError MultiplayerError
         , GamePorts.multiplayerVehicleLoaded MultiplayerVehicleLoaded
         , GamePorts.tiltStatus TiltStatusChanged

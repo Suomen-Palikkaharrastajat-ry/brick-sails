@@ -35,7 +35,12 @@ module Sails.I18n exposing
     , coinsLabel
     , coinsScoreLabel
     , configHeading
+    , connectionHostLost
+    , connectionLabels
+    , connectionMigrating
+    , connectionReconnecting
     , continueSavedGame
+    , continueSolo
     , controlsTitle
     , copyButton
     , copyLink
@@ -144,6 +149,7 @@ module Sails.I18n exposing
     , sailStatusLabel
     , savedGameBadge
     , seasonName
+    , seatReconnecting
     , setSail
     , shareCodeLabel
     , shareCopied
@@ -209,6 +215,7 @@ the player reads is translated here.
 
 import Game.MapParams exposing (Biome(..), MapParams, Season(..), WeatherKind(..))
 import Game.MapPicker as MapPicker
+import Game.MultiplayerUI exposing (ConnectionLabels)
 import I18n exposing (Language(..))
 import Sails.Coins as Coins
 import Sails.Difficulty exposing (Difficulty(..))
@@ -1165,6 +1172,86 @@ you lang =
     pick lang "(sinä)" "(you)"
 
 
+{-| The words of the room's connection banner
+(`Game.MultiplayerUI.viewConnectionBanner`) and of the change-of-host
+toasts (`Sails.Toast`).
+-}
+connectionLabels : Language -> ConnectionLabels
+connectionLabels lang =
+    { hostLost = connectionHostLost lang
+    , reconnecting = connectionReconnecting lang
+    , migrating = connectionMigrating lang
+    , becameHost = becameHostNotice lang
+    , hostChanged = hostChangedNotice lang
+    , rejoinedAsPlayer = rejoinedAsPlayerNotice lang
+    , continueSolo = continueSolo lang
+    , leave = leaveRoom lang
+    }
+
+
+{-| The room's host dropped out; the banner counts down after it.
+-}
+connectionHostLost : Language -> String
+connectionHostLost lang =
+    pick lang "Isännän yhteys katkesi — odotetaan sen paluuta…" "Host disconnected — waiting for them to return…"
+
+
+{-| This page's room lost its signalling and reconnects; the voyage goes on.
+-}
+connectionReconnecting : Language -> String
+connectionReconnecting lang =
+    pick lang "Yhdistetään huoneeseen uudelleen…" "Reconnecting to the room…"
+
+
+{-| This page is taking the room over as its new host.
+-}
+connectionMigrating : Language -> String
+connectionMigrating lang =
+    pick lang "Otetaan huone hoitoon…" "Taking over the room…"
+
+
+{-| This page took the room over: it hosts the room now.
+-}
+becameHostNotice : Language -> String -> String
+becameHostNotice lang roomId =
+    pick lang ("Olet nyt huoneen " ++ roomId ++ " isäntä") ("You are now hosting room " ++ roomId)
+
+
+{-| Another player took the room over.
+-}
+hostChangedNotice : Language -> String -> String
+hostChangedNotice lang name =
+    name ++ pick lang " on nyt isäntä" " is now hosting"
+
+
+{-| A reloaded host found its room taken over and sails on in the crew.
+-}
+rejoinedAsPlayerNotice : Language -> String -> String
+rejoinedAsPlayerNotice lang name =
+    name ++ pick lang " on nyt isäntä — palasit miehistöön." " is hosting now — you rejoined the crew."
+
+
+{-| Leave the room whose host is lost but keep sailing alone.
+-}
+continueSolo : Language -> String
+continueSolo lang =
+    pick lang "Jatka yksin" "Continue solo"
+
+
+{-| Leave the room whose host is lost, back to the boats.
+-}
+leaveRoom : Language -> String
+leaveRoom lang =
+    pick lang "Poistu huoneesta" "Leave room"
+
+
+{-| The roster tag of a crewmate whose seat the room keeps while it reconnects.
+-}
+seatReconnecting : Language -> String
+seatReconnecting lang =
+    pick lang "yhdistää uudelleen…" "reconnecting…"
+
+
 {-| Headline of a room's finish screen while crewmates are still at sea:
 how many ships of the crew are in port.
 -}
@@ -1348,6 +1435,15 @@ allPhrases =
     , ( "slotLabel", \l -> slotLabel l 2 )
     , ( "slotOpen", \l -> slotOpen l 2 )
     , ( "you", you )
+    , ( "connectionHostLost", connectionHostLost )
+    , ( "connectionReconnecting", connectionReconnecting )
+    , ( "connectionMigrating", connectionMigrating )
+    , ( "becameHostNotice", \l -> becameHostNotice l "CREW42" )
+    , ( "hostChangedNotice", \l -> hostChangedNotice l "Sailor 2" )
+    , ( "rejoinedAsPlayerNotice", \l -> rejoinedAsPlayerNotice l "Sailor 2" )
+    , ( "continueSolo", continueSolo )
+    , ( "leaveRoom", leaveRoom )
+    , ( "seatReconnecting", seatReconnecting )
     , ( "crewWaiting", \l -> crewWaiting l 1 2 )
     , ( "crewHeadline 3", \l -> crewHeadline l 3 )
     , ( "crewHeadline 2", \l -> crewHeadline l 2 )

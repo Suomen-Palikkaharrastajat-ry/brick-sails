@@ -96,6 +96,10 @@ const { ports, qrScanner } = bootGame({
   // are only the fallback when the sensor is missing or permission is
   // refused. The iOS permission prompt runs on the first tap anywhere.
   tiltSteer: { storageKey: 'sails.steerMode', forceOnPhones: true },
+  // Rooms outlive a host's reload or dropped network: a dropped crewmate gets
+  // its seat back, and a lost host's room passes to the first crewmate
+  // (`docs/multiplayer-resilience.md` in brick-frame-game).
+  multiplayer: { resilient: true },
 })
 
 // A voyage in progress is flagged in sessionStorage (`Ports.voyageInProgress`),

@@ -3,15 +3,17 @@ module Sails.Toast exposing
     , isIconized
     , kindKey
     , label
+    , roleChange
     , view
     )
 
-{-| Typed Sailing HUD toasts: icon-based badges for all gameplay and combat
+{-| Typed Sailing HUD toasts: icon-based badges for all gameplay, combat and change-of-host
 notifications (with hidden/aria-label localized text for accessibility), plus
 icon+text badges for rare system recovery and network error notices.
 -}
 
 import FeatherIcons
+import Game.Multiplayer exposing (Connection, RoleChange(..))
 import Html exposing (Html, span, text)
 import Html.Attributes as Attr
 import I18n exposing (Language)
@@ -44,10 +46,33 @@ type Toast
     | StandardDropped Faction
     | StandardRepatriated Faction
     | PlotBusy
+    | NowHosting String
+    | NewHost String
+    | RejoinedCrew String
     | ResumedVoyage
     | GraphicsRestoring
     | GraphicsFailed
     | NetworkError String
+
+
+{-| The toast announcing a room's change of host (`connection.change`), if
+any: this page hosts the room now, another player does, or a reloaded host
+found its room taken over and rejoined the crew.
+-}
+roleChange : Connection -> Maybe Toast
+roleChange connection =
+    case connection.change of
+        BecameHost ->
+            Just (NowHosting connection.roomId)
+
+        HostChanged ->
+            Just (NewHost connection.changeName)
+
+        RejoinedAsPlayer ->
+            Just (RejoinedCrew connection.changeName)
+
+        NoChange ->
+            Nothing
 
 
 {-| Whether a toast renders purely with icon(s) and compact numbers (`True`),
@@ -137,6 +162,15 @@ kindKey toast =
         PlotBusy ->
             "plot-busy"
 
+        NowHosting _ ->
+            "now-hosting"
+
+        NewHost _ ->
+            "new-host"
+
+        RejoinedCrew _ ->
+            "rejoined-crew"
+
         ResumedVoyage ->
             "resumed-voyage"
 
@@ -214,6 +248,15 @@ label language toast =
 
         PlotBusy ->
             T.plotBusyToast language
+
+        NowHosting roomId ->
+            (T.connectionLabels language).becameHost roomId
+
+        NewHost name ->
+            (T.connectionLabels language).hostChanged name
+
+        RejoinedCrew name ->
+            (T.connectionLabels language).rejoinedAsPlayer name
 
         ResumedVoyage ->
             T.resumedVoyageToast language
@@ -404,6 +447,21 @@ view language toast =
                     , iconNode "text-amber-300" FeatherIcons.lock
                     ]
 
+                NowHosting _ ->
+                    [ iconNode "text-brand-yellow" crownIcon
+                    , iconNode "text-emerald-400" FeatherIcons.check
+                    ]
+
+                NewHost _ ->
+                    [ iconNode "text-sky-300" crownIcon
+                    , iconNode "text-white/80" FeatherIcons.repeat
+                    ]
+
+                RejoinedCrew _ ->
+                    [ iconNode "text-emerald-400" FeatherIcons.logIn
+                    , iconNode "text-amber-300" FeatherIcons.users
+                    ]
+
                 ResumedVoyage ->
                     [ iconNode "text-brand-yellow" FeatherIcons.compass
                     , span [ Attr.class "text-sm font-extrabold text-brand-yellow", Attr.attribute "aria-hidden" "true" ]
@@ -543,4 +601,12 @@ hammerBrickIcon =
         , path "M13 13v-2h4v2"
         , path "M12 10V4"
         , path "M9 4h6"
+        ]
+
+
+crownIcon : FeatherIcons.Icon
+crownIcon =
+    FeatherIcons.customIcon
+        [ path "M3 18h18"
+        , path "M4 15L3 6l5 4 4-6 4 6 5-4-1 9H4z"
         ]

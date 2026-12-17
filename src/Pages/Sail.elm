@@ -17,6 +17,7 @@ module Pages.Sail exposing
     , restoreSnapshot
     , setBuildingFlags
     , setCannons2
+    , setConnection
     , setDifficulty
     , setDynamicSplit
     , setFourthFraming
@@ -76,6 +77,13 @@ Besides it, only the host's start button (in the lobby and once the whole
 crew is in port) and the lobby's seat roster (while the room waits) show,
 and neither while the QR dialog is open.
 
+A resilient room (`setConnection`) adds the connection banner across the top
+(`viewConnectionBanner`: the host lost, with Continue solo and Leave, or the
+room reconnecting or being taken over), greys a dropped crewmate's seat in
+the roster, and announces a change of host with an iconized HUD toast. A
+change of host changes the room's `role` but keeps this page's seat
+(`mySlot`), so the faction, course and progress of the voyage stay.
+
 -}
 
 import Browser.Dom as Dom
@@ -87,6 +95,7 @@ import Game.FrameGuard as FrameGuard exposing (FrameGuard)
 import Game.Gamepad as Gamepad
 import Game.GraphicsLoss as GraphicsLoss exposing (Graphics)
 import Game.Multiplayer as Multiplayer exposing (Role(..), RoomState, RoomStatus(..))
+import Game.MultiplayerUI as MultiplayerUI
 import Game.Ports as GamePorts
 import Game.Quality exposing (QualityTier(..))
 import Game.XboxHints as XboxHints exposing (Button(..))
@@ -146,6 +155,7 @@ import Sails.Weather as Weather exposing (Weather)
 import Sails.World as World
 import Sails.Wreck as Wreck
 import Task
+import Time
 
 
 type alias SailModel =
@@ -158,6 +168,12 @@ type alias SailModel =
     , audioMuted : Bool
     , musicMuted : Bool
     , multiplayer : Maybe RoomState
+    , -- The connection of a resilient room (`setConnection`), for the
+      -- connection banner, the greyed roster seats and the change-of-host
+      -- toasts, and the time now (`Time.posixToMillis`) for the banner's
+      -- countdown while the host is lost.
+      connection : Multiplayer.Connection
+    , connectionNowMs : Float
     , cannonballs : List Cannonball
     , impacts : List CombatImpact
     , cannonCooldown : Float
@@ -355,6 +371,9 @@ type SailMsg
     | NewMap
     | CopyShareUrl
     | UpdateMultiplayerRoom RoomState
+    | UpdateMultiplayerConnection Multiplayer.Connection
+    | ConnectionClock Float
+    | ContinueSolo
     | DropAnchor
     | GraphicsLost
     | GraphicsRestored
@@ -626,6 +645,8 @@ initSailWith cachedIslands language boat baseCourse audioMuted maybeMulti tilt w
     , audioMuted = audioMuted
     , musicMuted = False
     , multiplayer = maybeMulti
+    , connection = Multiplayer.emptyConnection
+    , connectionNowMs = 0
     , cannonballs = []
     , impacts = []
     , cannonCooldown = 0
@@ -852,6 +873,31 @@ restoreSnapshot snapshot model =
 
         else
             setDifficulty snapshot.difficulty restored
+
+
+{-| The connection of the room (`Game.Ports.multiplayerConnectionChanged`).
+A new change of host (`connection.change`: this page hosts the room now,
+another player does, or a reloaded host rejoined the crew) shows its
+iconized HUD toast. Nothing else of the voyage changes: the faction, the
+course and the progress all come from the seat (`mySlot`), which a change of
+host keeps.
+-}
+setConnection : Multiplayer.Connection -> SailModel -> SailModel
+setConnection connection model =
+    let
+        toast =
+            if connection.change /= model.connection.change then
+                case Toast.roleChange connection of
+                    Just announced ->
+                        Just ( announced, 3.0 )
+
+                    Nothing ->
+                        model.toast
+
+            else
+                model.toast
+    in
+    { model | connection = connection, toast = toast }
 
 
 {-| The page the room link of the HUD's room QR code opens (`Main` sets the
@@ -1857,6 +1903,15 @@ pausedWhileLost msg =
             False
 
         UpdateMultiplayerRoom _ ->
+            False
+
+        UpdateMultiplayerConnection _ ->
+            False
+
+        ConnectionClock _ ->
+            False
+
+        ContinueSolo ->
             False
 
         GraphicsLost ->
@@ -3084,6 +3139,23 @@ updateVoyage msg model =
               }
             , Cmd.none
             )
+
+        UpdateMultiplayerConnection connection ->
+            ( setConnection connection model
+            , if connection.deadlineMs /= Nothing then
+                Task.perform (Time.posixToMillis >> toFloat >> ConnectionClock) Time.now
+
+              else
+                Cmd.none
+            )
+
+        ConnectionClock nowMs ->
+            ( { model | connectionNowMs = nowMs }, Cmd.none )
+
+        ContinueSolo ->
+            -- Leave the room but sail on alone: the room's next state (no
+            -- room) clears `multiplayer` (`Main`), and the voyage goes on.
+            ( model, GamePorts.leaveMultiplayerRoom () )
 
         ReturnToShipyard ->
             ( model, Cmd.none )
@@ -5697,9 +5769,14 @@ keyDownDecoder =
 
 
 subscriptions : SailModel -> Sub SailMsg
-subscriptions _ =
+subscriptions model =
     Sub.batch
         [ Browser.Events.onAnimationFrameDelta Tick
+        , if model.connection.deadlineMs /= Nothing then
+            Time.every 1000 (Time.posixToMillis >> toFloat >> ConnectionClock)
+
+          else
+            Sub.none
         , Browser.Events.onKeyDown keyDownDecoder
         , Browser.Events.onKeyUp (Decode.map KeyUp (Decode.field "code" Decode.string))
         , Browser.Events.onVisibilityChange VisibilityChanged
@@ -6444,8 +6521,10 @@ viewRaceWithBuilders model callbacks maybeRoom builders =
                     text ""
 
                   else
-                    lobbyRoster model.language maybeRoom
+                    lobbyRoster model.language model.connection maybeRoom
                  )
+                    |> Html.map builders.mapSail
+               , viewConnectionBanner model callbacks.onReturnToShipyard maybeRoom
                     |> Html.map builders.mapSail
                ]
         )
@@ -6550,12 +6629,48 @@ viewMergedP2Hud model p2 p2NearbyPlot p2OnBuildPlotMsg =
         ]
 
 
+{-| The room's connection banner (`Game.MultiplayerUI.viewConnectionBanner`)
+while in a room: the host lost (with its countdown, Continue solo and Leave),
+the room reconnecting, or this page taking it over. A change of host is
+announced by an iconized HUD toast instead (`setConnection`), not here too.
+-}
+viewConnectionBanner : SailModel -> SailMsg -> Maybe RoomState -> Html SailMsg
+viewConnectionBanner model onLeave maybeRoom =
+    let
+        connection =
+            model.connection
+    in
+    case maybeRoom of
+        Just _ ->
+            MultiplayerUI.viewConnectionBanner
+                { connection =
+                    { connection
+                        | change = Multiplayer.NoChange
+
+                        -- No countdown until the clock is read (`ConnectionClock`).
+                        , deadlineMs =
+                            if model.connectionNowMs > 0 then
+                                connection.deadlineMs
+
+                            else
+                                Nothing
+                    }
+                , nowMs = model.connectionNowMs
+                , labels = T.connectionLabels model.language
+                , onContinueSolo = ContinueSolo
+                , onLeave = onLeave
+                }
+
+        Nothing ->
+            text ""
+
+
 {-| Who is in the room, while it waits in its lobby: every seat, with the
 name of the player in it or an open seat. It sits above the start hint, and
 in landscape between the steering and the sail buttons.
 -}
-lobbyRoster : Language -> Maybe RoomState -> Html SailMsg
-lobbyRoster language maybeRoom =
+lobbyRoster : Language -> Multiplayer.Connection -> Maybe RoomState -> Html SailMsg
+lobbyRoster language connection maybeRoom =
     case maybeRoom of
         Just room ->
             case room.status of
@@ -6568,7 +6683,7 @@ lobbyRoster language maybeRoom =
                         , Attr.attribute "role" "status"
                         ]
                         [ div [ Attr.class "flex flex-wrap items-center justify-center gap-1.5" ]
-                            (List.map (rosterSeat language room) (List.range 1 room.maxPlayers))
+                            (List.map (rosterSeat language connection room) (List.range 1 room.maxPlayers))
                         ]
 
                 _ ->
@@ -6578,22 +6693,33 @@ lobbyRoster language maybeRoom =
             text ""
 
 
-rosterSeat : Language -> RoomState -> Int -> Html msg
-rosterSeat language room slot =
+rosterSeat : Language -> Multiplayer.Connection -> RoomState -> Int -> Html msg
+rosterSeat language connection room slot =
     case List.filter (\p -> p.slot == slot) room.players |> List.head of
         Just p ->
-            span
-                [ Attr.class ("px-2 py-0.5 rounded-lg text-xs font-bold border truncate max-w-[9rem] bg-slate-950/70 " ++ Multiplayer.slotBadgeClass slot)
-                , Attr.title (T.slotLabel language slot)
-                ]
-                [ text
-                    (if slot == room.mySlot then
-                        p.name ++ " " ++ T.you language
+            if not (Multiplayer.seatConnected connection slot) then
+                -- A crewmate who dropped out: the room keeps the seat
+                -- for about a minute while it reconnects.
+                span
+                    [ Attr.class "px-2 py-0.5 rounded-lg text-xs font-semibold border border-dashed border-slate-600 bg-slate-950/60 text-slate-400 opacity-60 truncate max-w-[12rem]"
+                    , Attr.title (T.slotLabel language slot)
+                    , Attr.attribute "data-testid" "roster-seat-dropped"
+                    ]
+                    [ text (p.name ++ " · " ++ T.seatReconnecting language) ]
 
-                     else
-                        p.name
-                    )
-                ]
+            else
+                span
+                    [ Attr.class ("px-2 py-0.5 rounded-lg text-xs font-bold border truncate max-w-[9rem] bg-slate-950/70 " ++ Multiplayer.slotBadgeClass slot)
+                    , Attr.title (T.slotLabel language slot)
+                    ]
+                    [ text
+                        (if slot == room.mySlot then
+                            p.name ++ " " ++ T.you language
+
+                         else
+                            p.name
+                        )
+                    ]
 
         Nothing ->
             span

@@ -3,7 +3,7 @@
 This document records the canonical catalog of notifications and toasts in **Brick Sails**, separated into:
 
 1. **Sailing HUD Toasts (`Sails.Toast`)** — live-region (`role="status"`, `aria-live="polite"`) badges rendered by [`Sails.HUD.viewToast`](../src/Sails/HUD.elm).
-   - **20 gameplay & combat toasts** are **iconized** (`data-toast-mode="icon"`): compact SVG icons + optional numbers/pips keep split-screen viewports clean and language-neutral, while `<span class="sr-only">` and `aria-label` retain full localized screen-reader phrases from [`Sails.I18n`](../src/Sails/I18n.elm).
+   - **23 gameplay, combat & change-of-host toasts** are **iconized** (`data-toast-mode="icon"`): compact SVG icons + optional numbers/pips keep split-screen viewports clean and language-neutral, while `<span class="sr-only">` and `aria-label` retain full localized screen-reader phrases from [`Sails.I18n`](../src/Sails/I18n.elm).
    - **4 recovery & runtime error toasts** remain **icon + text** (`data-toast-mode="text"`) because they communicate rare or actionable system states.
 2. **Builder, Shipyard & Fullscreen Overlay Notifications** — explanatory copy that stays textual so players know why an edit or load failed and how to resolve it.
 
@@ -33,10 +33,15 @@ This document records the canonical catalog of notifications and toasts in **Bri
 | `StandardDropped faction` | `standard-dropped` | Icon | Faction Flag + Arrow Down (`text-sky-300`) | 1.8 s | `…putosi aaltoihin!` / `…lost at sea!` | Carried regalia standard lost on wreck (`Pages.Sail`) |
 | `StandardRepatriated faction` | `standard-repatriated` | Icon | Faction Flag + Citadel (`text-brand-yellow`) + Check (`text-emerald-400`) | 2.5 s | `…kotiutettu!` / `…repatriated!` | Carried regalia standard returned to home citadel (`Pages.Sail`) |
 | `PlotBusy` | `plot-busy` | Icon | Brick & Hammer (`text-amber-300`) + Lock (`text-amber-300`) | 2.2 s | `Toinen pelaaja rakentaa tällä tontilla` / `Other player is building on this plot` | Hot-seat player tries to open a plot the other player is already editing (`Main`) |
+| `NowHosting roomId` | `now-hosting` | Icon | Crown (`text-brand-yellow`) + Check (`text-emerald-400`) | 3.0 s | `Olet nyt huoneen <code> isäntä` / `You are now hosting room <code>` | This page took the room over after its host was lost (`connection.change = BecameHost`, `Pages.Sail.setConnection`) |
+| `NewHost name` | `new-host` | Icon | Crown (`text-sky-300`) + Repeat (`text-white/80`) | 3.0 s | `<name> on nyt isäntä` / `<name> is now hosting` | Another crewmate took the room over (`HostChanged`, `Pages.Sail.setConnection`) |
+| `RejoinedCrew name` | `rejoined-crew` | Icon | Log In (`text-emerald-400`) + Crew Users (`text-amber-300`) | 3.0 s | `<name> on nyt isäntä — palasit miehistöön.` / `<name> is hosting now — you rejoined the crew.` | A reloaded host found its room taken over and rejoined in its seat (`RejoinedAsPlayer`, `Pages.Sail.setConnection`) |
 | `ResumedVoyage` | `resumed-voyage` | Icon + Text | Compass (`text-brand-yellow`) + localized text | 4.0 s | `Jatketaan purjehdusta siitä, mihin jäätiin` / `Resuming your voyage where it stopped` | Voyage auto-resumed from crash-recovery snapshot (`Main`) |
 | `GraphicsRestoring` | `graphics-restoring` | Icon + Text | Refresh CW (`text-amber-300`) + localized text | Persistent while lost | `Grafiikkaa palautetaan…` / `Restoring graphics…` | WebGL context lost and restoring (`Pages.Sail`) |
 | `GraphicsFailed` | `graphics-failed` | Icon + Text | Alert Triangle (`text-rose-400`) + localized text | Persistent | `Grafiikkaa ei voitu palauttaa` / `Graphics could not be restored` | WebGL context recovery exhausted retries (`Pages.Sail`) |
 | `NetworkError err` | `network-error` | Icon + Text | Wifi Off (`text-rose-400`) + error string | 4.0 s | `<raw error string>` | Multiplayer signaling / room runtime error (`Main`) |
+
+> Change-of-host toasts replace the info notices of the shared connection banner (`Game.MultiplayerUI.viewConnectionBanner`), which the sail page renders with `change = NoChange`. The banner itself stays textual (see section 2) because its states are actionable.
 
 > Faction colour coding in iconized toasts: `Pirates` (`text-amber-300`), `BlueCoats` (`text-sky-400`), `RedCoats` (`text-rose-400`).
 
@@ -53,4 +58,6 @@ These notifications stay textual because they provide specific validation reason
 | **Builder Share dialog** | Build link copied (`shareCopied`), link too large for QR (`qrTooLarge`) | [`Pages.Build`](../src/Pages/Build.elm) |
 | **Shipyard alerts** (`role="alert"`) | Ship load/ingest failures (`shipLoadError`), invalid room QR (`qrScanNotARoom`), multiplayer runtime errors (`MultiplayerError`) | [`Pages.Shipyard`](../src/Pages/Shipyard.elm), [`Main`](../src/Main.elm) |
 | **Shipyard live region** (`aria-live="polite"`) | All ship bricks loaded (`bricksReadyLabel`) | [`Pages.Shipyard`](../src/Pages/Shipyard.elm) |
+| **Room connection banner** (`role="status"`, `aria-live="polite"`) | Host lost with a `m:ss` countdown to its deadline plus **Continue solo** (leaves the room, keeps sailing) and **Leave room** (back to the boats) buttons (`connectionHostLost`, `continueSolo`, `leaveRoom`); room reconnecting (`connectionReconnecting`); taking the room over, with **Leave room** (`connectionMigrating`). Rendered by the shared `Game.MultiplayerUI.viewConnectionBanner` with `Sails.I18n.connectionLabels` | [`Pages.Sail`](../src/Pages/Sail.elm) |
+| **Lobby roster dropped seat** (`roster-seat-dropped`) | A crewmate who dropped out, greyed with `· yhdistää uudelleen…` / `· reconnecting…` (`seatReconnecting`) while the room keeps its seat | [`Pages.Sail`](../src/Pages/Sail.elm) |
 | **Shipwreck outcome overlay** | Full-screen dialog (`shipwrecked` + `shipwreckedText`) with restart & exit actions | [`Sails.HUD`](../src/Sails/HUD.elm) |

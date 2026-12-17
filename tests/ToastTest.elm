@@ -2,7 +2,7 @@ module ToastTest exposing (suite)
 
 {-| Unit tests verifying the iconized Sailing HUD toast badges (`Sails.Toast`):
 
-  - All 20 gameplay/combat toasts render in `"icon"` mode (`data-toast-mode="icon"`)
+  - All 23 gameplay/combat/change-of-host toasts render in `"icon"` mode (`data-toast-mode="icon"`)
     with SVG icons, compact numeric values where appropriate, and complete
     accessible Finnish & English `aria-label` text;
   - The 4 rare system recovery and network error toasts render in `"text"` mode
@@ -49,6 +49,9 @@ iconToasts =
     , StandardDropped RedCoats
     , StandardRepatriated Pirates
     , PlotBusy
+    , NowHosting "CREW42"
+    , NewHost "Sailor 2"
+    , RejoinedCrew "Sailor 2"
     ]
 
 
@@ -123,7 +126,7 @@ sampleHud maybeToast =
 suite : Test
 suite =
     describe "Sails.Toast iconized badges & accessible labels"
-        [ test "all 21 gameplay toasts render as icon badges with SVG icons and localized Finnish & English aria-labels" <|
+        [ test "all 23 gameplay and change-of-host toasts render as icon badges with SVG icons and localized Finnish & English aria-labels" <|
             \_ ->
                 Expect.all
                     (iconToasts
