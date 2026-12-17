@@ -358,13 +358,13 @@ suite =
                     step (UpdateMultiplayerConnection (connection HostLost NoChange)) (sail (Just (room JoinedPlayer 2)))
                         |> Sail.connectionPadAction (pressed (\e -> { e | back = True }))
                         |> Expect.equal (Just ReturnToShipyard)
-            , test "Back leaves while this page takes the room over; Start does not continue solo" <|
+            , test "Back leaves and Start continues solo while this page takes the room over" <|
                 \_ ->
                     let
                         migrating =
                             step (UpdateMultiplayerConnection (connection Migrating NoChange)) (sail (Just (room JoinedPlayer 2)))
                     in
-                    Expect.equal ( Just ReturnToShipyard, Nothing )
+                    Expect.equal ( Just ReturnToShipyard, Just ContinueSolo )
                         ( Sail.connectionPadAction (pressed (\e -> { e | back = True })) migrating
                         , Sail.connectionPadAction (pressed (\e -> { e | start = True })) migrating
                         )
@@ -470,6 +470,31 @@ suite =
                         |> Query.find [ Selector.tag "button", Selector.containing [ Selector.text "Leave room" ] ]
                         |> Event.simulate Event.click
                         |> Event.expect ReturnToShipyard
+            , test "while this page takes the room over the banner offers Continue solo" <|
+                \_ ->
+                    step (UpdateMultiplayerConnection (connection Migrating NoChange)) (sail (Just (room JoinedPlayer 2)))
+                        |> view
+                        |> Query.find [ Selector.tag "button", Selector.containing [ Selector.text (T.continueSolo En) ] ]
+                        |> Event.simulate Event.click
+                        |> Event.expect ContinueSolo
+            , test "while this page takes the room over the banner's Leave goes back to the boats" <|
+                \_ ->
+                    step (UpdateMultiplayerConnection (connection Migrating NoChange)) (sail (Just (room JoinedPlayer 2)))
+                        |> view
+                        |> Query.find [ Selector.tag "button", Selector.containing [ Selector.text "Leave room" ] ]
+                        |> Event.simulate Event.click
+                        |> Event.expect ReturnToShipyard
+            , test "the voyage sails on after the room is left mid-takeover" <|
+                \_ ->
+                    run
+                        [ Main.MultiplayerRoomChanged (roomJson "player" 2)
+                        , Main.MultiplayerConnectionChanged (connectionJson "migrating" "none")
+                        , Main.SailMessage ContinueSolo
+                        , Main.MultiplayerRoomChanged noRoomJson
+                        ]
+                        (Tuple.first (Main.init flags))
+                        |> (\m -> ( m.viewMode, m.connection, Maybe.map .multiplayer (sailOf m) ))
+                        |> Expect.equal ( ViewSailing, Multiplayer.emptyConnection, Just Nothing )
             , test "the lost host's banner counts down to its deadline" <|
                 \_ ->
                     let

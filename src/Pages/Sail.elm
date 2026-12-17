@@ -80,8 +80,8 @@ crew is in port) and the lobby's seat roster (while the room waits) show,
 and neither while the QR dialog is open.
 
 A resilient room (`setConnection`) adds the connection banner across the top
-(`viewConnectionBanner`: the host lost, with Continue solo and Leave, or the
-room reconnecting or being taken over), greys a dropped crewmate's seat in
+(`viewConnectionBanner`: the host lost or the room being taken over, both
+with Continue solo and Leave, or the room reconnecting), greys a dropped crewmate's seat in
 the roster, and announces a change of host with an iconized HUD toast. A
 change of host changes the room's `role` but keeps this page's seat
 (`mySlot`), so the faction, course and progress of the voyage stay.
@@ -3311,14 +3311,14 @@ openNearbyPlotBuilderFor ctor party model =
 
 
 {-| The controller's buttons for the room's connection banner while it asks
-the player what to do: Start continues solo while the host is lost, Back
-leaves the room for the boats while the host is lost or this page takes the
-room over. Nothing out of a room or while all is well.
+the player what to do: while the host is lost or this page takes the room
+over, Start continues solo and Back leaves the room for the boats. Nothing
+out of a room or while all is well.
 -}
 connectionPadAction : Gamepad.Edges -> SailModel -> Maybe SailMsg
 connectionPadAction edges model =
-    case ( model.multiplayer, model.connection.state ) of
-        ( Just _, Multiplayer.HostLost ) ->
+    let
+        asked =
             if edges.start then
                 Just ContinueSolo
 
@@ -3327,13 +3327,13 @@ connectionPadAction edges model =
 
             else
                 Nothing
+    in
+    case ( model.multiplayer, model.connection.state ) of
+        ( Just _, Multiplayer.HostLost ) ->
+            asked
 
         ( Just _, Multiplayer.Migrating ) ->
-            if edges.back then
-                Just ReturnToShipyard
-
-            else
-                Nothing
+            asked
 
         _ ->
             Nothing
@@ -6681,7 +6681,8 @@ viewMergedP2Hud model p2 p2NearbyPlot p2OnBuildPlotMsg =
 
 {-| The room's connection banner (`Game.MultiplayerUI.viewConnectionBanner`)
 while in a room: the host lost (with its countdown, Continue solo and Leave),
-the room reconnecting, or this page taking it over. A change of host is
+the room reconnecting, or this page taking it over (again with Continue solo
+and Leave). A change of host is
 announced by an iconized HUD toast instead (`setConnection`), not here too.
 -}
 viewConnectionBanner : SailModel -> SailMsg -> Maybe RoomState -> Html SailMsg
