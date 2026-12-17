@@ -8,11 +8,15 @@ module ToastTest exposing (suite)
   - The 4 rare system recovery and network error toasts render in `"text"` mode
     (`data-toast-mode="text"`) with both an SVG icon and visible text;
   - `Sails.HUD.viewHud` hosts `hud-toast` inside the `role="status"` /
-    `aria-live="polite"` live region.
+    `aria-live="polite"` live region;
+  - toasts size their text (`hud-toast-text`) and icons (`hud-icon`) to the
+    view, whose HUD root is the `hud-scope`.
 
 -}
 
 import Expect
+import FeatherIcons
+import Game.HudScale as HudScale
 import Html.Attributes as Attr
 import I18n exposing (Language(..))
 import Sails.Archipelago as Archipelago
@@ -204,6 +208,34 @@ suite =
                     , \_ -> emptyCaught |> Query.findAll [ Selector.text "-0" ] |> Query.count (Expect.equal 0)
                     ]
                     ()
+        , test "every toast's text and icons scale with the view (hud-toast-text, hud-icon)" <|
+            \_ ->
+                Expect.all
+                    ((iconToasts ++ textToasts)
+                        |> List.map
+                            (\toast ->
+                                \_ ->
+                                    Query.fromHtml (Toast.view En toast)
+                                        |> Query.has [ Selector.class "hud-toast-text" ]
+                            )
+                    )
+                    ()
+        , -- elm-test's selectors do not match an SVG's class attribute, so
+          -- the icons are compared with `Game.HudScale.icon`'s (`hud-icon`).
+          test "toast icons are hud-icon, sized to the toast's text" <|
+            \_ ->
+                Query.fromHtml (Toast.view En AnchorDropped)
+                    |> Query.contains
+                        [ HudScale.icon "text-brand-yellow" FeatherIcons.anchor
+                        , HudScale.icon "text-sky-300" FeatherIcons.arrowDown
+                        ]
+        , test "the HUD root is the view's hud-scope, so toasts size to the view" <|
+            \_ ->
+                Query.fromHtml (HUD.viewHud (sampleHud (Just CannonHit)))
+                    |> Query.has
+                        [ Selector.attribute (Attr.attribute "data-testid" "hud-overlay")
+                        , Selector.classes [ "hud-scope", "absolute", "inset-0", "pointer-events-none" ]
+                        ]
         , test "HUD live region renders iconized toast inside role=status" <|
             \_ ->
                 Query.fromHtml (HUD.viewHud (sampleHud (Just (TreasureFound 25))))

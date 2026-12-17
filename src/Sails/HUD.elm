@@ -46,6 +46,7 @@ in the HUD.
 
 import DesignTokens.Colors as Brand
 import FeatherIcons
+import Game.HudScale as HudScale
 import Game.XboxHints as XboxHints exposing (Button(..))
 import Html exposing (Html, button, div, span, text)
 import Html.Attributes as Attr
@@ -155,12 +156,17 @@ type alias RoomShare msg =
     }
 
 
+{-| The race HUD over one view. Its root is the view's `hud-scope`
+(`Game.HudScale`), so its notifications size themselves to the view, not
+the window: each half of a split screen has its own.
+-}
 viewHud :
     HudConfig msg
     -> Html msg
 viewHud cfg =
     div
-        [ Attr.class "absolute inset-0 z-20 pointer-events-none select-none overflow-hidden text-white"
+        [ -- `hud-scope`: the toast sizes itself to this view (`Game.HudScale`).
+          Attr.class ("absolute inset-0 z-20 pointer-events-none select-none overflow-hidden text-white " ++ HudScale.scopeClass)
         , Attr.attribute "data-testid" "hud-overlay"
         , Attr.style "padding" "max(8px, env(safe-area-inset-top)) max(8px, env(safe-area-inset-right)) max(10px, env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left))"
         ]

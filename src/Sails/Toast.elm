@@ -13,6 +13,7 @@ icon+text badges for rare system recovery and network error notices.
 -}
 
 import FeatherIcons
+import Game.HudScale as HudScale
 import Game.Multiplayer exposing (Connection, RoleChange(..))
 import Html exposing (Html, span, text)
 import Html.Attributes as Attr
@@ -273,7 +274,10 @@ label language toast =
 
 {-| Render a Sailing HUD toast pill with icon badges (or icon + text for
 rare system/error notices) plus an `sr-only` localized phrase for live-region
-announcements.
+announcements. Its text is `hud-toast-text` and its icons `hud-icon`
+(`Game.HudScale`), sized to the view it sits in (the HUD root's `hud-scope`),
+so a toast is as legible on a desktop screen as on a phone and each half of
+a split screen sizes its own; its padding and gaps are in `em` to match.
 -}
 view : Language -> Toast -> Html msg
 view language toast =
@@ -299,10 +303,9 @@ view language toast =
                 RedCoats ->
                     "text-rose-400"
 
+        -- Sized to the toast's text (`hud-icon`), which follows the view.
         iconNode colorClass icon =
-            icon
-                |> FeatherIcons.withSize 20
-                |> FeatherIcons.toHtml [ SA.class (colorClass ++ " shrink-0"), Attr.attribute "aria-hidden" "true" ]
+            HudScale.icon colorClass icon
 
         coinDelta isGain amount =
             let
@@ -320,7 +323,7 @@ view language toast =
                     else
                         "text-rose-400"
             in
-            span [ Attr.class ("inline-flex items-center gap-1 font-black text-base tabular-nums " ++ tone), Attr.attribute "aria-hidden" "true" ]
+            span [ Attr.class ("inline-flex items-center gap-[0.2em] font-black text-[0.9em] tabular-nums " ++ tone), Attr.attribute "aria-hidden" "true" ]
                 [ iconNode tone coinIcon
                 , text (sign ++ String.fromInt amount)
                 ]
@@ -339,7 +342,7 @@ view language toast =
 
                 HarbourDocked n total coins ->
                     [ iconNode "text-emerald-400" FeatherIcons.mapPin
-                    , span [ Attr.class "font-black text-base tabular-nums text-white", Attr.attribute "aria-hidden" "true" ]
+                    , span [ Attr.class "font-black text-[0.9em] tabular-nums text-white", Attr.attribute "aria-hidden" "true" ]
                         [ text (String.fromInt n ++ "/" ++ String.fromInt total) ]
                     , span [ Attr.class "text-white/40", Attr.attribute "aria-hidden" "true" ] [ text "·" ]
                     , coinDelta True coins
@@ -363,7 +366,7 @@ view language toast =
                                 "text-amber-300"
                     in
                     [ iconNode tone FeatherIcons.shieldOff
-                    , span [ Attr.class ("font-black text-base tabular-nums " ++ tone), Attr.attribute "aria-hidden" "true" ]
+                    , span [ Attr.class ("font-black text-[0.9em] tabular-nums " ++ tone), Attr.attribute "aria-hidden" "true" ]
                         [ text (String.fromInt pct ++ "%") ]
                     ]
 
@@ -464,30 +467,30 @@ view language toast =
 
                 ResumedVoyage ->
                     [ iconNode "text-brand-yellow" FeatherIcons.compass
-                    , span [ Attr.class "text-sm font-extrabold text-brand-yellow", Attr.attribute "aria-hidden" "true" ]
+                    , span [ Attr.class "text-[0.8em] font-extrabold text-brand-yellow", Attr.attribute "aria-hidden" "true" ]
                         [ text textLabel ]
                     ]
 
                 GraphicsRestoring ->
                     [ iconNode "text-amber-300" FeatherIcons.refreshCw
-                    , span [ Attr.class "text-sm font-extrabold text-amber-300", Attr.attribute "aria-hidden" "true" ]
+                    , span [ Attr.class "text-[0.8em] font-extrabold text-amber-300", Attr.attribute "aria-hidden" "true" ]
                         [ text textLabel ]
                     ]
 
                 GraphicsFailed ->
                     [ iconNode "text-rose-400" FeatherIcons.alertTriangle
-                    , span [ Attr.class "text-sm font-extrabold text-rose-300", Attr.attribute "aria-hidden" "true" ]
+                    , span [ Attr.class "text-[0.8em] font-extrabold text-rose-300", Attr.attribute "aria-hidden" "true" ]
                         [ text textLabel ]
                     ]
 
                 NetworkError err ->
                     [ iconNode "text-rose-400" FeatherIcons.wifiOff
-                    , span [ Attr.class "text-sm font-extrabold text-rose-300", Attr.attribute "aria-hidden" "true" ]
+                    , span [ Attr.class "text-[0.8em] font-extrabold text-rose-300", Attr.attribute "aria-hidden" "true" ]
                         [ text err ]
                     ]
     in
     span
-        [ Attr.class "inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-brand/85 border border-white/15 text-brand-yellow font-black text-lg tracking-wide shadow-lg"
+        [ Attr.class ("inline-flex items-center gap-[0.4em] px-[0.9em] py-[0.3em] rounded-full bg-brand/85 border border-white/15 text-brand-yellow font-black tracking-wide shadow-lg " ++ HudScale.toastTextClass)
         , Attr.attribute "data-testid" "hud-toast"
         , Attr.attribute "data-toast-kind" (kindKey toast)
         , Attr.attribute "data-toast-mode" modeStr

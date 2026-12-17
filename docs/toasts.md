@@ -43,6 +43,19 @@ This document records the canonical catalog of notifications and toasts in **Bri
 
 > Change-of-host toasts replace the info notices of the shared connection banner (`Game.MultiplayerUI.viewConnectionBanner`), which the sail page renders with `change = NoChange`. The banner itself stays textual (see section 2) because its states are actionable.
 
+### Sizing: toasts follow the view, not the window
+
+Toasts scale with the game view they sit in, so they stay legible on a 1080p desktop and keep today's size on a phone in landscape. The shared utilities come from `brick-frame-ui/game.css` through `Game.HudScale` (`vendor/brick-studio/packages/brick-frame-game`):
+
+| Class | Where | Size |
+|---|---|---|
+| `hud-scope` | `Sails.HUD.viewHud` root (`absolute inset-0`, `data-testid="hud-overlay"`) | `container-type: size`: the box the others measure. Each split-screen half has its own HUD root, so each sizes its own toasts. |
+| `hud-toast-text` | The toast pill (`hud-toast`) | `clamp(1.125rem, 0.5rem + 2cqmin, 2.25rem)`: 18 px on an 844×390 phone, about 30 px at 1920×1080, at most 36 px. |
+| `hud-icon` | Every toast icon (`HudScale.icon`, an SVG class: `Html.Attributes.class` does not reach SVG) | `1.25em` square, so it follows the pill's text (about 37 px at 1080p). |
+| `hud-notice-text` | The room connection banner (section 2, shared `Game.MultiplayerUI`) | `clamp(0.75rem, 0.35rem + 1.1cqmin, 1.125rem)`; its controller glyphs are `XboxHints.badgeScaled`. The banner sits outside a HUD root, so it measures the small viewport (`svmin`), the whole online view. |
+
+The pill's padding and gaps are in `em` (`px-[0.9em] py-[0.3em] gap-[0.4em]`), its numbers `text-[0.9em]` and the text of text-mode toasts `text-[0.8em]`, so the whole badge grows with its text. `main.css` scans `vendor/brick-studio/packages/brick-frame-game/src` (`@source`) so Tailwind emits these utilities.
+
 > Faction colour coding in iconized toasts: `Pirates` (`text-amber-300`), `BlueCoats` (`text-sky-400`), `RedCoats` (`text-rose-400`).
 
 ---
