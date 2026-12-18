@@ -41,6 +41,7 @@ map part is left out before a build is decoded (`hashWithoutMap`).
 import Base64
 import Flate
 import Game.MapParams as MapParams exposing (MapParams)
+import LDraw.Connectivity as Connectivity
 import LDraw.Document as Document exposing (Document, Placement)
 import Math.Matrix4 as Mat4
 import Math.Vector3 as Vec3 exposing (Vec3, vec3)
@@ -408,23 +409,18 @@ sailColours =
 
 
 {-| A sail-coloured (white, yellow, red, or blue) 1 x N brick: the stacked
-square sails of the ships.
+square sails of the ships. Names are compared as `Connectivity.canonicalPart`
+keys, so moved and legacy names count as their target (old saves' 3005b and
+3004b as 3005 and 3004).
 -}
 isSailBrick : Placement -> Bool
 isSailBrick p =
-    List.member p.color sailColours && List.member (partId p.part) oneByNBricks
+    List.member p.color sailColours && List.member (Connectivity.canonicalPart p.part) oneByNBricks
 
 
 oneByNBricks : List String
 oneByNBricks =
-    [ "3005", "3005b", "3004", "3004b", "3622", "3010", "3009", "3008", "6111", "6112", "2465" ]
-
-
-partId : String -> String
-partId name =
-    String.toLower name
-        |> String.replace "parts/" ""
-        |> String.replace ".dat" ""
+    [ "3005", "3004", "3622", "3010", "3009", "3008", "6111", "6112", "2465" ]
 
 
 {-| The lowest point of a brick placement in LDraw y (larger is lower): the

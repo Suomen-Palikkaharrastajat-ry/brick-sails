@@ -100,6 +100,14 @@ suite =
                     ]
                     |> verdictsFor "3622.dat"
                     |> Expect.equal [ False, False, False ]
+        , test "legacy 3005b / 3004b bricks (old saves) count as 3005 / 3004 sails" <|
+            \_ ->
+                onHull
+                    [ "1 15 0 -32 0 1 0 0 0 1 0 0 0 1 3005b.dat"
+                    , "1 15 0 -32 40 1 0 0 0 1 0 0 0 1 3004b.dat"
+                    ]
+                    |> (\placements -> verdictsFor "3005b.dat" placements ++ verdictsFor "3004b.dat" placements)
+                    |> Expect.equal [ True, True ]
         , test "a flag is still a sail" <|
             \_ ->
                 onHull [ "1 4 0 -100 0 1 0 0 0 1 0 0 0 1 2335.dat" ]
