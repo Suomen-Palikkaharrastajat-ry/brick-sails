@@ -269,7 +269,7 @@ plotPartCategories =
       , titleFi = "Levyt, laatat ja yksityiskohdat"
       , parts =
             [ part "3024.dat" "Plate 1 x 1" "Levy 1 x 1"
-            , part "3023.dat" "Plate 1 x 2" "Levy 1 x 2"
+            , part "3023b.dat" "Plate 1 x 2" "Levy 1 x 2"
             , part "3022.dat" "Plate 2 x 2" "Levy 2 x 2"
             , part "3021.dat" "Plate 2 x 3" "Levy 2 x 3"
             , part "3020.dat" "Plate 2 x 4" "Levy 2 x 4"

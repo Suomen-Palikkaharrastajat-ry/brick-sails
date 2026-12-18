@@ -106,9 +106,9 @@ suite =
                 , test "edits of one session replace their entry" <|
                     \_ ->
                         saved
-                            |> step (AddPart "3023.dat")
+                            |> step (AddPart "3023b.dat")
                             |> autoSave 1003000
-                            |> step (AddPart "3023.dat")
+                            |> step (AddPart "3023b.dat")
                             |> autoSave 1004000
                             |> savedCount
                             |> Expect.equal 1
@@ -120,7 +120,7 @@ suite =
                         edited
                             |> step (SelectTab BasesTab)
                             |> step (SelectTab BasesTab)
-                            |> step (AddPart "3023.dat")
+                            |> step (AddPart "3023b.dat")
                             |> autoSave 1005000
                             |> savedCount
                             |> Expect.equal 2

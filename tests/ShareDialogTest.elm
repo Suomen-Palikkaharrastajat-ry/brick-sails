@@ -380,7 +380,7 @@ bigBuild =
                     , String.fromInt (modBy 89 (i * 17) * -24)
                     , String.fromInt (modBy 991 (i * 37) * 20)
                     , "1 0 0 0 1 0 0 0 1"
-                    , [ "3001.dat", "3004.dat", "3023.dat", "3069b.dat", "3039.dat" ] |> List.drop (modBy 5 i) |> List.head |> Maybe.withDefault "3001.dat"
+                    , [ "3001.dat", "3004.dat", "3023b.dat", "3069b.dat", "3039.dat" ] |> List.drop (modBy 5 i) |> List.head |> Maybe.withDefault "3001.dat"
                     ]
             )
         |> String.join "\n"

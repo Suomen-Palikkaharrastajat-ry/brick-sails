@@ -321,7 +321,7 @@ palmTree =
         , "0 Name: Brick Sails palm tree"
         , "0 // Base and hinge"
         , ldrawLine 70 (at ( 0, -8, 0 )) "4032b.dat"
-        , ldrawLine 70 (at ( 0, -16, 10 )) "3023.dat"
+        , ldrawLine 70 (at ( 0, -16, 10 )) "3023b.dat"
         , ldrawLine 70 (at ( 0, -32, -10 )) "3937.dat"
         , "0 // Leaning trunk"
         , ldrawLine 70 (tilted (at ( 0, -32, -10 ))) "3938.dat"
