@@ -2193,8 +2193,8 @@ buildControlsHelp lang =
 buildGamepadHelp : Language -> String
 buildGamepadHelp lang =
     pick lang
-        "Peliohjain (Xbox): RS kamera, R3 sovita/lukko, LT/RT zoom tai nosta/laske, LS siirrä tai selaa palikoita & ryhmiä, D-Pad osa & väri, A lisää, B poista valinta/kumoa, X poista/tee uudelleen, Y käännä (+suunta: 4-suuntakääntö) tai valitse viimeisin, View kopioi/kumoa, L3 askel, LB/RB välilehdet, Start ohje"
-        "Controller (Xbox): RS orbit, R3 fit/lock, LT/RT zoom or raise/lower, LS nudge or cycle bricks & categories, D-Pad part & colour, A add, B deselect/undo, X delete/redo, Y turn (+dir: 4-way turn/tip) or reselect, View duplicate/undo, L3 step, LB/RB tabs, Start help"
+        "Peliohjain (Xbox): RS kamera, R3 sovita/lukko, LT/RT zoom tai nosta/laske, LS siirrä tai selaa palikoita & ryhmiä, D-Pad osa & väri, A lisää, B poista valinta, X poista/tee uudelleen, Y käännä (+suunta: 4-suuntakääntö) tai valitse viimeisin, View kopioi/kumoa, L3 askel, LB/RB välilehdet, Start ohje"
+        "Controller (Xbox): RS orbit, R3 fit/lock, LT/RT zoom or raise/lower, LS nudge or cycle bricks & categories, D-Pad part & colour, A add, B deselect, X delete/redo, Y turn (+dir: 4-way turn/tip) or reselect, View duplicate/undo, L3 step, LB/RB tabs, Start help"
 
 
 {-| Solo 1-player mode toggle label.
