@@ -13,6 +13,7 @@ module EditorTest exposing (suite)
 -}
 
 import Expect
+import Game.DropPlacement as DropPlacement
 import LDraw.Connectivity as Connectivity
 import LDraw.Document as Document exposing (Document)
 import Math.Matrix4 as Mat4
@@ -119,7 +120,7 @@ riggingTest base =
                         Document.mainPlacements withMast |> List.reverse |> List.head
 
                     sailMatrix =
-                        mast |> Maybe.map (\m -> Editor.dropMatrix withMast (Set.singleton m.id) "2335.dat")
+                        mast |> Maybe.map (\m -> Editor.dropMatrix DropPlacement.catalogLookup withMast (Set.singleton m.id) "2335.dat")
 
                     position matrix =
                         Mat4.transform matrix (vec3 0 0 0)
@@ -156,7 +157,7 @@ riggingTest base =
                             "main"
                             { part = "3069b.dat"
                             , color = 15
-                            , matrix = Editor.dropMatrix base.document firstId "3069b.dat"
+                            , matrix = Editor.dropMatrix DropPlacement.catalogLookup base.document firstId "3069b.dat"
                             }
                             base.document
                             |> Tuple.first
@@ -165,7 +166,7 @@ riggingTest base =
                         Document.mainPlacements withTile |> List.reverse |> List.head |> Maybe.map .matrix
 
                     nextMatrix =
-                        Editor.dropMatrix withTile firstId "3001.dat"
+                        Editor.dropMatrix DropPlacement.catalogLookup withTile firstId "3001.dat"
 
                     tileY =
                         tileMatrix |> Maybe.map (\m -> Vec3.getY (Mat4.transform m (vec3 0 0 0))) |> Maybe.withDefault 0
@@ -269,5 +270,5 @@ guardTest base =
 
 addPart : String -> Document -> Document
 addPart file doc =
-    Document.addPlacement (Document.mainSubmodel doc).name { part = file, color = 70, matrix = Editor.dropMatrix doc Set.empty file } doc
+    Document.addPlacement (Document.mainSubmodel doc).name { part = file, color = 70, matrix = Editor.dropMatrix DropPlacement.catalogLookup doc Set.empty file } doc
         |> Tuple.first

@@ -93,6 +93,7 @@ import Dict exposing (Dict)
 import FeatherIcons
 import Game.BuildHistory as BuildHistory exposing (History)
 import Game.BuilderPad as BuilderPad exposing (GamepadRepeat, RepeatDir(..), RepeatSource(..))
+import Game.DropPlacement as DropPlacement
 import Game.Gamepad as Gamepad
 import Game.Modal as Modal
 import Game.ModelPreview as ModelPreview
@@ -1608,7 +1609,7 @@ addPartIn : Int -> String -> Model -> ( Model, Cmd Msg, Outcome )
 addPartIn colour file model =
     let
         matrix =
-            Editor.dropMatrix (Core.getDocument model.studio) model.studio.selection file
+            Editor.dropMatrix (DropPlacement.cacheLookup model.studio.viewport.partCache) (Core.getDocument model.studio) model.studio.selection file
 
         partName =
             Editor.parts
