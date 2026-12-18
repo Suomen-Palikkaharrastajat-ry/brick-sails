@@ -5,6 +5,8 @@ module LegalConnectionsTest exposing (suite)
   - No illegal part overlaps or misaligned parts (via Studio.Health)
   - All parts sit above or flat on the table/waterline (y <= 24)
   - Builds form single connected structures without floating disconnected pieces
+  - Every part of a built-in model has a connection-table entry, so the checks
+    above judge it instead of skipping it (`TabledParts`)
 
 -}
 
@@ -18,12 +20,15 @@ import Math.Matrix4 as Mat4
 import Math.Vector3 as Vec3 exposing (vec3)
 import Sails.Boats as Boats
 import Sails.BuilderDock as BuilderDock
+import Sails.IslandDecor as IslandDecor
+import Sails.IslandTemplates as IslandTemplates
 import Sails.NpcShips as NpcShips
 import Sails.Scenery as Scenery
 import Sails.StarterBases as StarterBases exposing (Starter)
-import Sails.Types exposing (Boat)
+import Sails.Types exposing (Boat, IslandRole(..))
 import Set
 import Studio.Health as Health
+import TabledParts
 import Test exposing (Test, describe, test)
 
 
@@ -42,8 +47,38 @@ suite =
             [ test "Studio health finds no illegal overlaps or misalignments" <|
                 \_ ->
                     Expect.equal [] (Health.check EmbeddedParts.cache BuilderDock.document Set.empty)
+            , tabledTest BuilderDock.document
             ]
+        , describe "Island templates"
+            (List.concatMap
+                (\role ->
+                    List.map
+                        (\variant ->
+                            describe (Debug.toString role ++ " " ++ String.fromInt variant)
+                                [ tabledTest (Document.parse (IslandTemplates.ldrFor role variant)) ]
+                        )
+                        [ 0, 1 ]
+                )
+                [ Hub, HarbourIsle, TreasureIsle, Skerry ]
+            )
+        , describe "Island props"
+            (List.map
+                (\( name, ldraw ) -> describe name [ tabledTest (Document.parse ldraw) ])
+                (IslandDecor.propSources False)
+                ++ List.map
+                    (\( name, ldraw ) -> describe (name ++ " (snow)") [ tabledTest (Document.parse ldraw) ])
+                    (IslandDecor.propSources True)
+            )
         ]
+
+
+{-| Every part of `doc` has a connection-table entry.
+-}
+tabledTest : Document -> Test
+tabledTest doc =
+    test "every part has a connection-table entry" <|
+        \_ ->
+            Expect.equal [] (TabledParts.untabled doc)
 
 
 checkStarter : Starter -> Test
@@ -56,6 +91,7 @@ checkStarter starter =
         [ test "Studio health finds no illegal overlaps or misalignments" <|
             \_ ->
                 Expect.equal [] (Health.check EmbeddedParts.cache doc Set.empty)
+        , tabledTest doc
         ]
 
 
@@ -85,6 +121,7 @@ checkBoat boat =
 
                 else
                     Expect.fail (Debug.toString issues)
+        , tabledTest doc
         ]
 
 
@@ -105,6 +142,7 @@ checkScenery piece =
 
                 else
                     Expect.fail (Debug.toString issues)
+        , tabledTest doc
         ]
 
 
@@ -154,12 +192,14 @@ checkNpcShip ( name, ldraw ) =
         , test "every part is joined to the ship: no floating parts" <|
             \_ ->
                 Expect.equal [] (looseParts flatShip)
+        , tabledTest flatShip
         ]
 
 
 {-| The parts of a single-model document that are not joined to its largest
 piece. Two parts are joined when an anti-stud of one is on a stud of the
-other, or a clip of one (a flag's) lies inside the other's box (a mast).
+other, or a clip or bar hole of one (a flag's, a cone's) lies inside the
+other's box (a mast).
 -}
 looseParts : Document -> List String
 looseParts doc =
@@ -183,6 +223,9 @@ looseParts doc =
         isClip t =
             case t of
                 Connectivity.ClipMale _ ->
+                    True
+
+                Connectivity.BarHole _ ->
                     True
 
                 _ ->

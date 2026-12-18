@@ -29,6 +29,7 @@ import Sails.Editor as Editor
 import Set
 import Studio.Core as Core
 import Studio.Shortcuts as StudioShortcuts
+import TabledParts
 import Test exposing (Test, describe, test)
 import Test.Html.Query as Query
 import Test.Html.Selector as Selector
@@ -215,6 +216,8 @@ foundationAndCatalogTests =
                 Expect.all
                     [ \_ -> Expect.equal [ "Walls & Masonry", "Doors, Windows & Arches", "Roofs & Slopes", "Plates, Tiles & Details" ] (List.map .titleEn Editor.plotPartCategories)
                     , \_ -> Expect.equal [] unknownParts
+                    , \_ -> Expect.equal [] (TabledParts.notVisible (List.map .file allParts))
+                    , \_ -> Expect.equal [] (TabledParts.staleHiddenPaletteParts (List.map .file allParts))
                     , \_ -> Expect.equal False (Set.member "3957a.dat" files)
                     , \_ -> Expect.equal False (Set.member "43888.dat" files)
                     , \_ -> Expect.equal False (Set.member "2335.dat" files)

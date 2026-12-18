@@ -9,6 +9,7 @@
         "vendor/packages/brick-frame-data/src",
         "vendor/packages/brick-frame-ui/src",
         "vendor/packages/brick-frame-game/src",
+        "vendor/packages/brick-frame-simulator/tests",
         "src",
         "tests",
         "packages/design-tokens/src",

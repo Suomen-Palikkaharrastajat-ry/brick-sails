@@ -8,7 +8,8 @@ module StarterHullsTest exposing (suite)
   - `Sails.Ingest.validateShip` accepts it as a boat (under `maxShipParts`,
     enough hull to float) and `Sails.Analyze` only notes the missing sail,
   - Brick Studio's `Studio.Health` finds no misaligned or overlapping parts,
-    and every part is joined to the rest of the hull by studs,
+    and every part is joined to the rest of the hull by studs; every part has
+    a connection-table entry, so none of these checks skips one,
   - the hull has a flat bottom and a flat deck of plates on top (the four small
     hulls: deck plates at y = -8; the NPC hulls: free plate studs for the rig).
 
@@ -131,6 +132,12 @@ starterTest starter =
             \_ -> Expect.equal [] (Health.check EmbeddedParts.cache hull Set.empty)
         , test "every part is joined to the hull by studs" <|
             \_ -> Expect.equal 1 (studComponents hull)
+        , test "every part has a connection-table entry, so none is skipped above" <|
+            \_ ->
+                flat
+                    |> List.filter (\p -> Connectivity.knownCatalogPart p.part == Nothing)
+                    |> List.map .part
+                    |> Expect.equal []
         ]
 
 

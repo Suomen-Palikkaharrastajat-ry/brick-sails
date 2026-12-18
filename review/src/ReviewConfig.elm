@@ -12,7 +12,12 @@ import Review.Rule as Rule exposing (Rule)
 
 generatedDirectories : List String
 generatedDirectories =
-    [ ".elm-tailwind/" ]
+    [ ".elm-tailwind/"
+
+    -- brick-studio's own simulator tests: only for `LDraw.CuratedParts` (the
+    -- visible curated parts) in the palette tests; reviewed in brick-studio
+    , "vendor/packages/brick-frame-simulator/tests/"
+    ]
 
 
 generatedFiles : List String

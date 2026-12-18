@@ -22,6 +22,7 @@ import Sails.Analyze as Analyze exposing (Seaworthiness(..))
 import Sails.Editor as Editor exposing (Base)
 import Sails.Ingest as Ingest
 import Set
+import TabledParts
 import Test exposing (Test, describe, test)
 
 
@@ -52,6 +53,12 @@ suite =
                     , \fs -> Expect.equal (List.length fs) (Set.size (Set.fromList fs))
                     ]
                     files
+        , test "every part is a visible curated part (brick-catalog), so search and the catalog find it" <|
+            \_ ->
+                Editor.parts
+                    |> List.map .file
+                    |> TabledParts.notVisible
+                    |> Expect.equal []
         , test "every part has an offline connectivity entry" <|
             \_ ->
                 Editor.parts
