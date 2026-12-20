@@ -202,6 +202,41 @@ paletteTests =
                                     |> Query.has [ Selector.disabled True ]
                             ]
                             ()
+                , test "narrow mobile toolbar exposes copy and paste and CopySelected fills the clipboard" <|
+                    \_ ->
+                        let
+                            narrow =
+                                openSized 360 740 base
+
+                            withBrick =
+                                step (AddPart "3001.dat") narrow
+
+                            copied =
+                                step CopySelected withBrick
+
+                            narrowHtml =
+                                Query.fromHtml (Build.view withBrick)
+
+                            attr k v =
+                                Selector.attribute (Html.Attributes.attribute k v)
+                        in
+                        Expect.all
+                            [ \_ ->
+                                narrowHtml
+                                    |> Query.find [ attr "data-testid" "modelling-toolbar" ]
+                                    |> Query.has
+                                        [ attr "data-testid" "copy-part-button"
+                                        , attr "aria-label" "Paste"
+                                        ]
+                            , \_ ->
+                                narrowHtml
+                                    |> Query.find [ attr "data-testid" "copy-part-button" ]
+                                    |> Event.simulate Event.click
+                                    |> Event.expect CopySelected
+                            , \_ -> Expect.equal False (Core.hasClipboard withBrick.studio)
+                            , \_ -> Expect.equal True (Core.hasClipboard copied.studio)
+                            ]
+                            ()
                 , test "dock stacks colours above parts on narrow portrait phones and stays inline on landscape/desktop" <|
                     \_ ->
                         let
