@@ -23,6 +23,7 @@ import Component.Navbar as Navbar
 import DesignTokens.Colors as Brand
 import FeatherIcons
 import Game.MapParams as MapParams exposing (Biome, Pick(..), Season, Selection, WeatherKind)
+import Game.Quality as Quality exposing (QualityMode(..), QualityTier(..))
 import Game.XboxHints as XboxHints exposing (Button(..))
 import Html exposing (Html, button, div, input, p, section, span, text)
 import Html.Attributes as Attr
@@ -88,6 +89,7 @@ type ShipyardFocus
     | FocusDynamicSplit
     | FocusUnsinkableHull
     | FocusFreeBuilding
+    | FocusQualityMode
     | FocusMusic
     | FocusFullscreen
     | FocusMute
@@ -122,6 +124,7 @@ type alias ShipyardActions msg =
     , onToggleDynamicSplit : msg
     , onToggleUnsinkableHull : msg
     , onToggleFreeBuilding : msg
+    , onCycleQualityMode : msg
     , onToggleMusic : msg
     , onToggleFullscreen : msg
     }
@@ -179,6 +182,8 @@ viewShipyard :
     , dynamicSplit : Bool
     , unsinkableHull : Bool
     , freeBuilding : Bool
+    , qualityMode : QualityMode
+    , effectiveQuality : QualityTier
     , musicMuted : Bool
     , isFullscreen : Bool
     , xboxConnected : Bool
@@ -1247,6 +1252,8 @@ viewConfigSection :
         , dynamicSplit : Bool
         , unsinkableHull : Bool
         , freeBuilding : Bool
+        , qualityMode : QualityMode
+        , effectiveQuality : QualityTier
         , musicMuted : Bool
         , isFullscreen : Bool
         , xboxConnected : Bool
@@ -1307,8 +1314,47 @@ viewConfigSection cfg =
             else
                 T.pvpShootingOffLabel language
 
+        tierLabel tier =
+            case tier of
+                High ->
+                    T.qualityHighLabel language
+
+                Balanced ->
+                    T.qualityBalancedLabel language
+
+                Low ->
+                    T.qualityLowLabel language
+
+        qualityModeLabel =
+            case cfg.qualityMode of
+                Auto ->
+                    T.qualityAutoLabel language
+
+                Fixed tier ->
+                    tierLabel tier
+
+        qualityBadge =
+            case cfg.qualityMode of
+                Auto ->
+                    "AUTO"
+
+                Fixed High ->
+                    "HI"
+
+                Fixed Balanced ->
+                    "MID"
+
+                Fixed Low ->
+                    "LOW"
+
+        qualityStatus =
+            T.qualityStatusLabel language qualityModeLabel (tierLabel cfg.effectiveQuality)
+
+        qualityFixed =
+            not (Quality.isAdaptive cfg.qualityMode)
+
         statusParts =
-            [ framingStatus, pvpStatus, splitLabel ]
+            [ framingStatus, pvpStatus, splitLabel, qualityStatus ]
                 ++ (if cfg.unsinkableHull then
                         [ T.unsinkableHullLabel language ]
 
@@ -1383,6 +1429,34 @@ viewConfigSection cfg =
                 , configToggle "dynamic-split-toggle" actions.onToggleDynamicSplit splitLabel cfg.dynamicSplit MenuIcons.dynamicSplit FocusDynamicSplit
                 , configToggle "unsinkable-hull-toggle" actions.onToggleUnsinkableHull (T.unsinkableHullLabel language) cfg.unsinkableHull MenuIcons.unsinkableHull FocusUnsinkableHull
                 , configToggle "free-building-toggle" actions.onToggleFreeBuilding (T.freeBuildingLabel language) cfg.freeBuilding MenuIcons.freeBuilding FocusFreeBuilding
+                , button
+                    ([ Attr.type_ "button"
+                     , onClick actions.onCycleQualityMode
+                     , Attr.title qualityStatus
+                     , Attr.attribute "aria-label" qualityStatus
+                     , Attr.attribute "aria-pressed"
+                        (if qualityFixed then
+                            "true"
+
+                         else
+                            "false"
+                        )
+                     , Attr.attribute "data-testid" "quality-mode-toggle"
+                     , Attr.class
+                        ("h-11 px-3 shrink-0 inline-flex items-center justify-center gap-1.5 rounded-xl border text-xs font-black tracking-wide cursor-pointer transition-colors "
+                            ++ (if qualityFixed then
+                                    "bg-brand-yellow text-brand border-brand-yellow"
+
+                                else
+                                    "bg-slate-900/80 text-white border-slate-400/30 hover:border-white/50"
+                               )
+                        )
+                     ]
+                        ++ focusAttrs (isFocusedTarget cfg FocusQualityMode)
+                    )
+                    [ FeatherIcons.sliders |> FeatherIcons.withSize 16 |> FeatherIcons.toHtml [ Attr.attribute "aria-hidden" "true" ]
+                    , span [] [ text qualityBadge ]
+                    ]
                 , configToggle "music-toggle" actions.onToggleMusic musicLabel (not cfg.musicMuted) musicIcon FocusMusic
                 , configToggle "fullscreen-toggle" actions.onToggleFullscreen fsLabel cfg.isFullscreen fsIcon FocusFullscreen
                 ]

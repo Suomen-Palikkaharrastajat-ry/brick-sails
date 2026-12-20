@@ -11,6 +11,7 @@ has a `?` help button that opens the Shipyard help modal.
 
 import Expect
 import Game.MapParams as MapParams
+import Game.Quality exposing (QualityMode(..), QualityTier(..))
 import Html exposing (Html)
 import Html.Attributes as Attr
 import I18n exposing (Language(..))
@@ -305,6 +306,8 @@ shipyardView helpOpen =
         , dynamicSplit = True
         , unsinkableHull = False
         , freeBuilding = False
+        , qualityMode = Auto
+        , effectiveQuality = Balanced
         , musicMuted = False
         , isFullscreen = False
         , xboxConnected = False
@@ -337,6 +340,7 @@ shipyardView helpOpen =
             , onToggleDynamicSplit = Other
             , onToggleUnsinkableHull = Other
             , onToggleFreeBuilding = Other
+            , onCycleQualityMode = Other
             , onToggleMusic = Other
             , onToggleFullscreen = Other
             }

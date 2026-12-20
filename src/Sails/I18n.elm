@@ -132,6 +132,12 @@ module Sails.I18n exposing
     , qrScanRoomLink
     , qrShareCaption
     , qrTooLarge
+    , qualityAutoLabel
+    , qualityBalancedLabel
+    , qualityHighLabel
+    , qualityLowLabel
+    , qualityModeLabel
+    , qualityStatusLabel
     , readyMadeHulls
     , redCoatsName
     , reefScrapeToast
@@ -2314,3 +2320,50 @@ unsinkableHullLabel lang =
 freeBuildingLabel : Language -> String
 freeBuildingLabel lang =
     pick lang "Vapaa rakentaminen" "Free building"
+
+
+{-| Label for the graphics quality cycling control.
+-}
+qualityModeLabel : Language -> String
+qualityModeLabel lang =
+    pick lang "Grafiikka" "Graphics"
+
+
+{-| Label for automatic adaptive graphics quality.
+-}
+qualityAutoLabel : Language -> String
+qualityAutoLabel lang =
+    pick lang "Automaattinen" "Auto"
+
+
+{-| Label for the High graphics quality tier.
+-}
+qualityHighLabel : Language -> String
+qualityHighLabel lang =
+    pick lang "Korkea" "High"
+
+
+{-| Label for the Balanced graphics quality tier.
+-}
+qualityBalancedLabel : Language -> String
+qualityBalancedLabel lang =
+    pick lang "Tasapainoinen" "Balanced"
+
+
+{-| Label for the Low graphics quality tier.
+-}
+qualityLowLabel : Language -> String
+qualityLowLabel lang =
+    pick lang "Kevyt" "Low"
+
+
+{-| Combined status text for the active graphics quality mode (plus the active
+tier in parentheses when `auto` is selected).
+-}
+qualityStatusLabel : Language -> String -> String -> String
+qualityStatusLabel lang modeLabel activeTierLabel =
+    if modeLabel == qualityAutoLabel lang then
+        qualityModeLabel lang ++ ": " ++ modeLabel ++ " (" ++ activeTierLabel ++ ")"
+
+    else
+        qualityModeLabel lang ++ ": " ++ modeLabel

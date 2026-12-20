@@ -1,10 +1,17 @@
 module Sails.Quality exposing
     ( FrameMonitor
+    , QualityMode
     , Settings
+    , antialiasEnabled
     , fromString
     , initMonitor
     , initialTier
+    , isAdaptive
+    , modeFromString
+    , modeToString
+    , nextMode
     , recordFrame
+    , resolveTier
     , settings
     , stepDown
     , toString
@@ -20,6 +27,12 @@ per-tier ocean, prop, stud, and wake distance budgets consumed by
 -}
 
 import Game.Quality as Shared exposing (QualityTier(..))
+
+
+{-| Re-exported player-selectable graphics quality preference (`Auto` or `Fixed`).
+-}
+type alias QualityMode =
+    Shared.QualityMode
 
 
 {-| Per-tier rendering budgets consumed by `OceanShader`, `Render`, and `Sail`.
@@ -61,6 +74,54 @@ fromString =
 stepDown : QualityTier -> QualityTier
 stepDown =
     Shared.stepDown
+
+
+{-| Serialise a quality mode for ports and `localStorage`.
+-}
+modeToString : Shared.QualityMode -> String
+modeToString =
+    Shared.modeToString
+
+
+{-| Parse a quality mode from JS boot flags or `localStorage`.
+-}
+modeFromString : String -> Maybe Shared.QualityMode
+modeFromString =
+    Shared.modeFromString
+
+
+{-| Cycle through quality modes in settings: `Auto -> High -> Balanced -> Low -> Auto`.
+-}
+nextMode : Shared.QualityMode -> Shared.QualityMode
+nextMode =
+    Shared.nextMode
+
+
+{-| True when adaptive scaling and proactive step-downs are active.
+-}
+isAdaptive : Shared.QualityMode -> Bool
+isAdaptive =
+    Shared.isAdaptive
+
+
+{-| Resolve active tier from crash safe-mode, player mode, mobile viewport, and detected tier.
+-}
+resolveTier :
+    { safeMode : Bool
+    , isMobile : Bool
+    , mode : Shared.QualityMode
+    , autoTier : Maybe QualityTier
+    }
+    -> QualityTier
+resolveTier =
+    Shared.resolveTier
+
+
+{-| Whether WebGL antialiasing (MSAA) should be requested for the tier and render scale.
+-}
+antialiasEnabled : QualityTier -> Float -> Bool
+antialiasEnabled =
+    Shared.antialiasEnabled
 
 
 {-| Choose the starting quality tier from crash safe-mode, mobile viewport,

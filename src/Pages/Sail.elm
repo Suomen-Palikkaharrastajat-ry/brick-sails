@@ -28,6 +28,7 @@ module Pages.Sail exposing
     , setMusicMuted
     , setPvpShooting
     , setQuality
+    , setQualityMode
     , setSafeMode
     , setShareBase
     , setUnsinkableHull
@@ -99,7 +100,7 @@ import Game.GraphicsLoss as GraphicsLoss exposing (Graphics)
 import Game.Multiplayer as Multiplayer exposing (Role(..), RoomState, RoomStatus(..))
 import Game.MultiplayerUI as MultiplayerUI
 import Game.Ports as GamePorts
-import Game.Quality exposing (QualityTier(..))
+import Game.Quality exposing (QualityMode(..), QualityTier(..))
 import Game.XboxHints as XboxHints exposing (Button(..))
 import Html exposing (Html, button, div, span, text)
 import Html.Attributes as Attr
@@ -280,6 +281,7 @@ type alias SailModel =
     , tradeOpen : Bool
     , tradeCursor : Int
     , builtPlots : Dict String BuiltPlot
+    , qualityMode : QualityMode
     , quality : QualityTier
     , frameMonitor : Quality.FrameMonitor
     , fourthFraming : Bool
@@ -725,6 +727,7 @@ initSailWith cachedIslands language boat baseCourse audioMuted maybeMulti tilt w
     , tradeOpen = False
     , tradeCursor = 0
     , builtPlots = Dict.empty
+    , qualityMode = Auto
     , quality =
         Quality.initialTier
             { safeMode = False
@@ -946,22 +949,44 @@ setQuality tier model =
     }
 
 
+{-| Apply the player's graphics quality mode (`Auto` or `Fixed`) and resolved
+tier, resetting the frame guard ceiling and hitch monitor.
+-}
+setQualityMode : QualityMode -> QualityTier -> SailModel -> SailModel
+setQualityMode mode tier model =
+    let
+        ceiling =
+            (Quality.settings tier).renderScaleCeiling
+    in
+    { model
+        | qualityMode = mode
+        , quality = tier
+        , frameGuard = FrameGuard.limit ceiling FrameGuard.init
+        , frameMonitor = Quality.initMonitor
+    }
+
+
 {-| Step graphics quality down one tier (e.g. from JS heap/mesh pressure or
-frame hitches) and notify `main.js` if the tier changed.
+frame hitches) and notify `main.js` if the tier changed. No-op when a fixed
+quality mode is selected.
 -}
 stepDownQuality : SailModel -> ( SailModel, Cmd msg )
 stepDownQuality model =
-    let
-        nextTier =
-            Quality.stepDown model.quality
-    in
-    if nextTier /= model.quality then
-        ( setQuality nextTier model
-        , GamePorts.qualityTierChanged (Quality.toString nextTier)
-        )
+    if not (Quality.isAdaptive model.qualityMode) then
+        ( model, Cmd.none )
 
     else
-        ( model, Cmd.none )
+        let
+            nextTier =
+                Quality.stepDown model.quality
+        in
+        if nextTier /= model.quality then
+            ( setQuality nextTier model
+            , GamePorts.qualityTierChanged (Quality.toString nextTier)
+            )
+
+        else
+            ( model, Cmd.none )
 
 
 {-| The music's mute, handed in from the page (`Main`, saved per viewer). It
@@ -2049,24 +2074,29 @@ updateVoyage msg model =
 
             else
                 let
-                    nextGuard =
-                        FrameGuard.record dtMs model.frameGuard
-
-                    renderScale =
-                        toFloat (FrameGuard.scaled nextGuard 1000) / 1000
-
-                    ( nextMonitor, shouldStepDown ) =
-                        Quality.recordFrame dtMs renderScale model.frameMonitor
-
-                    nextModel0 =
-                        { model | frameGuard = nextGuard, frameMonitor = nextMonitor }
-
                     ( nextModel, qualityCmd ) =
-                        if shouldStepDown then
-                            stepDownQuality nextModel0
+                        if Quality.isAdaptive model.qualityMode then
+                            let
+                                nextGuard =
+                                    FrameGuard.record dtMs model.frameGuard
+
+                                renderScale =
+                                    toFloat (FrameGuard.scaled nextGuard 1000) / 1000
+
+                                ( nextMonitor, shouldStepDown ) =
+                                    Quality.recordFrame dtMs renderScale model.frameMonitor
+
+                                nextModel0 =
+                                    { model | frameGuard = nextGuard, frameMonitor = nextMonitor }
+                            in
+                            if shouldStepDown then
+                                stepDownQuality nextModel0
+
+                            else
+                                ( nextModel0, Cmd.none )
 
                         else
-                            ( nextModel0, Cmd.none )
+                            ( model, Cmd.none )
 
                     ( tickedModel, tickCmd ) =
                         tick (clamp 0.001 0.05 (dtMs / 1000)) nextModel
@@ -2080,7 +2110,7 @@ updateVoyage msg model =
                         |> releaseControls
 
                 ( lostModel, qualityCmd ) =
-                    if lostModel0.quality /= Low then
+                    if Quality.isAdaptive model.qualityMode && lostModel0.quality /= Low then
                         ( setQuality Low lostModel0, GamePorts.qualityTierChanged (Quality.toString Low) )
 
                     else

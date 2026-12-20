@@ -7,7 +7,13 @@ import { initVoyageFlag } from './voyage-flag.js'
 import { initWebglRelease } from './vendor/packages/brick-frame-viewport/runtime/webgl-release.js'
 import { installBufferCache } from './vendor/packages/brick-frame-viewport/runtime/webgl-buffer-cache.js'
 import { initCrashGuard } from './vendor/packages/brick-frame-game/runtime/crash-guard.js'
-import { bufferCacheOptionsFor, detectInitialQuality, initQualityMonitor } from './vendor/packages/brick-frame-game/runtime/quality-monitor.js'
+import {
+  bufferCacheOptionsFor,
+  clearLegacyQualityTier,
+  detectInitialQuality,
+  initQualityMonitor,
+  readQualityMode,
+} from './vendor/packages/brick-frame-game/runtime/quality-monitor.js'
 import { createVoyageSnapshotStore } from './vendor/packages/brick-frame-game/runtime/snapshot-store.js'
 import { setupBuilderShare } from './vendor/packages/brick-frame-game/runtime/builder-share.js'
 import { initFocusTrap } from './vendor/packages/brick-frame-game/runtime/focus-trap.js'
@@ -32,7 +38,10 @@ const crashGuard = await initCrashGuard({
   logPrefix: '[brick-sails]',
 })
 const safeMode = crashGuard.safeMode
-const initialQuality = detectInitialQuality({ storageKey: 'palikkakehys.sails.qualityTier', safeMode })
+const QUALITY_MODE_STORAGE_KEY = 'palikkakehys.sails.qualityMode'
+clearLegacyQualityTier({ storageKey: 'palikkakehys.sails.qualityTier' })
+const initialQualityMode = readQualityMode({ storageKey: QUALITY_MODE_STORAGE_KEY })
+const initialQuality = detectInitialQuality({ modeStorageKey: QUALITY_MODE_STORAGE_KEY, safeMode })
 const notice = createNotice()
 
 // Phones play in landscape. On the first touch, ask for fullscreen and lock the
@@ -106,8 +115,9 @@ const { ports, qrScanner } = bootGame({
 // so a load after the browser killed the tab mid-voyage is logged once.
 initVoyageFlag(ports)
 initQualityMonitor(ports, {
-  storageKey: 'palikkakehys.sails.qualityTier',
+  modeStorageKey: QUALITY_MODE_STORAGE_KEY,
   safeMode,
+  initialMode: initialQualityMode,
   initialTier: initialQuality,
   onLowMemory: (low) => audioEngine?.setLowMemory?.(low),
 })
