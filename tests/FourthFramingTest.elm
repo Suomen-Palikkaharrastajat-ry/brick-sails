@@ -21,6 +21,7 @@ fourth) in Brick Sails:
 
 import Dict
 import Expect
+import Game.Quality exposing (QualityMode(..), QualityTier(..))
 import Html exposing (Html)
 import Html.Attributes as Attr
 import I18n exposing (Language(..))
@@ -88,6 +89,8 @@ shipyardViewOf m =
         , dynamicSplit = m.dynamicSplit
         , unsinkableHull = m.unsinkableHull
         , freeBuilding = m.freeBuilding
+        , qualityMode = m.qualityMode
+        , effectiveQuality = Balanced
         , musicMuted = m.musicMuted
         , isFullscreen = m.isFullscreen
         , xboxConnected = False
@@ -120,6 +123,7 @@ shipyardViewOf m =
             , onToggleDynamicSplit = ToggleDynamicSplit
             , onToggleUnsinkableHull = ToggleUnsinkableHull
             , onToggleFreeBuilding = ToggleFreeBuilding
+            , onCycleQualityMode = CycleQualityMode
             , onToggleMusic = ToggleMusic
             , onToggleFullscreen = ToggleFullscreen
             }

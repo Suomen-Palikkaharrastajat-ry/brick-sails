@@ -77,7 +77,7 @@ import Game.MapParams as MapParams exposing (Biome, MapParams, Pick(..), Season,
 import Game.Multiplayer as Multiplayer
 import Game.PartLoading as PartLoading
 import Game.Ports as GamePorts
-import Game.Quality exposing (QualityTier(..))
+import Game.Quality exposing (QualityMode(..), QualityTier(..))
 import Html exposing (Html, div)
 import Html.Attributes as Attr
 import Http
@@ -196,6 +196,7 @@ type alias Model =
     , draft : Maybe ( Editor.Base, Document )
     , awaitingLastBuild : Bool
     , safeMode : Bool
+    , qualityMode : QualityMode
     , quality : Maybe QualityTier
     , -- The voyage snapshot the browser kept before a crash (`main.js`). It is
       -- not resumed by itself: the next start of the same course resumes it
@@ -269,6 +270,8 @@ type Msg
     | PlotHistoryLoaded String
     | SafeModeChanged Bool
     | QualityLoaded String
+    | QualityModeLoaded String
+    | CycleQualityMode
     | QualityStepDown String
     | VoyageSnapshotFound String
     | NoOp
@@ -361,6 +364,7 @@ init flags =
             -- for its last build.
             , awaitingLastBuild = not hasPayload && not (String.contains "room=" flags.initialHash)
             , safeMode = False
+            , qualityMode = Auto
             , quality = Nothing
             , pendingSnapshot = Nothing
             , voyageSavedAt = Nothing
@@ -526,6 +530,16 @@ quietConnection connection =
     { connection | change = Multiplayer.NoChange, changeName = "" }
 
 
+effectiveQuality : Model -> QualityTier
+effectiveQuality model =
+    Quality.resolveTier
+        { safeMode = model.safeMode
+        , isMobile = model.tilt.available || model.viewportWidth <= 900
+        , mode = model.qualityMode
+        , autoTier = model.quality
+        }
+
+
 newSail : Maybe Multiplayer.RoomState -> Model -> Sail.SailModel
 newSail room model =
     let
@@ -552,12 +566,15 @@ newSail room model =
             else
                 identity
     in
-    case ( model.safeMode, model.quality ) of
-        ( False, Just tier ) ->
-            Sail.setQuality tier sail0
+    let
+        tier =
+            effectiveQuality model
+    in
+    if model.safeMode then
+        sail0
 
-        _ ->
-            sail0
+    else
+        Sail.setQualityMode model.qualityMode tier sail0
 
 
 silenceAudio : Cmd msg
@@ -978,33 +995,45 @@ update msg model =
             ( loaded, saveCmd )
 
         SafeModeChanged on ->
-            ( { model
-                | safeMode = on
-                , quality =
-                    if on then
-                        Just Low
+            let
+                nextModel =
+                    { model | safeMode = on }
 
-                    else
-                        model.quality
-                , sailModel = Maybe.map (Sail.setSafeMode on) model.sailModel
+                tier =
+                    effectiveQuality nextModel
+            in
+            ( { nextModel
+                | sailModel = Maybe.map (Sail.setSafeMode on >> Sail.setQualityMode nextModel.qualityMode tier) model.sailModel
               }
             , Cmd.none
             )
 
         QualityLoaded raw ->
-            case Quality.fromString raw of
-                Just tier ->
-                    let
-                        effectiveTier =
-                            if model.safeMode then
-                                Low
+            let
+                nextModel =
+                    { model | quality = Quality.fromString raw }
 
-                            else
-                                tier
+                tier =
+                    effectiveQuality nextModel
+            in
+            ( { nextModel
+                | sailModel = Maybe.map (Sail.setQuality tier) model.sailModel
+              }
+            , Cmd.none
+            )
+
+        QualityModeLoaded raw ->
+            case Quality.modeFromString raw of
+                Just mode ->
+                    let
+                        nextModel =
+                            { model | qualityMode = mode }
+
+                        tier =
+                            effectiveQuality nextModel
                     in
-                    ( { model
-                        | quality = Just effectiveTier
-                        , sailModel = Maybe.map (Sail.setQuality effectiveTier) model.sailModel
+                    ( { nextModel
+                        | sailModel = Maybe.map (Sail.setQualityMode mode tier) model.sailModel
                       }
                     , Cmd.none
                     )
@@ -1012,35 +1041,59 @@ update msg model =
                 Nothing ->
                     ( model, Cmd.none )
 
+        CycleQualityMode ->
+            let
+                nextMode =
+                    Quality.nextMode model.qualityMode
+
+                nextModel =
+                    { model | qualityMode = nextMode }
+
+                tier =
+                    effectiveQuality nextModel
+            in
+            ( { nextModel
+                | sailModel = Maybe.map (Sail.setQualityMode nextMode tier) model.sailModel
+              }
+            , Cmd.batch
+                [ GamePorts.setQualityMode (Quality.modeToString nextMode)
+                , GamePorts.qualityTierChanged (Quality.toString tier)
+                ]
+            )
+
         QualityStepDown _ ->
-            case model.sailModel of
-                Just sModel ->
-                    let
-                        ( nextSail, cmd ) =
-                            Sail.stepDownQuality sModel
-                    in
-                    ( { model
-                        | quality = Just nextSail.quality
-                        , sailModel = Just nextSail
-                      }
-                    , cmd
-                    )
+            if not (Quality.isAdaptive model.qualityMode) then
+                ( model, Cmd.none )
 
-                Nothing ->
-                    let
-                        currentTier =
-                            Maybe.withDefault High model.quality
-
-                        nextTier =
-                            Quality.stepDown currentTier
-                    in
-                    if nextTier /= currentTier then
-                        ( { model | quality = Just nextTier }
-                        , GamePorts.qualityTierChanged (Quality.toString nextTier)
+            else
+                case model.sailModel of
+                    Just sModel ->
+                        let
+                            ( nextSail, cmd ) =
+                                Sail.stepDownQuality sModel
+                        in
+                        ( { model
+                            | quality = Just nextSail.quality
+                            , sailModel = Just nextSail
+                          }
+                        , cmd
                         )
 
-                    else
-                        ( model, Cmd.none )
+                    Nothing ->
+                        let
+                            currentTier =
+                                effectiveQuality model
+
+                            nextTier =
+                                Quality.stepDown currentTier
+                        in
+                        if nextTier /= currentTier then
+                            ( { model | quality = Just nextTier }
+                            , GamePorts.qualityTierChanged (Quality.toString nextTier)
+                            )
+
+                        else
+                            ( model, Cmd.none )
 
         VoyageSnapshotFound json ->
             case VoyageSnapshot.fromJsonString json of
@@ -1842,6 +1895,7 @@ handleGamepadUpdate raw model =
                                    , Shipyard.FocusDynamicSplit
                                    , Shipyard.FocusUnsinkableHull
                                    , Shipyard.FocusFreeBuilding
+                                   , Shipyard.FocusQualityMode
                                    , Shipyard.FocusMusic
                                    ]
                                 ++ (if xbox1 then
@@ -1945,6 +1999,9 @@ handleGamepadUpdate raw model =
 
                                 Shipyard.FocusFreeBuilding ->
                                     update ToggleFreeBuilding m1
+
+                                Shipyard.FocusQualityMode ->
+                                    update CycleQualityMode m1
 
                                 Shipyard.FocusMusic ->
                                     update ToggleMusic m1
@@ -2908,6 +2965,7 @@ subscriptions model =
         , Ports.musicMutedLoaded MusicMutedLoaded
         , Ports.safeModeChanged SafeModeChanged
         , GamePorts.qualityLoaded QualityLoaded
+        , GamePorts.qualityModeLoaded QualityModeLoaded
         , GamePorts.qualityStepDown QualityStepDown
         , Ports.voyageSnapshotFound VoyageSnapshotFound
         , Ports.savedGameLoaded SavedGameLoaded
@@ -3028,6 +3086,8 @@ view model =
                 , dynamicSplit = model.dynamicSplit
                 , unsinkableHull = model.unsinkableHull
                 , freeBuilding = model.freeBuilding
+                , qualityMode = model.qualityMode
+                , effectiveQuality = effectiveQuality model
                 , musicMuted = model.musicMuted
                 , isFullscreen = model.isFullscreen
                 , xboxConnected = Gamepad.isConnected model.gamepad
@@ -3060,6 +3120,7 @@ view model =
                     , onToggleDynamicSplit = ToggleDynamicSplit
                     , onToggleUnsinkableHull = ToggleUnsinkableHull
                     , onToggleFreeBuilding = ToggleFreeBuilding
+                    , onCycleQualityMode = CycleQualityMode
                     , onToggleMusic = ToggleMusic
                     , onToggleFullscreen = ToggleFullscreen
                     }

@@ -394,7 +394,7 @@ renderWorld canvasAttributes cam scene width height =
                 ++ boltEntities ctx scene.weather
                 ++ rainEntities ctx scene.time scene.weather
     in
-    canvasWith ((Quality.settings ctx.quality).edgeShader && scene.renderScale >= 1.0) canvasAttributes width height entities
+    canvasWith (Quality.antialiasEnabled ctx.quality scene.renderScale) canvasAttributes width height entities
 
 
 {-| Size of a boat as drawn (metres): its longer side, at its drawn scale.
