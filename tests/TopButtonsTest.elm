@@ -188,11 +188,11 @@ suite =
             , test "the help lists the land party's buttons" <|
                 \_ ->
                     helpPart "help-land-party"
-                        |> Query.has [ Selector.text "At anchor beside an island: press L or Land party to send the crew ashore, or Return to ship to return" ]
+                        |> Query.has [ Selector.text "At anchor beside an island: press L or Land party to send the crew ashore, or L / Return to ship to return" ]
             , test "the Finnish help quotes the land party's button labels" <|
                 \_ ->
                     T.landPartyHelp Fi
-                        |> Expect.equal "Ankkurissa saaren vieressä: L tai ”Maihinnousu” vie miehistön maihin ja ”Takaisin laivaan” palauttaa sen laivaan"
+                        |> Expect.equal "Ankkurissa saaren vieressä: L tai ”Maihinnousu” vie miehistön maihin, ja L tai ”Takaisin laivaan” palauttaa sen laivaan"
             , test "the help lists the walk keys ashore" <|
                 \_ ->
                     helpPart "help-walk-keys"

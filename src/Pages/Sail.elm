@@ -1896,7 +1896,7 @@ pausedWhileLost msg =
             True
 
         KeyDown key ->
-            not (List.member key [ "KeyH", "Slash", "KeyM", "Escape" ])
+            not (List.member key [ "KeyH", "Slash", "QuestionMark", "KeyM", "Escape" ])
 
         Tick _ ->
             False
@@ -2804,6 +2804,9 @@ updateVoyage msg model =
                         "Slash" ->
                             update ToggleHelp model
 
+                        "QuestionMark" ->
+                            update ToggleHelp model
+
                         "Space" ->
                             update DropAnchor model
 
@@ -2854,7 +2857,11 @@ updateVoyage msg model =
                             update ToggleMusic model
 
                         "KeyL" ->
-                            update LandParty model
+                            if isAshore model then
+                                update ReturnToShip model
+
+                            else
+                                update LandParty model
 
                         "KeyT" ->
                             if model.tradeOpen then
@@ -2996,6 +3003,9 @@ updateVoyage msg model =
                                     update P2OpenTrade model
 
                             -- Shared meta keys
+                            "QuestionMark" ->
+                                update ToggleHelp model
+
                             "KeyH" ->
                                 update ToggleHelp model
 
@@ -5829,17 +5839,21 @@ with global shortcuts.
 -}
 keyDownDecoder : Decode.Decoder SailMsg
 keyDownDecoder =
-    Decode.map2 Tuple.pair
+    Decode.map3 (\code key tagName -> ( code, key, tagName ))
         (Decode.field "code" Decode.string)
+        (Decode.oneOf [ Decode.field "key" Decode.string, Decode.succeed "" ])
         (Decode.oneOf [ Decode.at [ "target", "tagName" ] Decode.string, Decode.succeed "" ])
         |> Decode.andThen
-            (\( code, tagName ) ->
+            (\( code, key, tagName ) ->
                 let
                     interactive =
                         List.member (String.toUpper tagName) [ "BUTTON", "A", "INPUT", "TEXTAREA", "SELECT" ]
                 in
                 if interactive && (code == "Enter" || code == "Space") then
                     Decode.fail "interactive target"
+
+                else if key == "?" then
+                    Decode.succeed (KeyDown "QuestionMark")
 
                 else
                     Decode.succeed (KeyDown code)

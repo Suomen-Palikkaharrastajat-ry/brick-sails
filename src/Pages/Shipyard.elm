@@ -1589,7 +1589,7 @@ viewHelpModal : Language -> Bool -> Bool -> msg -> Html msg
 viewHelpModal language xboxConnected isOpen onClose =
     if isOpen then
         div
-            [ Attr.class "fixed inset-0 z-50 flex items-center justify-center p-4"
+            [ Attr.class "fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4"
             ]
             [ div
                 [ Attr.class "absolute inset-0 bg-black/75"
@@ -1599,7 +1599,7 @@ viewHelpModal language xboxConnected isOpen onClose =
                 ]
                 []
             , div
-                [ Attr.class "relative max-w-sm w-full max-h-full overflow-y-auto bg-slate-900/95 border border-white/15 rounded-3xl p-6 shadow-2xl text-white flex flex-col gap-4 focus:outline-none"
+                [ Attr.class "relative max-w-xl w-full max-h-full overflow-y-auto bg-slate-900/95 border border-white/15 rounded-3xl p-4 sm:p-6 shadow-2xl text-white flex flex-col gap-3 sm:gap-4 focus:outline-none"
                 , Attr.attribute "data-testid" "shipyard-help-panel"
                 , Attr.attribute "role" "dialog"
                 , Attr.attribute "aria-modal" "true"
@@ -1625,6 +1625,8 @@ viewHelpModal language xboxConnected isOpen onClose =
                 , helpRow FeatherIcons.map "text-amber-300" "shipyard-help-map" (T.shipyardMapHelp language)
                 , helpRow FeatherIcons.users "text-emerald-300" "shipyard-help-multiplayer" (T.shipyardMultiplayerHelp language)
                 , helpRow FeatherIcons.compass "text-sky-300" "shipyard-help-continue" (T.shipyardContinueHelp language)
+                , helpRow FeatherIcons.sliders "text-violet-300" "shipyard-help-controls" (T.shipyardControlsHelp language)
+                , helpRow FeatherIcons.shield "text-sky-400" "shipyard-help-privacy" (T.shipyardPrivacyHelp language)
                 ]
             ]
 

@@ -52,7 +52,7 @@ import Html exposing (Html, button, div, span, text)
 import Html.Attributes as Attr
 import Html.Events as Events
 import Html.Lazy
-import I18n exposing (Language)
+import I18n exposing (Language(..))
 import Json.Decode as Decode
 import QRCode
 import Sails.Hull as Hull exposing (Hull)
@@ -946,21 +946,28 @@ viewHelpModal xboxConnected language isMobile isOpen onClose =
 
                 else
                     [ div [ Attr.class "grid grid-cols-2 gap-3 text-sm font-semibold" ]
-                        [ div [ Attr.class "flex items-center justify-between p-3 rounded-2xl bg-white/5 border border-white/10" ]
-                            [ XboxHints.smallHintOrIcon xboxConnected BtnLS (span [ Attr.class "px-2 py-1 rounded-lg bg-white/15 font-mono text-xs font-bold" ] [ text "A / D" ])
-                            , FeatherIcons.navigation |> FeatherIcons.withSize 20 |> FeatherIcons.toHtml (SA.class "text-sky-300" :: iconLabel (T.steerLabel language True ++ " / " ++ T.steerLabel language False))
+                        [ div [ Attr.class "flex items-center justify-between gap-2 p-3 rounded-2xl bg-white/5 border border-white/10" ]
+                            [ XboxHints.smallHintOrIcon xboxConnected BtnLS (span [ Attr.class "px-2 py-1 rounded-lg bg-white/15 font-mono text-xs font-bold" ] [ text "A / D · ← / →" ])
+                            , FeatherIcons.navigation |> FeatherIcons.withSize 20 |> FeatherIcons.toHtml (SA.class "text-sky-300 shrink-0" :: iconLabel (T.steerLabel language True ++ " / " ++ T.steerLabel language False))
                             ]
-                        , div [ Attr.class "flex items-center justify-between p-3 rounded-2xl bg-white/5 border border-white/10" ]
-                            [ XboxHints.smallHintOrIcon xboxConnected BtnLB (span [ Attr.class "px-2 py-1 rounded-lg bg-white/15 font-mono text-xs font-bold" ] [ text "Q / E" ])
-                            , FeatherIcons.wind |> FeatherIcons.withSize 20 |> FeatherIcons.toHtml (SA.class "text-sky-300" :: iconLabel (T.sailStatusLabel language))
+                        , div [ Attr.class "flex items-center justify-between gap-2 p-3 rounded-2xl bg-white/5 border border-white/10" ]
+                            [ if xboxConnected then
+                                div [ Attr.class "flex items-center gap-1" ]
+                                    [ XboxHints.smallHintOrIcon True BtnLB (text "")
+                                    , XboxHints.smallHintOrIcon True BtnRB (text "")
+                                    ]
+
+                              else
+                                span [ Attr.class "px-2 py-1 rounded-lg bg-white/15 font-mono text-xs font-bold" ] [ text "Q / E · W / S" ]
+                            , FeatherIcons.wind |> FeatherIcons.withSize 20 |> FeatherIcons.toHtml (SA.class "text-sky-300 shrink-0" :: iconLabel (T.sailStatusLabel language))
                             ]
-                        , div [ Attr.class "flex items-center justify-between p-3 rounded-2xl bg-white/5 border border-white/10" ]
-                            [ XboxHints.smallHintOrIcon xboxConnected BtnB (span [ Attr.class "px-2 py-1 rounded-lg bg-white/15 font-mono text-xs font-bold" ] [ text "Space" ])
-                            , FeatherIcons.anchor |> FeatherIcons.withSize 20 |> FeatherIcons.toHtml (SA.class "text-amber-300" :: iconLabel (T.dropAnchor language ++ " / " ++ T.weighAnchor language))
+                        , div [ Attr.class "flex items-center justify-between gap-2 p-3 rounded-2xl bg-white/5 border border-white/10" ]
+                            [ XboxHints.smallHintOrIcon xboxConnected BtnB (span [ Attr.class "px-2 py-1 rounded-lg bg-white/15 font-mono text-xs font-bold" ] [ text "Space / B" ])
+                            , FeatherIcons.anchor |> FeatherIcons.withSize 20 |> FeatherIcons.toHtml (SA.class "text-amber-300 shrink-0" :: iconLabel (T.dropAnchor language ++ " / " ++ T.weighAnchor language))
                             ]
-                        , div [ Attr.class "flex items-center justify-between p-3 rounded-2xl bg-white/5 border border-white/10" ]
+                        , div [ Attr.class "flex items-center justify-between gap-2 p-3 rounded-2xl bg-white/5 border border-white/10" ]
                             [ XboxHints.smallHintOrIcon xboxConnected BtnRT (span [ Attr.class "px-2 py-1 rounded-lg bg-white/15 font-mono text-xs font-bold" ] [ text (T.cannonKeyBadge language) ])
-                            , FeatherIcons.crosshair |> FeatherIcons.withSize 20 |> FeatherIcons.toHtml (SA.class "text-red-400" :: iconLabel (T.fireTitle language))
+                            , FeatherIcons.crosshair |> FeatherIcons.withSize 20 |> FeatherIcons.toHtml (SA.class "text-red-400 shrink-0" :: iconLabel (T.fireTitle language))
                             ]
                         ]
                     , div
@@ -982,19 +989,20 @@ viewHelpModal xboxConnected language isMobile isOpen onClose =
                         , span [] [ text (T.tiltSailHelp language) ]
                         ]
                     , div
-                        [ Attr.class "flex items-center justify-between text-xs text-slate-300 bg-white/5 p-3 rounded-xl border border-white/10"
+                        [ Attr.class "flex items-center gap-2 text-xs text-slate-300 bg-white/5 p-3 rounded-xl border border-white/10"
                         , Attr.attribute "data-testid" "help-tilt-steer"
                         ]
-                        [ div
-                            [ Attr.class "flex items-center gap-2"
-                            , Attr.attribute "role" "img"
-                            , Attr.attribute "aria-label" (T.tiltToSteerLabel language)
-                            , Attr.title (T.tiltToSteerLabel language)
+                        [ FeatherIcons.anchor |> FeatherIcons.withSize 18 |> FeatherIcons.toHtml [ SA.class "text-amber-300 shrink-0", Attr.attribute "aria-hidden" "true" ]
+                        , span []
+                            [ text
+                                (case language of
+                                    Fi ->
+                                        "Ankkuri: napauta ankkurinappia. Tykit: napauta tykkinappia tai laivan tykkiä. Maissa: pidä ”Kävele”-nappia pohjassa."
+
+                                    En ->
+                                        "Anchor: tap the anchor button. Cannons: tap the fire button or a cannon on the ship. Ashore: hold the Walk button."
+                                )
                             ]
-                            [ FeatherIcons.smartphone |> FeatherIcons.withSize 18 |> FeatherIcons.toHtml [ SA.class "text-sky-300", Attr.attribute "aria-hidden" "true" ]
-                            , FeatherIcons.rotateCw |> FeatherIcons.withSize 16 |> FeatherIcons.toHtml [ SA.class "text-slate-400", Attr.attribute "aria-hidden" "true" ]
-                            ]
-                        , FeatherIcons.anchor |> FeatherIcons.withSize 18 |> FeatherIcons.toHtml (SA.class "text-amber-300" :: iconLabel (T.tapAnchorToMoorLabel language))
                         ]
                     ]
 
@@ -1016,7 +1024,7 @@ viewHelpModal xboxConnected language isMobile isOpen onClose =
                     ]
         in
         div
-            [ Attr.class "absolute inset-0 z-50 flex items-center justify-center pointer-events-auto p-4"
+            [ Attr.class "absolute inset-0 z-50 flex items-center justify-center pointer-events-auto p-2 sm:p-4"
             ]
             [ div
                 [ Attr.class "absolute inset-0 bg-black/75"
@@ -1026,7 +1034,7 @@ viewHelpModal xboxConnected language isMobile isOpen onClose =
                 ]
                 []
             , div
-                [ Attr.class "relative max-w-sm w-full max-h-full overflow-y-auto bg-slate-900/95 border border-white/15 rounded-3xl p-6 shadow-2xl text-white flex flex-col gap-5 focus:outline-none"
+                [ Attr.class "relative max-w-xl w-full max-h-full overflow-y-auto bg-slate-900/95 border border-white/15 rounded-3xl p-4 sm:p-6 shadow-2xl text-white flex flex-col gap-3 sm:gap-4 focus:outline-none"
                 , Attr.attribute "data-testid" "help-panel"
                 , Attr.id helpDialogId
                 , Attr.attribute "role" "dialog"
@@ -1058,21 +1066,60 @@ viewHelpModal xboxConnected language isMobile isOpen onClose =
                             , Attr.attribute "data-testid" "help-land-party"
                             ]
                             [ XboxHints.smallHintOrIcon xboxConnected BtnY (FeatherIcons.cornerDownLeft |> FeatherIcons.withSize 18 |> FeatherIcons.toHtml [ SA.class "text-amber-300 shrink-0", Attr.attribute "aria-hidden" "true" ])
-                            , span [] [ text (T.landPartyHelp language) ]
+                            , span []
+                                [ text
+                                    (if isMobile then
+                                        case language of
+                                            Fi ->
+                                                "Ankkurissa saaren vieressä: napauta ”" ++ T.landPartyButton language ++ "” / ”" ++ T.returnToShipButton language ++ "”"
+
+                                            En ->
+                                                "At anchor beside an island: tap " ++ T.landPartyButton language ++ " / " ++ T.returnToShipButton language
+
+                                     else
+                                        T.landPartyHelp language
+                                    )
+                                ]
                             ]
                        , div
                             [ Attr.class "flex items-center gap-2 text-xs text-slate-300 bg-white/5 p-3 rounded-xl border border-white/10"
                             , Attr.attribute "data-testid" "help-harbour-trade"
                             ]
                             [ XboxHints.smallHintOrIcon xboxConnected BtnA (FeatherIcons.shoppingBag |> FeatherIcons.withSize 18 |> FeatherIcons.toHtml [ SA.class "text-emerald-300 shrink-0", Attr.attribute "aria-hidden" "true" ])
-                            , span [] [ text (T.harbourTradeHelp language) ]
+                            , span []
+                                [ text
+                                    (if isMobile then
+                                        case language of
+                                            Fi ->
+                                                "Satamassa ankkurissa: napauta ”Käy kauppaa”, ”OK” vahvistaa ehdotetun kaupan"
+
+                                            En ->
+                                                "Anchored at a harbour: tap Trade to open the market, OK for the suggested trade"
+
+                                     else
+                                        T.harbourTradeHelp language
+                                    )
+                                ]
                             ]
                        , div
                             [ Attr.class "flex items-center gap-2 text-xs text-slate-300 bg-white/5 p-3 rounded-xl border border-white/10"
                             , Attr.attribute "data-testid" "help-plot-build"
                             ]
                             [ XboxHints.smallHintOrIcon xboxConnected BtnA (FeatherIcons.home |> FeatherIcons.withSize 18 |> FeatherIcons.toHtml [ SA.class "text-amber-300 shrink-0", Attr.attribute "aria-hidden" "true" ])
-                            , span [] [ text (T.plotBuildHelp language) ]
+                            , span []
+                                [ text
+                                    (if isMobile then
+                                        case language of
+                                            Fi ->
+                                                "Maissa tontilla: kävele tontin luo ja napauta ”Rakenna” (1 kolikko = 1 palikka)"
+
+                                            En ->
+                                                "Ashore at a plot: walk to the plot and tap Build (1 coin = 1 brick)"
+
+                                     else
+                                        T.plotBuildHelp language
+                                    )
+                                ]
                             ]
                        , div
                             [ Attr.class "flex items-center gap-2 text-xs text-slate-300 bg-white/5 p-3 rounded-xl border border-white/10"
