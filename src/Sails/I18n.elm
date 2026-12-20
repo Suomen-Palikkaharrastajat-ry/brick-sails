@@ -167,9 +167,11 @@ module Sails.I18n exposing
     , shipwrecked
     , shipwreckedText
     , shipyardContinueHelp
+    , shipyardControlsHelp
     , shipyardHelpTitle
     , shipyardMapHelp
     , shipyardMultiplayerHelp
+    , shipyardPrivacyHelp
     , shipyardShipsHelp
     , slotLabel
     , slotOpen
@@ -766,14 +768,14 @@ landPartyHint lang =
         "Send the crew ashore to dig up the island's treasure X"
 
 
-{-| The help modal's line on the land party's buttons (there are no keys for
-them): "Land party" at anchor beside an island, "Return to ship" ashore.
+{-| The help modal's line on the land party's buttons and keys: "Land party"
+at anchor beside an island, "Return to ship" ashore.
 -}
 landPartyHelp : Language -> String
 landPartyHelp lang =
     pick lang
-        ("Ankkurissa saaren vieressä: L tai ”" ++ landPartyButton lang ++ "” vie miehistön maihin ja ”" ++ returnToShipButton lang ++ "” palauttaa sen laivaan")
-        ("At anchor beside an island: press L or " ++ landPartyButton lang ++ " to send the crew ashore, or " ++ returnToShipButton lang ++ " to return")
+        ("Ankkurissa saaren vieressä: L tai ”" ++ landPartyButton lang ++ "” vie miehistön maihin, ja L tai ”" ++ returnToShipButton lang ++ "” palauttaa sen laivaan")
+        ("At anchor beside an island: press L or " ++ landPartyButton lang ++ " to send the crew ashore, or L / " ++ returnToShipButton lang ++ " to return")
 
 
 {-| The button that calls the land party back on board.
@@ -2090,13 +2092,13 @@ plotBuildHelp lang =
         "Ashore at a plot: walk to the plot and press P to build (1 coin = 1 brick)"
 
 
-{-| Sailing HUD help row on desktop audio, restart, help, and close keys.
+{-| Sailing HUD help row on desktop audio, restart, help, close and 2P keys.
 -}
 extraKeysHelp : Language -> String
 extraKeysHelp lang =
     pick lang
-        "Muut näppäimet: M äänet, N musiikki, R uusi matka, ? / H ohje, Esc sulje"
-        "More keys: M sound, N music, R restart, ? / H help, Esc close"
+        "Muut näppäimet: M äänet, N musiikki, R uusi matka, ? / H ohje, Esc sulje. 2P (P2): nuolet, ,/. purjeet, oikea Shift ankkuri, Enter tykit, / maihinnousu, ' kauppa"
+        "More keys: M sound, N music, R restart, ? / H help, Esc close. 2P (P2): Arrows, ,/. sails, Right Shift anchor, Enter cannons, / land party, ' trade"
 
 
 {-| Sailing HUD help row describing Xbox / standard gamepad controls.
@@ -2104,8 +2106,8 @@ extraKeysHelp lang =
 gamepadHelp : Language -> String
 gamepadHelp lang =
     pick lang
-        "Peliohjain (Xbox): vasen sauva ohjaa/kävelee, ylös/alas tai LB/RB purjeet, RT/X tykit, B ankkuri, A satama/kauppa, Y maihinnousu"
-        "Controller (Xbox): Left stick steer/walk, up/down or LB/RB sails, RT/X cannons, B anchor, A dock/trade, Y land/board"
+        "Peliohjain (Xbox): vasen sauva ohjaa/kävelee, ylös/alas tai LB/RB purjeet, RT/X tykit, B ankkuri, A satama/kauppa tai maissa tontti, Y maihinnousu, Start/View ohje (View ankkurissa: telakalle)"
+        "Controller (Xbox): Left stick steer/walk, up/down or LB/RB sails, RT/X cannons, B anchor, A dock/trade or plot ashore, Y land/board, Start/View help (View anchored: shipyard)"
 
 
 {-| Sailing HUD help row on mobile forward/backward tilt to raise/lower sails.
@@ -2113,8 +2115,8 @@ gamepadHelp lang =
 tiltSailHelp : Language -> String
 tiltSailHelp lang =
     pick lang
-        "Puhelimella: kallista eteen tai taakse nostaaksesi ja laskeaksesi purjeita"
-        "On mobile: tilt forward or back to raise and lower sails"
+        "Puhelimella: kallista eteen tai taakse nostaaksesi ja laskeaksesi purjeita; kallista sivulle tai käytä ohjausnappeja kääntymiseen"
+        "On mobile: tilt forward or back to raise and lower sails; tilt sideways or use steer buttons to turn"
 
 
 {-| Title of the Shipyard help modal.
@@ -2142,13 +2144,13 @@ shipyardMapHelp lang =
         "Change the map seed, biome, season, weather and difficulty."
 
 
-{-| Shipyard help row on multiplayer room sharing.
+{-| Shipyard help row on local 2P split-screen and multiplayer room sharing.
 -}
 shipyardMultiplayerHelp : Language -> String
 shipyardMultiplayerHelp lang =
     pick lang
-        "Jaa huonekoodi tai QR-koodi purjehtiaksesi yhdessä muiden kanssa."
-        "Share a room code or QR link to sail together with friends."
+        "Pelaa yksin, kaksin jaetulla ruudulla (2P) tai jaa huonekoodi / QR-koodi verkkopeliin."
+        "Play solo, 2-player local split screen (2P), or share a room code / QR link to sail online."
 
 
 {-| Shipyard help row on continuing a saved voyage.
@@ -2158,6 +2160,24 @@ shipyardContinueHelp lang =
     pick lang
         "Jatka tallennettua merimatkaa tai aloita uusi purjehdus."
         "Continue your saved voyage or set sail on a new one."
+
+
+{-| Shipyard help row summarizing Xbox controller bindings on the shipyard screen.
+-}
+shipyardControlsHelp : Language -> String
+shipyardControlsHelp lang =
+    pick lang
+        "Peliohjain (Xbox): D-Pad/LS selaa, A valitse, X muokkaa laivaa, LB/RB P1/P2, View mykistä, B purjehtimaan, Start ohje."
+        "Controller (Xbox): D-Pad/LS navigate, A select, X edit ship, LB/RB P1/P2, View mute, B focus Sail, Start help."
+
+
+{-| Shipyard help row explaining local storage, link sharing and WebRTC signaling privacy.
+-}
+shipyardPrivacyHelp : Language -> String
+shipyardPrivacyHelp lang =
+    pick lang
+        "Tietosuoja: Yksinpeli ja tallennukset pysyvät omalla laitteellasi, ja jakolinkit pakkaavat laivan osoitteen #-osaan. Verkkohuoneissa Cloudflaren välityspalvelin välittää vain salatun vertaisyhteyden (WebRTC, tarvittaessa salattu TURN) muodostuksen — mitään ei tallenneta palvelimelle, ja huone tyhjenee kun pelaajat poistuvat (tai 15 min kuluttua ilman isäntää)."
+        "Privacy: Local play and saves stay on your device, and share links pack ships into the URL # fragment. Online rooms use Cloudflare signaling only for encrypted peer-to-peer WebRTC setup (and encrypted TURN if needed) — nothing is stored on the server, and rooms clear on leave (or after 15 min without a host)."
 
 
 {-| Title of the Builder help modal.
@@ -2176,22 +2196,22 @@ buildShipModeHelp lang =
         "Ship mode: start from a hull and add a mast, sail and cannons to set sail."
 
 
-{-| Builder help row for `PlotMode` (`1 coin = 1 brick`, 6×6 foundation, bounds).
+{-| Builder help row for `PlotMode` (`1 coin = 1 brick`, 4×4 or 6×6 foundation, bounds).
 -}
 buildPlotModeHelp : Language -> String
 buildPlotModeHelp lang =
     pick lang
-        "Tonttitila: 1 kolikko = 1 palikka. Rakenna lukitun 6×6-perustan päälle rajoissa (enintään 6×6×24)."
-        "Plot mode: 1 coin = 1 brick. Build on the locked 6×6 foundation within the 6×6×24 height and footprint bounds."
+        "Tonttitila: 1 kolikko = 1 palikka (vapaassa rakennuksessa ilmaiset). Rakenna lukitun 4×4- tai 6×6-perustan päälle (enintään 24 levyä korkea)."
+        "Plot mode: 1 coin = 1 brick (free in free-building mode). Build on the locked 4×4 or 6×6 stud foundation (up to 24 plates high)."
 
 
-{-| Builder help row on touch/mouse camera and brick movement controls.
+{-| Builder help row on touch/mouse camera, brick movement and keyboard controls.
 -}
 buildControlsHelp : Language -> String
 buildControlsHelp lang =
     pick lang
-        "Vedä palikkaa siirtääksesi, tyhjää tilaa panoroidaksesi, kahta sormea pyörittääksesi."
-        "Drag a brick to move, empty space to pan, two fingers or right drag to orbit."
+        "Vedä palikkaa siirtääksesi, tyhjää tilaa panoroidaksesi, kahta sormea tai oikeaa painiketta kierrätäksesi, nipistä/rullaa zoomaa, kaksoisnapauta siirtotilaa varten. Näppäimet: Ctrl+Z/Y kumoa/uudelleen, Ctrl+C/X/V/D/A, WASD/QE, nuolet, Delete/Backspace, Esc."
+        "Drag a brick to move, empty space to pan, two fingers or right drag to orbit, pinch/wheel to zoom, double-tap for Move Mode. Keys: Ctrl+Z/Y undo/redo, Ctrl+C/X/V/D/A, WASD/QE, Arrows, Delete/Backspace, Esc."
 
 
 {-| Builder help row on Xbox / standard gamepad controls.
@@ -2199,8 +2219,8 @@ buildControlsHelp lang =
 buildGamepadHelp : Language -> String
 buildGamepadHelp lang =
     pick lang
-        "Peliohjain (Xbox): RS kamera, R3 sovita/lukko, LT/RT zoom tai nosta/laske, LS siirrä tai selaa palikoita & ryhmiä, D-Pad osa & väri, A lisää, B poista valinta, X poista/tee uudelleen, Y käännä (+suunta: 4-suuntakääntö) tai valitse viimeisin, View kopioi/kumoa, L3 askel, LB/RB välilehdet, Start ohje"
-        "Controller (Xbox): RS orbit, R3 fit/lock, LT/RT zoom or raise/lower, LS nudge or cycle bricks & categories, D-Pad part & colour, A add, B deselect, X delete/redo, Y turn (+dir: 4-way turn/tip) or reselect, View duplicate/undo, L3 step, LB/RB tabs, Start help"
+        "Peliohjain (Xbox): RS kamera, R3 sovita/lukko, LT/RT zoom tai laske/nosta, LS siirrä tai selaa palikoita & ryhmiä, D-Pad osa & väri, A lisää, B poista valinta, X poista/tee uudelleen, Y käännä (+suunta: 4-suuntakääntö) tai valitse viimeisin, View kopioi/kumoa, L3 askel, LB/RB välilehdet, Start ohje"
+        "Controller (Xbox): RS orbit, R3 fit/lock, LT/RT zoom or lower/raise, LS nudge or cycle bricks & categories, D-Pad part & colour, A add, B deselect, X delete/redo, Y turn (+dir: 4-way turn/tip) or reselect, View duplicate/undo, L3 step, LB/RB tabs, Start help"
 
 
 {-| Solo 1-player mode toggle label.

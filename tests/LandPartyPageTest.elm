@@ -275,6 +275,23 @@ suite =
                     ( List.length m.cannonballs, m.cannonCooldown ) |> Expect.equal ( 0, 0 )
             , test "the sails do not change" <|
                 \_ -> (apply [ RaiseSail, RaiseSail, LowerSail ] ashore).sailLevel |> Expect.equal ashore.sailLevel
+            , test "KeyL starts returning to the ship in 1P mode" <|
+                \_ ->
+                    let
+                        m =
+                            apply [ KeyDown "KeyL" ] onFoot
+                    in
+                    Maybe.map .stage (shoreOf m) |> Expect.equal (Just Returning)
+            , test "QuestionMark toggles help" <|
+                \_ ->
+                    let
+                        opened =
+                            apply [ KeyDown "QuestionMark" ] ashore
+
+                        closed =
+                            apply [ KeyDown "QuestionMark" ] opened
+                    in
+                    ( opened.showHelp, closed.showHelp ) |> Expect.equal ( True, False )
             , test "back aboard the anchor can be weighed again" <|
                 \_ -> (apply [ DropAnchor ] backAboard).anchored |> Expect.equal False
             ]
