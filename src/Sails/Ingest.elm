@@ -38,8 +38,7 @@ map part is left out before a build is decoded (`hashWithoutMap`).
 
 -}
 
-import Base64
-import Flate
+import Game.BuildLoad as BuildLoad
 import Game.MapParams as MapParams exposing (MapParams)
 import LDraw.Connectivity as Connectivity
 import LDraw.Document as Document exposing (Document, Placement)
@@ -190,12 +189,8 @@ decodeSharedShip payload =
 is shared in with other players.
 -}
 encodeShipLink : Document -> String
-encodeShipLink doc =
-    HashPayload.encode { mode = HashPayload.FreeBuilding, document = doc, kit = Nothing }
-        |> Flate.deflate
-        |> Base64.fromBytes
-        |> Maybe.map (\b64 -> "#b/" ++ HashPayload.standardToBase64Url b64)
-        |> Maybe.withDefault ""
+encodeShipLink =
+    BuildLoad.encodeDocumentLink
 
 
 {-| The map a link names with `map=<code>`, if it names a valid one.
@@ -243,24 +238,13 @@ encodeMapHash map maybeDoc =
 
 
 isRawLdrText : String -> Bool
-isRawLdrText input =
-    String.lines input
-        |> List.any
-            (\line ->
-                let
-                    t =
-                        String.trim line
-                in
-                String.startsWith "1 " t || String.startsWith "0 FILE" t || String.startsWith "0 Name:" t
-            )
+isRawLdrText =
+    BuildLoad.isRawLdrText
 
 
 decodeBase64Payload : String -> Maybe Document
 decodeBase64Payload b64 =
-    Base64.toBytes (HashPayload.base64UrlToStandard b64)
-        |> Maybe.andThen Flate.inflate
-        |> Maybe.andThen HashPayload.decode
-        |> Maybe.map .document
+    BuildLoad.decodeBase64Payload b64 |> Maybe.map .document
 
 
 modelTitle : Document -> String

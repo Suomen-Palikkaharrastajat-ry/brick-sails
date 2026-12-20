@@ -1440,7 +1440,7 @@ updateModel msg model =
             stay (importPasted model.pasteText model)
 
         PasteFromClipboard ->
-            ( { model | pasteError = Nothing, notice = Nothing }, Ports.readClipboard (), Stay )
+            ( { model | pasteError = Nothing, notice = Nothing }, GamePorts.readClipboard (), Stay )
 
         ClipboardPasted raw ->
             if String.isEmpty (String.trim raw) then
@@ -1468,7 +1468,7 @@ updateModel msg model =
 
         DownloadIo ->
             ( model
-            , Ports.downloadStudioIo
+            , GamePorts.downloadStudioIo
                 { filename = "sails-" ++ model.base.id ++ ".io"
                 , ldrText = Writer.writeDocument (Core.getDocument model.studio)
                 }
@@ -2066,8 +2066,8 @@ subscriptionsEmbedded model =
         , Ports.modelThumbnailLoaded ModelPreviewLoaded
         , Browser.Events.onVisibilityChange PageVisibility
         , Time.every 30000 ClockTick
-        , Ports.clipboardRead ClipboardPasted
-        , Ports.clipboardReadFailed ClipboardFailed
+        , GamePorts.clipboardRead ClipboardPasted
+        , GamePorts.clipboardReadFailed ClipboardFailed
         , case topModal model of
             Just _ ->
                 Browser.Events.onKeyDown modalKeyDecoder
@@ -3288,16 +3288,24 @@ viewBasesDrawer model =
     div (drawerStyle (drawerHeight model 280) ++ [ Attr.attribute "data-hulls" "", Attr.attribute "data-testid" "bases-drawer" ])
         [ div [ Attr.style "display" "flex", Attr.style "flex-direction" "column", Attr.style "gap" "10px", Attr.style "height" "100%", Attr.style "overflow-y" "auto" ]
             [ div [ Attr.attribute "data-testid" "hulls-actions", Attr.style "display" "flex", Attr.style "align-items" "center", Attr.style "gap" "8px" ]
-                [ pasteField model
-                , pasteClipboardButton lang
-                , scanQrButton lang
+                [ Modal.loadBuildControls
+                    { layout = Modal.CompactBar
+                    , pasteText = model.pasteText
+                    , pasteError = model.pasteError
+                    , placeholder = T.pastePlaceholder lang
+                    , inputLabel = T.pastePlaceholder lang
+                    , submitLabel = T.openPasted lang
+                    , pasteClipboardLabel = T.pasteFromClipboard lang
+                    , scanQrLabel = T.qrScanButton lang
+                    , uploadFile = Nothing
+                    , copyLink = Nothing
+                    , hint = Nothing
+                    , onPasteTextChanged = PasteTextChanged
+                    , onSubmitPaste = SubmitPaste
+                    , onPasteFromClipboard = PasteFromClipboard
+                    , onOpenQrScanner = OpenQrScanner
+                    }
                 ]
-            , case model.pasteError of
-                Just err ->
-                    div [ Attr.attribute "data-testid" "paste-error", Attr.attribute "role" "alert", Attr.style "color" "#ef4444", Attr.style "font-size" "12px" ] [ text err ]
-
-                Nothing ->
-                    text ""
             , div [ Attr.attribute "data-hulls-section" "", Attr.attribute "data-testid" "own-builds", Attr.style "display" "flex", Attr.style "flex-direction" "column", Attr.style "gap" "10px" ]
                 [ drawerHeading (T.buildHistoryHeading lang)
                 , historyCards model
@@ -3307,61 +3315,6 @@ viewBasesDrawer model =
             , div (Attr.attribute "data-hulls-section" "" :: Attr.attribute "data-testid" "base-hulls" :: cardGridStyle)
                 (List.indexedMap renderBaseCard Editor.bases)
             ]
-        ]
-
-
-{-| The hulls drawer's field for a pasted build link or LDraw text (a small
-text area, as LDraw text has many lines) and its Open button.
--}
-pasteField : Model -> Html Msg
-pasteField model =
-    let
-        lang =
-            model.language
-    in
-    div [ Attr.style "display" "flex", Attr.style "gap" "6px", Attr.style "flex" "1", Attr.style "min-width" "0" ]
-        [ textarea
-            [ Attr.attribute "data-testid" "paste-input"
-            , Attr.placeholder (T.pastePlaceholder lang)
-            , Attr.attribute "aria-label" (T.pastePlaceholder lang)
-            , Attr.attribute "autocapitalize" "none"
-            , Attr.attribute "spellcheck" "false"
-            , Attr.value model.pasteText
-            , onInput PasteTextChanged
-            , Attr.rows 1
-            , Attr.style "flex" "1"
-            , Attr.style "min-width" "0"
-            , Attr.style "height" "40px"
-            , Attr.style "box-sizing" "border-box"
-            , Attr.style "padding" "10px 8px"
-            , Attr.style "border-radius" "8px"
-            , Attr.style "background" "rgba(15, 23, 42, 0.8)"
-            , Attr.style "border" "1px solid rgba(148, 163, 184, 0.3)"
-            , Attr.style "color" Brand.legoWhite
-            , Attr.style "font-family" "monospace"
-            , Attr.style "font-size" "12px"
-            , Attr.style "resize" "none"
-            , Attr.style "user-select" "text"
-            , Attr.style "-webkit-user-select" "text"
-            ]
-            []
-        , button
-            [ Attr.type_ "button"
-            , onClick SubmitPaste
-            , Attr.attribute "data-testid" "paste-open"
-            , Attr.style "padding" "0 14px"
-            , Attr.style "height" "40px"
-            , Attr.style "flex-shrink" "0"
-            , Attr.style "border-radius" "8px"
-            , Attr.style "background" Brand.legoYellow
-            , Attr.style "color" Brand.legoBlack
-            , Attr.style "font-weight" "800"
-            , Attr.style "font-size" "13px"
-            , Attr.style "cursor" "pointer"
-            , Attr.style "border" "none"
-            , Attr.style "touch-action" "manipulation"
-            ]
-            [ text (T.openPasted lang) ]
         ]
 
 
@@ -4534,60 +4487,6 @@ viewReviewDrawer model =
                 text ""
             ]
         ]
-
-
-{-| The hulls drawer's button that opens a build (a link or LDraw text) from
-the clipboard (`PasteFromClipboard`), placed before the camera button.
--}
-pasteClipboardButton : Language -> Html Msg
-pasteClipboardButton lang =
-    button
-        [ Attr.type_ "button"
-        , onClick PasteFromClipboard
-        , Attr.attribute "data-testid" "paste-clipboard"
-        , Attr.attribute "aria-label" (T.pasteFromClipboard lang)
-        , Attr.title (T.pasteFromClipboard lang)
-        , Attr.style "width" "40px"
-        , Attr.style "height" "40px"
-        , Attr.style "flex-shrink" "0"
-        , Attr.style "display" "flex"
-        , Attr.style "align-items" "center"
-        , Attr.style "justify-content" "center"
-        , Attr.style "border-radius" "8px"
-        , Attr.style "background" "rgba(15, 23, 42, 0.8)"
-        , Attr.style "color" Brand.legoWhite
-        , Attr.style "cursor" "pointer"
-        , Attr.style "border" "1px solid rgba(148, 163, 184, 0.3)"
-        , Attr.style "touch-action" "manipulation"
-        ]
-        [ FeatherIcons.clipboard |> FeatherIcons.withSize 18 |> FeatherIcons.toHtml [] ]
-
-
-{-| The hulls drawer's button that opens the camera to scan a build shared
-from another device.
--}
-scanQrButton : Language -> Html Msg
-scanQrButton lang =
-    button
-        [ Attr.type_ "button"
-        , onClick OpenQrScanner
-        , Attr.attribute "data-testid" "scan-qr"
-        , Attr.attribute "aria-label" (T.qrScanButton lang)
-        , Attr.title (T.qrScanButton lang)
-        , Attr.style "width" "40px"
-        , Attr.style "height" "40px"
-        , Attr.style "flex-shrink" "0"
-        , Attr.style "display" "flex"
-        , Attr.style "align-items" "center"
-        , Attr.style "justify-content" "center"
-        , Attr.style "border-radius" "8px"
-        , Attr.style "background" "rgba(15, 23, 42, 0.8)"
-        , Attr.style "color" Brand.legoWhite
-        , Attr.style "cursor" "pointer"
-        , Attr.style "border" "1px solid rgba(148, 163, 184, 0.3)"
-        , Attr.style "touch-action" "manipulation"
-        ]
-        [ FeatherIcons.camera |> FeatherIcons.withSize 18 |> FeatherIcons.toHtml [] ]
 
 
 {-| The remove (x) button of a saved build's card.

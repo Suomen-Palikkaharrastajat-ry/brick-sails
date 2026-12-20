@@ -1,16 +1,12 @@
 port module Ports exposing
     ( buildHistoryLoaded
     , clearVoyageSnapshot
-    , clipboardRead
-    , clipboardReadFailed
     , deleteSavedGame
     , difficultyLoaded
-    , downloadStudioIo
     , modelThumbnailLoaded
     , musicMutedLoaded
     , playSfx
     , plotHistoryLoaded
-    , readClipboard
     , requestModelThumbnails
     , requestThumbnails
     , safeModeChanged
@@ -118,31 +114,6 @@ empty string when there is none or storage is blocked; `Main` then keeps
 `Sails.Difficulty.default`).
 -}
 port difficultyLoaded : (String -> msg) -> Sub msg
-
-
-{-| Read the text on the clipboard (`navigator.clipboard.readText` in
-`main.js`), for the ship editor's paste button. The answer comes back as
-`clipboardRead` or `clipboardReadFailed`.
--}
-port readClipboard : () -> Cmd msg
-
-
-{-| The text read from the clipboard.
--}
-port clipboardRead : (String -> msg) -> Sub msg
-
-
-{-| The clipboard could not be read: `"denied"` (the browser or the player
-refused the permission), `"unsupported"` (no clipboard API) or `"failed"`.
--}
-port clipboardReadFailed : (String -> msg) -> Sub msg
-
-
-{-| Download the build as a BrickLink Studio `.io` archive: `main.js` zips the
-LDraw text as its `model.ldr` (as Brick Play does) and hands the browser the
-file.
--}
-port downloadStudioIo : { filename : String, ldrText : String } -> Cmd msg
 
 
 {-| A voyage started (`True`) or ended normally (`False`): `main.js` keeps a
