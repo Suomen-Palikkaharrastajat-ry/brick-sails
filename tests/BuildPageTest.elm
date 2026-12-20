@@ -154,6 +154,161 @@ paletteTests =
                                 Expect.equal False (opened |> step ToggleHelp |> step CloseModal).helpOpen
                             ]
                             ()
+                , test "toolbar exposes tip-forward, duplicate, paste, and tidy-up even on narrow phones" <|
+                    \_ ->
+                        let
+                            narrow =
+                                openSized 360 740 base
+
+                            withBrick =
+                                step (AddPart "3001.dat") narrow
+
+                            plotFoundationSelected =
+                                openPlot 360 740
+                                    |> (\m ->
+                                            let
+                                                fid =
+                                                    Document.mainPlacements (Build.document m)
+                                                        |> List.map .id
+                                                        |> List.head
+                                                        |> Maybe.withDefault -1
+                                            in
+                                            step (StudioMsg (Core.SelectOnly fid)) m
+                                       )
+
+                            narrowHtml =
+                                Query.fromHtml (Build.view withBrick)
+
+                            attr k v =
+                                Selector.attribute (Html.Attributes.attribute k v)
+                        in
+                        Expect.all
+                            [ \_ ->
+                                narrowHtml
+                                    |> Query.find [ attr "data-testid" "tip-forward-button" ]
+                                    |> Event.simulate Event.click
+                                    |> Event.expect (Turn Shortcuts.TipForward)
+                            , \_ ->
+                                narrowHtml
+                                    |> Query.find [ attr "data-testid" "modelling-toolbar" ]
+                                    |> Query.has
+                                        [ attr "aria-label" "Duplicate"
+                                        , attr "aria-label" "Paste"
+                                        , attr "data-testid" "tidy-up-button"
+                                        ]
+                            , \_ ->
+                                Query.fromHtml (Build.view plotFoundationSelected)
+                                    |> Query.find [ attr "data-testid" "tip-forward-button" ]
+                                    |> Query.has [ Selector.disabled True ]
+                            ]
+                            ()
+                , test "dock stacks colours above parts on narrow portrait phones and stays inline on landscape/desktop" <|
+                    \_ ->
+                        let
+                            layoutOf w h =
+                                openSized w h base
+                                    |> Build.view
+                                    |> Query.fromHtml
+                                    |> Query.find [ Selector.attribute (Html.Attributes.attribute "data-testid" "palette-row") ]
+
+                            hasLayout expected =
+                                Query.has [ Selector.attribute (Html.Attributes.attribute "data-layout" expected) ]
+                        in
+                        Expect.all
+                            [ \_ -> layoutOf 390 844 |> hasLayout "stacked"
+                            , \_ -> layoutOf 844 390 |> hasLayout "inline"
+                            , \_ -> layoutOf 1024 768 |> hasLayout "inline"
+                            ]
+                            ()
+                , test "camera globe toggle opens and closes the overlay" <|
+                    \_ ->
+                        let
+                            closedView =
+                                Query.fromHtml (Build.view opened)
+
+                            toggled =
+                                step ToggleCameraGlobe opened
+
+                            openView =
+                                Query.fromHtml (Build.view toggled)
+
+                            attr k v =
+                                Selector.attribute (Html.Attributes.attribute k v)
+                        in
+                        Expect.all
+                            [ \_ ->
+                                closedView
+                                    |> Query.find [ attr "data-testid" "camera-globe-toggle" ]
+                                    |> Event.simulate Event.click
+                                    |> Event.expect ToggleCameraGlobe
+                            , \_ ->
+                                closedView
+                                    |> Query.hasNot [ attr "data-testid" "camera-globe-overlay" ]
+                            , \_ ->
+                                openView
+                                    |> Query.find [ attr "data-testid" "camera-globe-overlay" ]
+                                    |> Query.find [ attr "data-testid" "camera-globe-close" ]
+                                    |> Event.simulate Event.click
+                                    |> Event.expect ToggleCameraGlobe
+                            ]
+                            ()
+                , test "narrow move mode keeps undo, redo, step toggle and done visible and adjusts canvas height" <|
+                    \_ ->
+                        let
+                            narrow =
+                                openSized 360 740 base |> step (AddPart "3001.dat")
+
+                            inMove =
+                                step OpenMoveMode narrow
+
+                            canvasHeightOf m =
+                                m.studio.viewport.height
+
+                            attr k v =
+                                Selector.attribute (Html.Attributes.attribute k v)
+                        in
+                        Expect.all
+                            [ \_ ->
+                                Query.fromHtml (Build.view inMove)
+                                    |> Query.find [ attr "data-testid" "movement-toolbar" ]
+                                    |> Query.has
+                                        [ attr "aria-label" "Undo"
+                                        , attr "aria-label" "Redo"
+                                        , attr "aria-label" "Move step"
+                                        , attr "aria-label" "Done"
+                                        ]
+                            , \_ ->
+                                Expect.lessThan (canvasHeightOf narrow) (canvasHeightOf inMove)
+                            ]
+                            ()
+                , test "TidyUp preserves locked starter hull and plot foundation matrices" <|
+                    \_ ->
+                        let
+                            withBrickOnShip =
+                                step (AddPart "3001.dat") opened
+
+                            tidiedShip =
+                                step TidyUp withBrickOnShip
+
+                            plotStart =
+                                openPlot 1024 768
+
+                            withBrickOnPlot =
+                                step (AddPart "3001.dat") plotStart
+
+                            foundationMatrices m =
+                                Document.mainPlacements (Build.document m)
+                                    |> List.filter Editor.isFoundation
+                                    |> List.map (\p -> Debug.toString p.matrix)
+
+                            tidiedPlot =
+                                step TidyUp withBrickOnPlot
+                        in
+                        Expect.all
+                            [ \_ -> Expect.equal True (Editor.baseIntact base (Build.document tidiedShip))
+                            , \_ -> Expect.equal (foundationMatrices withBrickOnPlot) (foundationMatrices tidiedPlot)
+                            ]
+                            ()
                 ]
 
         [] ->
@@ -162,16 +317,41 @@ paletteTests =
 
 open : Base -> Build.Model
 open base =
+    openSized 390 844 base
+
+
+openSized : Int -> Int -> Base -> Build.Model
+openSized width height base =
     Build.init
         { ldrawBase = ""
         , ldrawFallbackBase = ""
         , supportsPointerEvents = True
         , language = I18n.En
-        , width = 390
-        , height = 844
+        , width = width
+        , height = height
         }
         base
         base.document
+        |> Tuple.first
+
+
+openPlot : Int -> Int -> Build.Model
+openPlot width height =
+    Build.initPlot
+        { ldrawBase = ""
+        , ldrawFallbackBase = ""
+        , supportsPointerEvents = True
+        , language = I18n.En
+        , width = width
+        , height = height
+        }
+        { plotId = "test-plot"
+        , budgetCoins = 20
+        , existingBricks = 0
+        , footprintStuds = ( 6, 6 )
+        , maxHeightPlates = 24
+        }
+        Nothing
         |> Tuple.first
 
 
