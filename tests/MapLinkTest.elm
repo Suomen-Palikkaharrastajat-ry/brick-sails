@@ -6,6 +6,7 @@ module MapLinkTest exposing (suite)
 import Expect
 import Game.MapParams as MapParams
 import LDraw.Document as Document
+import Main
 import Sails.Archipelago as Archipelago
 import Sails.Boats as Boats
 import Sails.Ingest as Ingest
@@ -60,5 +61,33 @@ suite =
                             Archipelago.courseFor (Archipelago.generate boreal) 0
                     in
                     Expect.equal ( boreal, "g1:boreal-winter-snow-48213" ) ( course.map, course.id )
+            , test "isBuildRoute detects #build and #build&b/ hashes" <|
+                \_ ->
+                    Expect.equal [ True, True, True, False ]
+                        (List.map Ingest.isBuildRoute
+                            [ "#build"
+                            , "#build&b/abc123"
+                            , "#map=boreal-winter-snow-48213&shipyard-build"
+                            , "#map=boreal-winter-snow-48213&b/abc123"
+                            ]
+                        )
+            , test "Main.init opens the ship builder directly on #build" <|
+                \_ ->
+                    let
+                        ( model, _ ) =
+                            Main.init
+                                { savedAudioMuted = False
+                                , savedLeaderboardJson = "[]"
+                                , ldrawBase = ""
+                                , ldrawFallbackBase = ""
+                                , initialHash = "#build"
+                                , predecodedInitialBytes = Nothing
+                                , language = "fi"
+                                , supportsPointerEvents = True
+                                , baseUrl = "https://ohoi.palikkaharrastajat.fi/"
+                                , reducedMotion = False
+                                }
+                    in
+                    Expect.equal True (model.builder /= Nothing)
             ]
         ]

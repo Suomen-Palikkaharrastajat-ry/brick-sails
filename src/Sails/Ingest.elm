@@ -9,6 +9,7 @@ module Sails.Ingest exposing
     , hashWithoutMap
     , ingestDocument
     , ingestFromPlacements
+    , isBuildRoute
     , isCannonPart
     , isMastPart
     , isSailPart
@@ -78,6 +79,23 @@ hasShipPayload raw =
     (HashPayload.parseDirectBase64 raw /= Nothing)
         || String.startsWith "model=" fragment
         || String.contains "&model=" fragment
+
+
+{-| Whether a URL hash asks to open directly into the ship builder (`#build` or `#build&b/...`).
+-}
+isBuildRoute : String -> Bool
+isBuildRoute raw =
+    HashPayload.extractFragment (String.trim raw)
+        |> String.split "&"
+        |> List.any
+            (\seg ->
+                let
+                    clean : String
+                    clean =
+                        String.toLower (String.trim seg)
+                in
+                clean == "build" || clean == "shipyard-build"
+            )
 
 
 {-| Decode a build from bytes already inflated by JS (if any) or from a URL,

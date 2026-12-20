@@ -360,9 +360,8 @@ init flags =
             , linkedShip = Nothing
             , draft = Nothing
 
-            -- A room link is not a build: the page is joining a room, not waiting
-            -- for its last build.
-            , awaitingLastBuild = not hasPayload && not (String.contains "room=" flags.initialHash)
+            -- A room link or direct builder link is not waiting for the last build.
+            , awaitingLastBuild = not hasPayload && not isBuild && not (String.contains "room=" flags.initialHash)
             , safeMode = False
             , qualityMode = Auto
             , quality = Nothing
@@ -372,14 +371,50 @@ init flags =
             , connection = Multiplayer.emptyConnection
             }
 
+        isBuild =
+            Ingest.isBuildRoute flags.initialHash
+
         hasPayload =
             flags.predecodedInitialBytes /= Nothing || Ingest.hasShipPayload flags.initialHash
+
+        ( loadedModel, loadedCmd ) =
+            if hasPayload then
+                loadShip flags.predecodedInitialBytes flags.initialHash base
+
+            else
+                useFirstShip base
     in
-    if hasPayload then
-        loadShip flags.predecodedInitialBytes flags.initialHash base
+    if isBuild then
+        let
+            fallbackBase =
+                case Editor.firstShip of
+                    Just ( firstBase, _ ) ->
+                        Just firstBase
+
+                    Nothing ->
+                        List.head Editor.bases
+        in
+        case fallbackBase of
+            Just defaultBase ->
+                let
+                    doc =
+                        Dict.get loadedModel.boat.name loadedModel.documents
+                            |> Maybe.withDefault defaultBase.document
+
+                    baseToUse =
+                        Editor.baseOf doc
+                            |> Maybe.withDefault defaultBase
+
+                    ( builtModel, buildCmd ) =
+                        openBuilder baseToUse doc loadedModel
+                in
+                ( builtModel, Cmd.batch [ loadedCmd, buildCmd ] )
+
+            Nothing ->
+                ( loadedModel, loadedCmd )
 
     else
-        useFirstShip base
+        ( loadedModel, loadedCmd )
 
 
 {-| Start a new player on `Editor.firstShip` (a rigged starter hull) as "Your
@@ -2282,7 +2317,16 @@ applyBuilderOutcome nextBuild buildCmd outcome model =
                         case next.loadError of
                             Nothing ->
                                 ( refreshDraft { next | builder = Nothing, linkedShip = Nothing }
-                                , Cmd.batch [ cmd, Cmd.map BuildMsg buildCmd, GamePorts.setUrlHash (Ingest.encodeMapHash next.course.map (Just doc)) ]
+                                , Cmd.batch
+                                    [ cmd
+                                    , Cmd.map BuildMsg buildCmd
+                                    , GamePorts.setUrlHash (Ingest.encodeMapHash next.course.map (Just doc))
+                                    , GamePorts.carryBuildToClub
+                                        { game = "sails"
+                                        , hash = Ingest.encodeShipLink doc
+                                        , title = hullName model.language nextBuild.base
+                                        }
+                                    ]
                                 )
 
                             Just _ ->
