@@ -92,12 +92,17 @@ import DesignTokens.Colors as Brand
 import Dict exposing (Dict)
 import FeatherIcons
 import Game.BuildHistory as BuildHistory exposing (History)
+import Game.BuilderCamera as BuilderCamera
+import Game.BuilderDock as SharedBuilderDock
+import Game.BuilderHealth as BuilderHealth
+import Game.BuilderLayout as BuilderLayout
 import Game.BuilderPad as BuilderPad exposing (GamepadRepeat, RepeatDir(..), RepeatSource(..))
+import Game.BuilderToolbar as BuilderToolbar
 import Game.DropPlacement as DropPlacement
 import Game.Gamepad as Gamepad
 import Game.Modal as Modal
 import Game.ModelPreview as ModelPreview
-import Game.MoveMode as MoveMode exposing (StepSize(..))
+import Game.MoveMode as MoveMode
 import Game.PartLoading as PartLoading
 import Game.Ports as GamePorts
 import Game.QrShare as SharedQr
@@ -130,7 +135,9 @@ import Sails.ShipMesh as ShipMesh
 import Set exposing (Set)
 import Studio.Colours as Colours
 import Studio.Core as Core
+import Studio.Health as Health
 import Studio.Shortcuts as StudioShortcuts exposing (TurnDirection(..))
+import Studio.Step as Step exposing (StepSize(..))
 import Task
 import Time
 import UI.PartCard as PartCard
@@ -233,16 +240,11 @@ type alias Model =
     , dockResolver : ResolverConfig
     , dockParts : PartCache
     , dockScene : Maybe Scene
-    , history : History
-    , clock : Int
-    , session : Maybe Int
-    , lastSession : Int
-    , revision : Int
-    , savedCode : String
-    , previews : Dict String String
+    , historySession : BuildHistory.Session
     , shareQr : Maybe ( String, SharedQr.QrCode )
     , shareCopied : Bool
     , shareBase : String
+    , cameraGlobe : BuilderCamera.State
     , moveMode : Maybe (Set Int)
     , stepSize : StepSize
     , lastTap : Maybe MoveMode.LastTap
@@ -254,19 +256,14 @@ type alias Model =
     , freeBuilding : Bool
     , lastSelectedIds : Set Int
     , gamepadRepeat : Maybe GamepadRepeat
-    , yButtonState : YButtonState
+    , yButtonState : BuilderPad.YButtonState
     }
 
 
-type YButtonState
-    = YIdle
-    | YHeld { usedChord : Bool }
-
-
-{-| Step size of the movement mode (`Game.MoveMode.StepSize`).
+{-| Step size of the movement mode (`Studio.Step.StepSize`).
 -}
 type alias StepSize =
-    MoveMode.StepSize
+    Step.StepSize
 
 
 {-| Editor messages.
@@ -324,6 +321,14 @@ type Msg
     | TapTimed Time.Posix
     | FocusSettled
     | ToggleHelp
+    | TidyUp
+    | ToggleCameraGlobe
+    | CameraGlobePress ( Float, Float )
+    | CameraGlobeMove ( Float, Float )
+    | CameraGlobeRelease
+    | CameraGlobeZoom Float
+    | CameraGlobeZoomDone
+    | CameraGlobeReset
 
 
 {-| What the editor asks `Main` to do after an update.
@@ -426,16 +431,11 @@ initWithMode config mode base doc =
             , dockResolver = PartLoading.resolverFromFlags config
             , dockParts = Resolve.initCache
             , dockScene = Nothing
-            , history = BuildHistory.empty
-            , clock = 0
-            , session = Nothing
-            , lastSession = 0
-            , revision = 0
-            , savedCode = ""
-            , previews = Dict.empty
+            , historySession = BuildHistory.emptySession
             , shareQr = Nothing
             , shareCopied = False
             , shareBase = QrShare.defaultShareBase
+            , cameraGlobe = BuilderCamera.init
             , moveMode = Nothing
             , stepSize = Stud
             , lastTap = Nothing
@@ -447,7 +447,7 @@ initWithMode config mode base doc =
             , freeBuilding = False
             , lastSelectedIds = Set.empty
             , gamepadRepeat = Nothing
-            , yButtonState = YIdle
+            , yButtonState = BuilderPad.yIdle
             }
 
         ( sized, sizeCmd ) =
@@ -486,7 +486,7 @@ initWithMode config mode base doc =
 -}
 history : Model -> History
 history model =
-    model.history
+    model.historySession.history
 
 
 {-| Hand the editor the saved builds (opening it, or once `main.js` has read
@@ -494,7 +494,7 @@ them from localStorage).
 -}
 setHistory : History -> Model -> Model
 setHistory saved model =
-    { model | history = saved }
+    { model | historySession = BuildHistory.withHistory saved model.historySession }
 
 
 {-| Whether the editor builds a ship on a starter hull. Only ship builds are
@@ -784,6 +784,9 @@ endsPaletteTap msg =
         SetStepSize _ ->
             True
 
+        TidyUp ->
+            True
+
         _ ->
             False
 
@@ -827,12 +830,26 @@ update msg model =
             else
                 Cmd.none
     in
-    if saved.activeTab /= model.activeTab || saved.catalogOpen /= model.catalogOpen || saved.hullsOpen /= model.hullsOpen then
+    let
+        tabChanged =
+            saved.activeTab /= model.activeTab || saved.catalogOpen /= model.catalogOpen || saved.hullsOpen /= model.hullsOpen
+
+        heightChanged =
+            canvasHeight saved /= canvasHeight model
+    in
+    if tabChanged || heightChanged then
         let
             ( resized, resizeCmd ) =
                 runCore (Core.update (Core.ViewportMsg (Viewport.WindowResize saved.width (canvasHeight saved)))) saved
+
+            previewCmd =
+                if tabChanged then
+                    requestPreviews resized
+
+                else
+                    Cmd.none
         in
-        ( resized, Cmd.batch [ cmd, saveCmd, resizeCmd, requestPreviews resized, focusShareCmd ], outcome )
+        ( resized, Cmd.batch [ cmd, saveCmd, resizeCmd, previewCmd, focusShareCmd ], outcome )
 
     else
         ( saved, Cmd.batch [ cmd, saveCmd, focusShareCmd ], outcome )
@@ -852,10 +869,10 @@ scheduleAutoSave : Model -> Model -> ( Model, Cmd Msg )
 scheduleAutoSave before after =
     if Core.getDocument after.studio /= Core.getDocument before.studio then
         let
-            revision =
-                after.revision + 1
+            ( revision, historySession ) =
+                BuildHistory.markEdited after.historySession
         in
-        ( { after | revision = revision }
+        ( { after | historySession = historySession }
         , Process.sleep autoSaveDelay
             |> Task.andThen (\_ -> Time.now)
             |> Task.perform (AutoSave revision)
@@ -891,35 +908,26 @@ saveBuild model =
             doc =
                 Core.getDocument model.studio
 
-            sessionId =
-                case model.session of
-                    Just id ->
-                        id
-
-                    Nothing ->
-                        max model.clock (model.lastSession + 1)
-
             code =
                 Ingest.encodeShipLink doc
 
-            saved =
-                BuildHistory.record
+            ( changed, nextSession ) =
+                BuildHistory.recordIfChanged
                     { code = code
                     , base = model.base.id
                     , parts = List.length (Document.flattenedPlacements doc)
-                    , savedAt = model.clock
-                    , session = sessionId
+                    , now = model.historySession.clock
                     }
-                    model.history
+                    model.historySession
 
             next =
-                { model | session = Just sessionId, lastSession = max sessionId model.lastSession, savedCode = code }
+                { model | historySession = nextSession }
         in
-        if saved == model.history then
-            ( next, Cmd.none )
+        if changed then
+            ( next, persistHistory model nextSession.history )
 
         else
-            ( { next | history = saved }, persistHistory model saved )
+            ( next, Cmd.none )
 
 
 {-| Save the build and start a new session, so later edits are saved as a
@@ -927,7 +935,8 @@ new entry (and the saved one stays in the history).
 -}
 saveSnapshot : Model -> ( Model, Cmd Msg )
 saveSnapshot model =
-    saveBuild model |> Tuple.mapFirst (\m -> { m | session = Nothing })
+    saveBuild model
+        |> Tuple.mapFirst (\m -> { m | historySession = BuildHistory.beginSession m.historySession })
 
 
 {-| Store a build history in localStorage: the ships' history for the ship
@@ -957,12 +966,12 @@ previewRequests model =
              else
                 []
             )
-                |> List.filter (\b -> not (Dict.member (hullPreviewKey b) model.previews))
+                |> List.filter (\b -> not (Dict.member (hullPreviewKey b) model.historySession.previews))
                 |> List.map (\b -> ModelPreview.request (hullPreviewKey b) b.document)
 
         builds =
-            List.filter (savedHere model) (BuildHistory.entries model.history)
-                |> List.filter (\e -> not (Dict.member e.code model.previews))
+            List.filter (savedHere model) (BuildHistory.entries model.historySession.history)
+                |> List.filter (\e -> not (Dict.member e.code model.historySession.previews))
                 |> List.filterMap
                     (\e ->
                         Ingest.decodeShipInput Nothing e.code
@@ -1173,6 +1182,98 @@ updateModel msg model =
         ToggleHelp ->
             ( { model | helpOpen = not model.helpOpen }, Cmd.none, Stay )
 
+        TidyUp ->
+            let
+                fixes =
+                    tidyFixes model
+            in
+            if List.isEmpty fixes then
+                ( model, Cmd.none, Stay )
+
+            else
+                let
+                    ( next, cmd ) =
+                        runCore (Core.applyFixes fixes) model
+
+                    count =
+                        List.length fixes
+
+                    noticeText =
+                        tr model.language
+                            ("Tidied up "
+                                ++ String.fromInt count
+                                ++ (if count == 1 then
+                                        " part"
+
+                                    else
+                                        " parts"
+                                   )
+                            )
+                            ("Siistittiin "
+                                ++ String.fromInt count
+                                ++ (if count == 1 then
+                                        " osa"
+
+                                    else
+                                        " osaa"
+                                   )
+                            )
+                in
+                ( { next | notice = Just noticeText }, cmd, Stay )
+
+        ToggleCameraGlobe ->
+            ( { model | cameraGlobe = BuilderCamera.toggle model.cameraGlobe }, Cmd.none, Stay )
+
+        CameraGlobePress point ->
+            ( { model | cameraGlobe = BuilderCamera.startDrag model.studio.viewport.camera point model.cameraGlobe }, Cmd.none, Stay )
+
+        CameraGlobeMove point ->
+            let
+                ( maybeOrbit, nextGlobe ) =
+                    BuilderCamera.moveDrag point model.cameraGlobe
+
+                nextStudio =
+                    case maybeOrbit of
+                        Just ( az, el ) ->
+                            Core.orbitCamera az el 0 model.studio
+
+                        Nothing ->
+                            model.studio
+            in
+            ( { model | cameraGlobe = nextGlobe, studio = nextStudio }, Cmd.none, Stay )
+
+        CameraGlobeRelease ->
+            let
+                ( maybeOrbit, nextGlobe ) =
+                    BuilderCamera.releaseDrag model.studio.viewport.camera model.cameraGlobe
+
+                nextStudio =
+                    case maybeOrbit of
+                        Just ( az, el ) ->
+                            Core.orbitCamera az el 0 model.studio
+
+                        Nothing ->
+                            model.studio
+            in
+            ( { model | cameraGlobe = nextGlobe, studio = nextStudio }, Cmd.none, Stay )
+
+        CameraGlobeZoom level ->
+            let
+                delta =
+                    BuilderCamera.zoom model.studio.viewport.camera level
+            in
+            stay (runCore (Core.update (Core.ViewportMsg (Viewport.Wheel delta))) model)
+
+        CameraGlobeZoomDone ->
+            ( model, Cmd.none, Stay )
+
+        CameraGlobeReset ->
+            let
+                ( studio, cmd ) =
+                    Core.fitView model.studio
+            in
+            ( { model | studio = studio, cameraGlobe = BuilderCamera.reset model.cameraGlobe }, Cmd.map StudioMsg cmd, Stay )
+
         SetStepSize size ->
             if model.moveMode /= Nothing then
                 ( { model | stepSize = size, studio = Core.setFineMove (size == Bit) model.studio }, Cmd.none, Stay )
@@ -1275,8 +1376,14 @@ updateModel msg model =
 
                                     ( loaded, loadCmd ) =
                                         loadBuild base decoded.document saved
+
+                                    loadedSession =
+                                        loaded.historySession
                                 in
-                                ( { loaded | notice = Just (T.buildHistoryRestored model.language), savedCode = entry.code }
+                                ( { loaded
+                                    | notice = Just (T.buildHistoryRestored model.language)
+                                    , historySession = { loadedSession | savedCode = entry.code }
+                                  }
                                 , Cmd.batch [ saveCmd, loadCmd ]
                                 , Stay
                                 )
@@ -1284,27 +1391,27 @@ updateModel msg model =
                     Err _ ->
                         -- Cannot be read any more: drop it from the list.
                         let
-                            pruned =
-                                BuildHistory.remove entry.code model.history
+                            prunedSession =
+                                BuildHistory.pruneCode entry.code model.historySession
                         in
-                        ( { model | history = pruned }, persistHistory model pruned, Stay )
+                        ( { model | historySession = prunedSession }, persistHistory model prunedSession.history, Stay )
 
         RemoveBuild code ->
             let
-                pruned =
-                    BuildHistory.remove code model.history
+                prunedSession =
+                    BuildHistory.pruneCode code model.historySession
             in
-            ( { model | history = pruned }, persistHistory model pruned, Stay )
+            ( { model | historySession = prunedSession }, persistHistory model prunedSession.history, Stay )
 
         ClockTick now ->
-            ( { model | clock = Time.posixToMillis now }, Cmd.none, Stay )
+            ( { model | historySession = BuildHistory.setClock (Time.posixToMillis now) model.historySession }, Cmd.none, Stay )
 
         AutoSave revision now ->
             let
                 ticked =
-                    { model | clock = Time.posixToMillis now }
+                    { model | historySession = BuildHistory.setClock (Time.posixToMillis now) model.historySession }
             in
-            if revision == model.revision then
+            if revision == model.historySession.revision then
                 stay (saveBuild (refreshShareQr ticked))
 
             else
@@ -1318,7 +1425,7 @@ updateModel msg model =
             ( model, Cmd.none, Stay )
 
         ModelPreviewLoaded picture ->
-            ( { model | previews = Dict.insert picture.key picture.url model.previews }, Cmd.none, Stay )
+            ( { model | historySession = BuildHistory.mergePreviews (Dict.singleton picture.key picture.url) model.historySession }, Cmd.none, Stay )
 
         PasteTextChanged textVal ->
             ( { model | pasteText = textVal, pasteError = Nothing }, Cmd.none, Stay )
@@ -1974,12 +2081,25 @@ subscriptionsEmbedded model =
 -- ── View ─────────────────────────────────────────────────────────────────────
 
 
-{-| Height of the dock at the bottom: the modelling toolbar and the palette
-row (without the full catalog).
+{-| Extra height added to the bottom dock on narrow phones while the 2-row
+movement toolbar is open.
 -}
-dockHeight : Int
-dockHeight =
-    144
+moveToolbarExtraHeight : Model -> Int
+moveToolbarExtraHeight model =
+    if BuilderLayout.isNarrow model.width && model.moveMode /= Nothing then
+        50
+
+    else
+        0
+
+
+{-| Height of the dock at the bottom: the modelling toolbar and the palette
+row (without the full catalog), sized responsively by `Game.BuilderLayout`.
+-}
+currentDockHeight : Model -> Int
+currentDockHeight model =
+    BuilderLayout.dockHeight { width = model.width, height = model.height }
+        + moveToolbarExtraHeight model
 
 
 {-| Compact height of the full catalog drawer.
@@ -1994,7 +2114,7 @@ window, leaving a strip of the 3D view above it; phones keep the compact height.
 -}
 drawerHeight : Model -> Int -> Int
 drawerHeight model compact =
-    if model.width >= 768 then
+    if not (BuilderLayout.isTablet model.width) then
         max compact (model.height - 120)
 
     else
@@ -2007,14 +2127,14 @@ tabDrawerHeight : Model -> BuilderTab -> Int
 tabDrawerHeight model tab =
     case tab of
         BuildBricksTab ->
-            dockHeight
+            currentDockHeight model
 
         AllBricksTab ->
-            dockHeight + drawerHeight model catalogDrawerHeight
+            currentDockHeight model + drawerHeight model catalogDrawerHeight
 
         ShareTab ->
             -- A modal over the whole editor: the view keeps its size behind it.
-            dockHeight
+            currentDockHeight model
 
         _ ->
             drawerHeight model 280
@@ -2022,7 +2142,7 @@ tabDrawerHeight model tab =
 
 canvasHeight : Model -> Int
 canvasHeight model =
-    max 160 (model.height - tabDrawerHeight model model.activeTab)
+    BuilderLayout.canvasHeight model.height (tabDrawerHeight model model.activeTab)
 
 
 {-| The editor screen: the studio canvas, a top bar (matching Brick Racer) and
@@ -2090,6 +2210,24 @@ view model =
         , topBar model
         , noticeView model
         , checksView model
+        , if BuilderCamera.isOpen model.cameraGlobe then
+            BuilderCamera.viewOverlay
+                { camera = model.studio.viewport.camera
+                , lightDirection = Core.lightDirection model.studio
+                , onPress = CameraGlobePress
+                , onMove = CameraGlobeMove
+                , onRelease = CameraGlobeRelease
+                , onZoom = CameraGlobeZoom
+                , onZoomDone = CameraGlobeZoomDone
+                , onReset = CameraGlobeReset
+                , extras = []
+                , closeLabel = tr model.language "Close camera globe" "Sulje kamerapallo"
+                , onClose = ToggleCameraGlobe
+                , bottomOffset = tabDrawerHeight model model.activeTab
+                }
+
+          else
+            text ""
         , bottomPanel model
         , viewHelpModal model
         ]
@@ -2234,7 +2372,7 @@ topBar model =
         , Attr.style "flex-wrap" "wrap"
         , Attr.style "align-items" "center"
         , Attr.style "gap" "6px"
-        , Attr.style "padding" "max(8px, env(safe-area-inset-top)) max(8px, env(safe-area-inset-right)) 8px max(8px, env(safe-area-inset-left))"
+        , Attr.style "padding" BuilderLayout.safeTopBarPadding
         , Attr.style "pointer-events" "none"
         ]
         [ button
@@ -2286,8 +2424,14 @@ topBar model =
 
           else
             text ""
-        , div [ Attr.style "margin-left" "auto", Attr.style "display" "flex", Attr.style "align-items" "center", Attr.style "gap" "4px" ]
-            [ iconButton model
+        , div [ Attr.style "margin-left" "auto", Attr.style "display" "flex", Attr.style "align-items" "center", Attr.style "gap" "4px", Attr.style "pointer-events" "auto" ]
+            [ BuilderCamera.viewToggleButton
+                { open = BuilderCamera.isOpen model.cameraGlobe
+                , label = tr lang "Camera globe" "Kamerapallo"
+                , onToggle = ToggleCameraGlobe
+                , testId = Just "camera-globe-toggle"
+                }
+            , iconButton model
                 fitLabel
                 (if Core.groupLock model.studio == Core.GroupLockDisabled then
                     Just BtnR3
@@ -2500,31 +2644,22 @@ dock model =
                 tabDrawerHeight model AllBricksTab
 
             else
-                dockHeight
+                currentDockHeight model
     in
-    div
-        [ Attr.attribute "data-testid" "builder-dock"
-        , Attr.style "position" "absolute"
-        , Attr.style "left" "0"
-        , Attr.style "right" "0"
-        , Attr.style "bottom" "0"
-        , Attr.style "height" ("calc(" ++ px height ++ " + env(safe-area-inset-bottom, 0px))")
-        , Attr.style "box-sizing" "border-box"
-        , Attr.style "display" "flex"
-        , Attr.style "flex-direction" "column"
-        , Attr.style "gap" "6px"
-        , Attr.style "padding" "6px max(8px, env(safe-area-inset-right)) max(6px, env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left))"
-        , Attr.style "background" "rgba(15, 23, 42, 0.94)"
-        , Attr.style "border-top" "1px solid rgba(148, 163, 184, 0.25)"
-        ]
-        ((if isCatalogOpen then
-            [ catalogView model ]
+    SharedBuilderDock.viewDock
+        { width = model.width
+        , height = model.height
+        , expandedHeight = Just height
+        , drawerContent =
+            if isCatalogOpen then
+                [ catalogView model ]
 
-          else
-            []
-         )
-            ++ [ modellingControls model, paletteRow model ]
-        )
+            else
+                []
+        , toolbar = modellingControls model
+        , palette = paletteRow model
+        , testId = "builder-dock"
+        }
 
 
 {-| The toolbar above the palette: the part tools, or the movement tools while
@@ -2539,8 +2674,33 @@ modellingControls model =
         partControls model
 
 
+{-| Pending `Studio.Health` fixes for the current document, excluding locked
+starter-hull, plot-foundation, and glued placement IDs so `Editor.baseIntact`
+and foundation matrices are always preserved.
+-}
+tidyFixes : Model -> List Health.Fix
+tidyFixes model =
+    let
+        doc =
+            Core.getDocument model.studio
+
+        lockedIds =
+            Document.mainPlacements doc
+                |> List.filter (isLockedBase model)
+                |> List.map .id
+                |> Set.fromList
+
+        protected =
+            Set.union (Document.gluedPlacementIds doc) lockedIds
+    in
+    BuilderHealth.computeFixes model.studio
+        |> List.filter (\fix -> not (Set.member fix.placement protected))
+
+
 {-| The modelling toolbar above the palette: undo and redo, then the tools
-for the selected part. A tool is greyed out while it has nothing to work on.
+for the selected part (via `Game.BuilderToolbar`). A tool is greyed out while
+it has nothing to work on; narrow phones scroll horizontally so duplicate,
+paste, tip-forward, and tidy-up remain reachable.
 -}
 partControls : Model -> Html Msg
 partControls model =
@@ -2556,82 +2716,125 @@ partControls model =
 
         foundationLocked =
             onBase && isPlotMode model
-
-        wide =
-            model.width >= 640
     in
-    div
-        [ Attr.attribute "data-testid" "modelling-toolbar"
-        , Attr.attribute "role" "toolbar"
-        , Attr.attribute "aria-label" (tr lang "Part modeling tools" "Osan muokkaustyökalut")
-        , Attr.style "display" "flex"
-        , Attr.style "align-items" "center"
-        , Attr.style "justify-content" "center"
-        , Attr.style "gap" "6px"
-        , Attr.style "flex-shrink" "0"
-        ]
-        [ toolButton model
-            (tr lang "Undo" "Kumoa")
-            (if hasSelection then
-                Nothing
-
-             else
-                Just BtnView
-            )
-            FeatherIcons.cornerUpLeft
-            (enabledIf (Core.canUndo model.studio) Undo)
-        , toolButton model
-            (tr lang "Redo" "Tee uudelleen")
-            (if hasSelection then
-                Nothing
-
-             else
-                Just BtnX
-            )
-            FeatherIcons.cornerUpRight
-            (enabledIf (Core.canRedo model.studio) Redo)
-        , toolButton model (tr lang "Turn left" "Käännä vasemmalle") Nothing FeatherIcons.rotateCcw (enabledIf (hasSelection && not foundationLocked) (Turn TurnLeft))
-        , toolButton model (tr lang "Turn right" "Käännä oikealle") (Just BtnY) FeatherIcons.rotateCw (enabledIf (hasSelection && not foundationLocked) (Turn TurnRight))
-        , toolButton model (tr lang "Raise" "Nosta") (Just BtnRT) FeatherIcons.arrowUp (enabledIf (hasSelection && not foundationLocked) Raise)
-        , toolButton model (tr lang "Lower" "Laske") (Just BtnLT) FeatherIcons.arrowDown (enabledIf (hasSelection && not foundationLocked) Lower)
-        , if wide then
-            toolButton model
-                (tr lang "Duplicate" "Monista")
-                (if hasSelection && not onBase then
-                    Just BtnView
-
-                 else
+    BuilderToolbar.view
+        { toolbarLabel = tr lang "Part modeling tools" "Osan muokkaustyökalut"
+        , testId = "modelling-toolbar"
+        , xboxConnected = model.xboxConnected
+        , leading = []
+        , undo =
+            { enabled = Core.canUndo model.studio
+            , label = tr lang "Undo" "Kumoa"
+            , msg = Undo
+            , xboxHint =
+                if hasSelection then
                     Nothing
-                )
-                FeatherIcons.copy
-                (enabledIf (hasSelection && not onBase) DuplicateSelected)
 
-          else
-            text ""
-        , if wide then
-            toolButton model (tr lang "Paste" "Liitä") Nothing FeatherIcons.clipboard (Just PasteSelected)
+                else
+                    Just BtnView
+            , testId = Nothing
+            }
+        , redo =
+            { enabled = Core.canRedo model.studio
+            , label = tr lang "Redo" "Tee uudelleen"
+            , msg = Redo
+            , xboxHint =
+                if hasSelection then
+                    Nothing
 
-          else
-            text ""
-        , toolButton model
-            (if foundationLocked then
-                tr lang "The plot foundation cannot be deleted" "Tontin pohjalevyä ei voi poistaa"
+                else
+                    Just BtnX
+            , testId = Nothing
+            }
+        , turnLeft =
+            { enabled = hasSelection && not foundationLocked
+            , label = tr lang "Turn left" "Käännä vasemmalle"
+            , msg = Turn TurnLeft
+            , xboxHint = Nothing
+            , testId = Nothing
+            }
+        , turnRight =
+            { enabled = hasSelection && not foundationLocked
+            , label = tr lang "Turn right" "Käännä oikealle"
+            , msg = Turn TurnRight
+            , xboxHint = Just BtnY
+            , testId = Nothing
+            }
+        , tipForward =
+            Just
+                { enabled = hasSelection && not foundationLocked
+                , label = tr lang "Tip forward" "Kallista eteen"
+                , msg = Turn TipForward
+                , xboxHint = Nothing
+                , testId = Just "tip-forward-button"
+                }
+        , raise =
+            { enabled = hasSelection && not foundationLocked
+            , label = tr lang "Raise" "Nosta"
+            , msg = Raise
+            , xboxHint = Just BtnRT
+            , testId = Nothing
+            }
+        , lower =
+            { enabled = hasSelection && not foundationLocked
+            , label = tr lang "Lower" "Laske"
+            , msg = Lower
+            , xboxHint = Just BtnLT
+            , testId = Nothing
+            }
+        , duplicate =
+            Just
+                { enabled = hasSelection && not onBase
+                , label = tr lang "Duplicate" "Monista"
+                , msg = DuplicateSelected
+                , xboxHint =
+                    if hasSelection && not onBase then
+                        Just BtnView
 
-             else if onBase then
-                tr lang "The hull cannot be deleted" "Runkoa ei voi poistaa"
+                    else
+                        Nothing
+                , testId = Nothing
+                }
+        , copy = Nothing
+        , paste =
+            Just
+                { enabled = True
+                , label = tr lang "Paste" "Liitä"
+                , msg = PasteSelected
+                , xboxHint = Nothing
+                , testId = Nothing
+                }
+        , delete =
+            { enabled = hasSelection && not onBase
+            , label =
+                if foundationLocked then
+                    tr lang "The plot foundation cannot be deleted" "Tontin pohjalevyä ei voi poistaa"
 
-             else
-                tr lang "Delete" "Poista"
-            )
-            (if hasSelection then
-                Just BtnX
+                else if onBase then
+                    tr lang "The hull cannot be deleted" "Runkoa ei voi poistaa"
 
-             else
-                Nothing
-            )
-            FeatherIcons.trash2
-            (enabledIf (hasSelection && not onBase) DeleteSelected)
-        ]
+                else
+                    tr lang "Delete" "Poista"
+            , msg = DeleteSelected
+            , xboxHint =
+                if hasSelection then
+                    Just BtnX
+
+                else
+                    Nothing
+            , testId = Nothing
+            }
+        , trailing =
+            [ BuilderHealth.viewTidyButton
+                { count = List.length (tidyFixes model)
+                , label = tr lang "Tidy up" "Siisti"
+                , cleanLabel = tr lang "All parts tidy" "Kaikki osat siististi"
+                , compact = BuilderLayout.isNarrow model.width
+                , onClick = TidyUp
+                , testId = Just "tidy-up-button"
+                }
+            ]
+        }
 
 
 {-| The toolbar above the palette while the movement mode is open (`Game.MoveMode.toolbar`).
@@ -2669,162 +2872,9 @@ movementControls model =
         }
 
 
-{-| A 44 px touch target of the modelling toolbar.
--}
-toolButton : Model -> String -> Maybe Button -> FeatherIcons.Icon -> Maybe Msg -> Html Msg
-toolButton model label maybeBtn icon maybeMsg =
-    let
-        enabled =
-            maybeMsg /= Nothing
-
-        baseIcon =
-            icon |> FeatherIcons.withSize 16 |> FeatherIcons.toHtml []
-    in
-    button
-        ([ Attr.type_ "button"
-         , Attr.attribute "aria-label" label
-         , Attr.title label
-         , Attr.disabled (not enabled)
-         , Attr.style "display" "inline-flex"
-         , Attr.style "align-items" "center"
-         , Attr.style "justify-content" "center"
-         , Attr.style "width" "44px"
-         , Attr.style "height" "44px"
-         , Attr.style "flex-shrink" "0"
-         , Attr.style "border-radius" "10px"
-         , Attr.style "border"
-            (if enabled then
-                "1px solid rgba(255, 255, 255, 0.25)"
-
-             else
-                "1px solid rgba(255, 255, 255, 0.08)"
-            )
-         , Attr.style "background"
-            (if enabled then
-                "rgba(30, 41, 59, 0.85)"
-
-             else
-                "rgba(15, 23, 42, 0.4)"
-            )
-         , Attr.style "color"
-            (if enabled then
-                "#f8fafc"
-
-             else
-                "#475569"
-            )
-         , Attr.style "cursor"
-            (if enabled then
-                "pointer"
-
-             else
-                "default"
-            )
-         , Attr.style "opacity"
-            (if enabled then
-                "1"
-
-             else
-                "0.35"
-            )
-         , Attr.style "touch-action" "manipulation"
-         , Attr.style "transition" "all 0.15s ease"
-         ]
-            ++ (case maybeMsg of
-                    Just msg ->
-                        [ onClick msg
-                        ]
-
-                    Nothing ->
-                        []
-               )
-        )
-        [ case maybeBtn of
-            Just btn ->
-                XboxHints.smallHintOrIcon model.xboxConnected btn baseIcon
-
-            Nothing ->
-                baseIcon
-        ]
-
-
-colourRow : Model -> Html Msg
-colourRow model =
-    div
-        [ Attr.attribute "role" "listbox"
-        , Attr.attribute "aria-label" (tr model.language "Colour" "Väri")
-        , Attr.attribute "data-testid" "color-palette"
-        , Attr.style "display" "grid"
-        , Attr.style "grid-template-columns" "repeat(5, 26px)"
-        , Attr.style "grid-template-rows" "repeat(2, 26px)"
-        , Attr.style "gap" "4px"
-        , Attr.style "flex-shrink" "0"
-        ]
-        (List.map (swatchView model)
-            (if isPlotMode model then
-                Editor.plotPalette
-
-             else
-                Editor.palette
-            )
-        )
-
-
-swatchView : Model -> Editor.Swatch -> Html Msg
-swatchView model swatch =
-    let
-        selected =
-            swatch.code == model.colour
-
-        name =
-            tr model.language swatch.nameEn swatch.nameFi
-
-        cssColour =
-            Dict.get swatch.code ColorData.colorTable
-                |> Maybe.map Colours.css
-                |> Maybe.withDefault "#888"
-    in
-    button
-        [ Attr.type_ "button"
-        , onClick (PickColour swatch.code)
-        , Attr.attribute "role" "option"
-        , Attr.attribute "aria-selected"
-            (if selected then
-                "true"
-
-             else
-                "false"
-            )
-        , Attr.attribute "aria-label" name
-        , Attr.title name
-        , Attr.style "width" "26px"
-        , Attr.style "height" "26px"
-        , Attr.style "box-sizing" "border-box"
-        , Attr.style "border-radius" "50%"
-        , Attr.style "background" cssColour
-        , Attr.style "cursor" "pointer"
-        , Attr.style "touch-action" "manipulation"
-        , Attr.style "border"
-            (if selected then
-                "2.5px solid " ++ Brand.legoYellow
-
-             else
-                "1.5px solid rgba(255, 255, 255, 0.4)"
-            )
-        , Attr.style "box-shadow"
-            (if selected then
-                "0 0 0 1.5px " ++ Brand.legoBlack ++ " inset"
-
-             else
-                "none"
-            )
-        ]
-        []
-
-
 {-| The palette row: the colours, then the full-catalog button and the parts
-used last, followed by the base lock toggle on the right (matching Brick
-Racer).
+used last, followed by the grouping lock toggle on the right (via
+`Game.BuilderDock`).
 -}
 paletteRow : Model -> Html Msg
 paletteRow model =
@@ -2837,54 +2887,36 @@ paletteRow model =
                 model.activePart :: model.recentParts
             )
                 |> List.take paletteSize
+
+        paletteList =
+            if isPlotMode model then
+                Editor.plotPalette
+
+            else
+                Editor.palette
+
+        toSwatch swatch =
+            { code = swatch.code
+            , name = tr model.language swatch.nameEn swatch.nameFi
+            , hex =
+                Dict.get swatch.code ColorData.colorTable
+                    |> Maybe.map Colours.css
+                    |> Maybe.withDefault "#888"
+            }
     in
-    div
-        [ Attr.attribute "data-testid" "palette-row"
-        , Attr.style "display" "flex"
-        , Attr.style "align-items" "center"
-        , Attr.style "gap" "8px"
-        , Attr.style "width" "100%"
-        , Attr.style "box-sizing" "border-box"
-        , onMouseLeave PaletteLeft
-        ]
-        [ colourRow model
-        , div
-            [ Attr.style "width" "1px"
-            , Attr.style "height" "48px"
-            , Attr.style "background" "rgba(255, 255, 255, 0.18)"
-            , Attr.style "flex-shrink" "0"
-            ]
-            []
-        , div
-            [ Attr.attribute "aria-label" (tr model.language "Parts" "Osat")
-            , Attr.class "palette-scroll-x"
-            , Attr.style "display" "flex"
-            , Attr.style "align-items" "center"
-            , Attr.style "flex" "1"
-            , Attr.style "min-width" "0"
-            , Attr.style "overflow-x" "auto"
-            , Attr.style "overflow-y" "hidden"
-            , Attr.style "-webkit-overflow-scrolling" "touch"
-            , Attr.style "padding-bottom" "2px"
-            ]
-            [ div
-                [ Attr.style "display" "flex"
-                , Attr.style "align-items" "center"
-                , Attr.style "gap" "6px"
-                , Attr.style "flex-shrink" "0"
-                , Attr.style "margin" "0 auto"
-                ]
-                (catalogButton model :: List.filterMap (partCard model) shownParts)
-            ]
-        , div
-            [ Attr.style "width" "1px"
-            , Attr.style "height" "48px"
-            , Attr.style "background" "rgba(255, 255, 255, 0.18)"
-            , Attr.style "flex-shrink" "0"
-            ]
-            []
-        , lockControls model
-        ]
+    SharedBuilderDock.viewPaletteRow
+        { width = model.width
+        , height = model.height
+        , colours = List.map toSwatch paletteList
+        , selectedColour = model.colour
+        , colourLabel = tr model.language "Colour" "Väri"
+        , onSelectColour = PickColour
+        , leadingSlot = [ catalogButton model ]
+        , parts = List.filterMap (partCard model) shownParts
+        , partsLabel = tr model.language "Parts" "Osat"
+        , trailingSlot = [ lockControls model ]
+        , onMouseLeave = Just PaletteLeft
+        }
 
 
 {-| Opens the full catalog above the palette row, and closes it again.
@@ -3186,7 +3218,7 @@ viewBasesDrawer model =
             model.language
 
         savedCount =
-            List.length (List.filter (savedHere model) (BuildHistory.entries model.history))
+            List.length (List.filter (savedHere model) (BuildHistory.entries model.historySession.history))
 
         renderBaseCard idx base =
             let
@@ -3237,7 +3269,7 @@ viewBasesDrawer model =
                     ++ cursorOutlineAttrs isCursor
                 )
                 [ cardPicture name
-                    (Dict.get (hullPreviewKey base) model.previews)
+                    (Dict.get (hullPreviewKey base) model.historySession.previews)
                     (Just ("base-previews/" ++ base.id ++ ".png"))
                 , div []
                     [ div [ Attr.style "font-weight" "800", Attr.style "font-size" "13px" ] [ text ("⚓ " ++ name) ]
@@ -3439,7 +3471,7 @@ historyCards model =
                         tr lang "Building" "Rakennelma"
 
                 isCurrent =
-                    entry.code == model.savedCode
+                    entry.code == model.historySession.savedCode
 
                 isCursor =
                     model.xboxConnected && model.drawerCursor == idx
@@ -3471,7 +3503,7 @@ historyCards model =
                      ]
                         ++ cursorOutlineAttrs isCursor
                     )
-                    [ cardPicture hullName (Dict.get entry.code model.previews) Nothing
+                    [ cardPicture hullName (Dict.get entry.code model.historySession.previews) Nothing
                     , div []
                         [ div [ Attr.style "font-weight" "800", Attr.style "font-size" "13px" ] [ text ("↺ " ++ hullName) ]
                         , div [ Attr.style "font-size" "11px", Attr.style "color" "#94a3b8", Attr.style "margin-top" "2px" ]
@@ -3482,7 +3514,7 @@ historyCards model =
                                             T.buildHistoryCurrent lang
 
                                         else
-                                            T.buildHistoryAge lang (max 0 (model.clock - entry.savedAt))
+                                            T.buildHistoryAge lang (max 0 (model.historySession.clock - entry.savedAt))
                                        )
                                 )
                             ]
@@ -3491,7 +3523,7 @@ historyCards model =
                 , removeBuildButton lang entry.code hullName
                 ]
     in
-    case List.filter (savedHere model) (BuildHistory.entries model.history) of
+    case List.filter (savedHere model) (BuildHistory.entries model.historySession.history) of
         [] ->
             div [ Attr.attribute "data-testid" "build-history-empty", Attr.style "font-size" "12px", Attr.style "color" "#94a3b8" ]
                 [ text (T.buildHistoryEmpty lang) ]
@@ -4593,7 +4625,7 @@ drawerStyle heightPx =
     , Attr.style "bottom" "0"
     , Attr.style "height" (px heightPx)
     , Attr.style "box-sizing" "border-box"
-    , Attr.style "padding" "12px max(16px, env(safe-area-inset-right)) max(12px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left))"
+    , Attr.style "padding" BuilderLayout.safeDrawerPadding
     , Attr.style "background" "rgba(5, 19, 29, 0.96)"
     , Attr.style "border-top" "1px solid rgba(255, 255, 255, 0.15)"
     , Attr.style "box-shadow" "0 -4px 16px rgba(0, 0, 0, 0.4)"
@@ -4786,7 +4818,7 @@ directions (see `Game.BuilderPad`).
 tickGamepad : Float -> Gamepad.State -> Model -> ( Model, Cmd Msg )
 tickGamepad dtSec pad model =
     if not pad.connected then
-        ( { model | gamepadRepeat = Nothing, yButtonState = YIdle }, Cmd.none )
+        ( { model | gamepadRepeat = Nothing, yButtonState = BuilderPad.yIdle }, Cmd.none )
 
     else
         let
@@ -5209,14 +5241,14 @@ applyDirectionStep source dir model =
         BasesTab ->
             let
                 savedCount =
-                    List.length (List.filter (savedHere model) (BuildHistory.entries model.history))
+                    List.length (List.filter (savedHere model) (BuildHistory.entries model.historySession.history))
             in
             ( { model | drawerCursor = BuilderPad.gridMove (cardCols model) [ savedCount, List.length Editor.bases ] dir model.drawerCursor }, Cmd.none )
 
         BuildingsTab ->
             let
                 savedCount =
-                    List.length (List.filter (savedHere model) (BuildHistory.entries model.history))
+                    List.length (List.filter (savedHere model) (BuildHistory.entries model.historySession.history))
             in
             ( { model | drawerCursor = BuilderPad.gridMove (cardCols model) [ savedCount ] dir model.drawerCursor }, Cmd.none )
 
@@ -5238,22 +5270,7 @@ applyDirectionStep source dir model =
 
                 FromStick ->
                     if Core.hasSelection model.studio && not foundationLocked then
-                        let
-                            nudgeDir =
-                                case dir of
-                                    RepeatLeft ->
-                                        StudioShortcuts.Left
-
-                                    RepeatRight ->
-                                        StudioShortcuts.Right
-
-                                    RepeatUp ->
-                                        StudioShortcuts.Away
-
-                                    RepeatDown ->
-                                        StudioShortcuts.Toward
-                        in
-                        nudgeSelection nudgeDir model
+                        nudgeSelection (BuilderPad.directionToNudge dir) model
 
                     else
                         case dir of
@@ -5288,25 +5305,19 @@ handleGamepad pad edges model =
         foundationLocked =
             onBase && isPlotMode model
 
+        ( nextYState, shouldTapTurn ) =
+            BuilderPad.releaseY pad.y model.yButtonState
+
         ( model0, releaseCmd, releaseOutcome ) =
-            case model.yButtonState of
-                YHeld { usedChord } ->
-                    if not pad.y then
-                        let
-                            cleared =
-                                { model | yButtonState = YIdle }
-                        in
-                        if not usedChord && not cleared.helpOpen && cleared.activeTab == BuildBricksTab && Core.hasSelection cleared.studio && not foundationLocked then
-                            update (Turn TurnRight) cleared
+            let
+                cleared =
+                    { model | yButtonState = nextYState }
+            in
+            if shouldTapTurn && not cleared.helpOpen && cleared.activeTab == BuildBricksTab && Core.hasSelection cleared.studio && not foundationLocked then
+                update (Turn TurnRight) cleared
 
-                        else
-                            ( cleared, Cmd.none, Stay )
-
-                    else
-                        ( model, Cmd.none, Stay )
-
-                YIdle ->
-                    ( model, Cmd.none, Stay )
+            else
+                ( cleared, Cmd.none, Stay )
     in
     if releaseOutcome /= Stay then
         ( model0, releaseCmd, releaseOutcome )
@@ -5322,41 +5333,13 @@ handleGamepad pad edges model =
                         [ BuildBricksTab, AllBricksTab, BasesTab, ShareTab, ReviewTab ]
 
             cycleTab dir m =
-                let
-                    idx =
-                        tabOrder
-                            |> List.indexedMap Tuple.pair
-                            |> List.filter (\( _, t ) -> t == m.activeTab)
-                            |> List.head
-                            |> Maybe.map Tuple.first
-                            |> Maybe.withDefault 0
-
-                    count =
-                        List.length tabOrder
-
-                    nextIdx =
-                        modBy count (idx + dir)
-
-                    nextTab =
-                        tabOrder
-                            |> List.drop nextIdx
-                            |> List.head
-                            |> Maybe.withDefault BuildBricksTab
-                in
-                update (SelectTab nextTab) { m | drawerCursor = 0, gamepadRepeat = Nothing, yButtonState = YIdle }
+                update (SelectTab (BuilderPad.cycleTab tabOrder m.activeTab dir))
+                    { m | drawerCursor = 0, gamepadRepeat = Nothing, yButtonState = BuilderPad.yIdle }
 
             cycleStepSize m =
                 let
                     nextSize =
-                        case m.stepSize of
-                            Stud ->
-                                HalfStud
-
-                            HalfStud ->
-                                Bit
-
-                            Bit ->
-                                Stud
+                        Step.cycle m.stepSize
 
                     stepText =
                         case nextSize of
@@ -5398,7 +5381,7 @@ handleGamepad pad edges model =
                     stay model0
 
              else if edges.start then
-                update ToggleHelp { model0 | yButtonState = YIdle, gamepadRepeat = Nothing }
+                update ToggleHelp { model0 | yButtonState = BuilderPad.yIdle, gamepadRepeat = Nothing }
 
              else if edges.lb then
                 cycleTab -1 model0
@@ -5424,7 +5407,7 @@ handleGamepad pad edges model =
                     BasesTab ->
                         let
                             savedEntries =
-                                List.filter (savedHere model0) (BuildHistory.entries model0.history)
+                                List.filter (savedHere model0) (BuildHistory.entries model0.historySession.history)
 
                             actions =
                                 List.map RestoreBuild savedEntries
@@ -5465,7 +5448,7 @@ handleGamepad pad edges model =
                     BuildingsTab ->
                         let
                             savedEntries =
-                                List.filter (savedHere model0) (BuildHistory.entries model0.history)
+                                List.filter (savedHere model0) (BuildHistory.entries model0.historySession.history)
 
                             actions =
                                 List.map RestoreBuild savedEntries
@@ -5547,33 +5530,20 @@ handleGamepad pad edges model =
                         let
                             chordTurn =
                                 if pad.y && Core.hasSelection model0.studio && not foundationLocked then
-                                    case BuilderPad.edgeDirection edges of
-                                        Just ( _, RepeatLeft ) ->
-                                            Just TurnLeft
-
-                                        Just ( _, RepeatRight ) ->
-                                            Just TurnRight
-
-                                        Just ( _, RepeatUp ) ->
-                                            Just TipForward
-
-                                        Just ( _, RepeatDown ) ->
-                                            Just TipBackward
-
-                                        Nothing ->
-                                            Nothing
+                                    BuilderPad.edgeDirection edges
+                                        |> Maybe.map (Tuple.second >> BuilderPad.yChordTurn)
 
                                 else
                                     Nothing
                         in
                         case chordTurn of
                             Just turnDir ->
-                                update (Turn turnDir) { model0 | yButtonState = YHeld { usedChord = True }, gamepadRepeat = Nothing }
+                                update (Turn turnDir) { model0 | yButtonState = BuilderPad.markYChord model0.yButtonState, gamepadRepeat = Nothing }
 
                             Nothing ->
                                 if edges.y then
                                     if Core.hasSelection model0.studio && not foundationLocked then
-                                        stay { model0 | yButtonState = YHeld { usedChord = False }, gamepadRepeat = Nothing }
+                                        stay { model0 | yButtonState = BuilderPad.pressY, gamepadRepeat = Nothing }
 
                                     else if not (Core.hasSelection model0.studio) then
                                         let
