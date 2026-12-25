@@ -17,6 +17,7 @@ module Pages.Build exposing
     , hullLocked
     , init
     , initPlot
+    , initPlotWithPartCache
     , isAwaitingFlatten
     , isShipMode
     , modalKeyDecoder
@@ -30,6 +31,7 @@ module Pages.Build exposing
     , setFreeBuilding
     , setHistory
     , setLanguage
+    , setMinSceneRadius
     , setPlotBudget
     , setShareBase
     , setXboxConnected
@@ -42,6 +44,7 @@ module Pages.Build exposing
     , topModal
     , update
     , view
+    , viewWithBackdrop
     )
 
 {-| The ship editor (`Pages.Build`): a Brick Play builder for one ship, matching
@@ -123,6 +126,7 @@ import Math.Matrix4 as Mat4
 import Math.Vector3 as Vec3 exposing (vec3)
 import Ports
 import Process
+import Render.Camera as Camera exposing (Camera)
 import Render.Scene exposing (Scene)
 import Sails.Analyze as Analyze
 import Sails.BuilderDock as BuilderDock
@@ -142,6 +146,7 @@ import Task
 import Time
 import UI.PartCard as PartCard
 import Viewport
+import WebGL
 
 
 {-| Tabs available within the ship builder experience (matching Brick Racer).
@@ -348,7 +353,7 @@ init :
     -> Document
     -> ( Model, Cmd Msg )
 init config base doc =
-    initWithMode config (ShipMode base) base doc
+    initWithMode Resolve.initCache config (ShipMode base) base doc
 
 
 {-| Open the editor in island plot mode on a 6x6 locked foundation baseplate,
@@ -359,27 +364,42 @@ initPlot :
     -> PlotConfig
     -> Maybe Document
     -> ( Model, Cmd Msg )
-initPlot config plotConfig maybeDoc =
+initPlot =
+    initPlotWithPartCache Resolve.initCache
+
+
+{-| Open the editor in island plot mode pre-seeded with `hostPartCache` so
+parts already loaded by the sailing voyage render immediately.
+-}
+initPlotWithPartCache :
+    PartCache
+    -> Config
+    -> PlotConfig
+    -> Maybe Document
+    -> ( Model, Cmd Msg )
+initPlotWithPartCache hostPartCache config plotConfig maybeDoc =
     let
         base =
             Editor.plotBaseFor plotConfig.footprintStuds
     in
-    initWithMode config
+    initWithMode hostPartCache
+        config
         (PlotMode plotConfig)
         base
         (Maybe.withDefault base.document maybeDoc)
 
 
 initWithMode :
-    Config
+    PartCache
+    -> Config
     -> BuilderMode
     -> Base
     -> Document
     -> ( Model, Cmd Msg )
-initWithMode config mode base doc =
+initWithMode hostPartCache config mode base doc =
     let
         ( studio, studioCmd ) =
-            Core.init
+            Core.initWithPartCache hostPartCache
                 { ldrawBase = config.ldrawBase
                 , ldrawFallbackBase = config.ldrawFallbackBase
                 , defaultModelUrl = ""
@@ -2145,11 +2165,36 @@ canvasHeight model =
     BuilderLayout.canvasHeight model.height (tabDrawerHeight model model.activeTab)
 
 
+{-| Set a minimum `sceneRadius` (in LDU) on the builder's camera so a live
+in-world archipelago backdrop stays inside the far clip plane.
+-}
+setMinSceneRadius : Float -> Model -> Model
+setMinSceneRadius radius model =
+    { model | studio = Core.setMinSceneRadius radius model.studio }
+
+
 {-| The editor screen: the studio canvas, a top bar (matching Brick Racer) and
 the bottom panel.
 -}
 view : Model -> Html Msg
 view model =
+    viewInternal Nothing model
+
+
+{-| Render the editor screen with a live in-world 3D backdrop drawn before the
+editable bricks (replacing the synthetic grass meadow pad in `PlotMode`).
+-}
+viewWithBackdrop : (Camera -> Float -> List WebGL.Entity) -> Model -> Html Msg
+viewWithBackdrop backdropEntities model =
+    viewInternal (Just backdropEntities) model
+
+
+viewInternal : Maybe (Camera -> Float -> List WebGL.Entity) -> Model -> Html Msg
+viewInternal maybeBackdrop model =
+    let
+        hasBackdrop =
+            maybeBackdrop /= Nothing
+    in
     div
         [ Attr.class "brick-editor"
         , Attr.attribute "data-testid" "builder-page"
@@ -2157,11 +2202,14 @@ view model =
         , Attr.style "inset" "0"
         , Attr.style "overflow" "hidden"
         , Attr.style "background"
-            (case model.mode of
-                PlotMode _ ->
+            (case ( model.mode, hasBackdrop ) of
+                ( PlotMode _, True ) ->
+                    "#9ddcf2"
+
+                ( PlotMode _, False ) ->
                     "radial-gradient(ellipse 85% 65% at 50% 18%, #fef3c7 0%, #bae6fd 42%, #86efac 78%, #3f6212 100%)"
 
-                ShipMode _ ->
+                ( ShipMode _, _ ) ->
                     "radial-gradient(ellipse 85% 65% at 50% 18%, #1f2e3d 0%, #0d1722 55%, #050b10 100%)"
             )
         , Attr.style "color" "#f8fafc"
@@ -2180,9 +2228,16 @@ view model =
             , Html.Events.on "pointerdown" (Decode.succeed CanvasTapped)
             ]
             [ Html.map StudioMsg
-                (Core.viewWithExtra
+                (Core.viewWithBackdrop
                     { width = model.width
                     , height = canvasHeight model
+                    , backgroundEntities =
+                        case maybeBackdrop of
+                            Just fn ->
+                                fn
+
+                            Nothing ->
+                                \_ _ -> []
                     , extraEntities =
                         \camera aspect ->
                             case model.mode of
@@ -2202,7 +2257,11 @@ view model =
                                         aspect
 
                                 PlotMode _ ->
-                                    DockFloor.plotEntities camera aspect
+                                    if hasBackdrop then
+                                        []
+
+                                    else
+                                        DockFloor.plotEntities camera aspect
                     }
                     model.studio
                 )

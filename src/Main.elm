@@ -91,6 +91,7 @@ import Pages.Build as Build
 import Pages.Sail as Sail
 import Pages.Shipyard as Shipyard
 import Ports
+import Render.Camera exposing (Camera)
 import Sails.Archipelago as Archipelago
 import Sails.Boats as Boats
 import Sails.Chart as Chart
@@ -114,6 +115,7 @@ import Sails.Types exposing (Boat, BoatKind(..), Course, ViewMode(..))
 import Sails.VoyageSnapshot as VoyageSnapshot exposing (VoyageSnapshot)
 import Sails.World as World
 import Task
+import WebGL
 
 
 type alias Flags =
@@ -1601,7 +1603,7 @@ update msg model =
                     else
                         let
                             ( build, buildCmd ) =
-                                Build.initPlot
+                                Build.initPlotWithPartCache model.partCache
                                     { ldrawBase = model.ldrawBase
                                     , ldrawFallbackBase = model.ldrawFallbackBase
                                     , supportsPointerEvents = model.supportsPointerEvents
@@ -1621,6 +1623,7 @@ update msg model =
                             | builder =
                                 Just
                                     (build
+                                        |> Build.setMinSceneRadius plotWorldSceneRadius
                                         |> Build.setHistory model.plotHistory
                                         |> Build.setShareBase model.baseUrl
                                         |> Build.setFreeBuilding model.freeBuilding
@@ -2445,7 +2448,7 @@ openSplitPlotBuilder slot req sModel model =
                     model.gamepad2
 
             ( build, buildCmd ) =
-                Build.initPlot
+                Build.initPlotWithPartCache model.partCache
                     { ldrawBase = model.ldrawBase
                     , ldrawFallbackBase = model.ldrawFallbackBase
                     , supportsPointerEvents = model.supportsPointerEvents
@@ -2463,6 +2466,7 @@ openSplitPlotBuilder slot req sModel model =
 
             configured =
                 build
+                    |> Build.setMinSceneRadius plotWorldSceneRadius
                     |> Build.setHistory model.plotHistory
                     |> Build.setShareBase model.baseUrl
                     |> Build.setXboxConnected (Gamepad.isConnected pad)
@@ -3054,12 +3058,76 @@ subscriptions model =
         ]
 
 
+{-| Minimum `sceneRadius` (in LDU) for an in-world plot builder so the
+surrounding archipelago (`farPlane ≈ 50 000 LDU ≈ 1 750 m`) is never clipped.
+-}
+plotWorldSceneRadius : Float
+plotWorldSceneRadius =
+    20000.0
+
+
+{-| Build the live archipelago WebGL backdrop function for a `Pages.Build` in
+`PlotMode`, returning `Nothing` for `ShipMode` or when no voyage is active.
+-}
+plotBackdropFor : Model -> Maybe Sail.SailModel -> Build.Model -> Maybe (Camera -> Float -> List WebGL.Entity)
+plotBackdropFor model maybeSail build =
+    case ( maybeSail, Build.plotId build ) of
+        ( Just sModel, Just activePlotId ) ->
+            Sail.worldSceneForPlotBuilder sModel
+                { meshFor = \name -> Dict.get name model.meshes
+                , remoteShip = remoteShipFor model
+                , props = model.props
+                }
+                activePlotId
+                |> Maybe.map
+                    (\( plot, worldScene ) ->
+                        \builderCam aspect ->
+                            let
+                                worldCam =
+                                    Render.plotCameraToWorld plot builderCam
+
+                                w =
+                                    max 1 build.width
+
+                                h =
+                                    max 1 (round (toFloat w / max 0.1 aspect))
+                            in
+                            Render.worldEntitiesWithClip
+                                { eye = worldCam.eye
+                                , target = worldCam.target
+                                , aspect = aspect
+                                , near = worldCam.near
+                                , far = worldCam.far
+                                }
+                                worldScene
+                                w
+                                h
+                    )
+
+        _ ->
+            Nothing
+
+
+viewBuildInWorld : Model -> Maybe Sail.SailModel -> Bool -> Build.Model -> Html Build.Msg
+viewBuildInWorld model maybeSail xboxConnected build =
+    let
+        configured =
+            Build.setXboxConnected xboxConnected build
+    in
+    case plotBackdropFor model maybeSail configured of
+        Just backdrop ->
+            Build.viewWithBackdrop backdrop configured
+
+        Nothing ->
+            Build.view configured
+
+
 view : Model -> Html Msg
 view model =
     case ( model.builder, model.viewMode, model.sailModel ) of
-        ( Just build, _, _ ) ->
+        ( Just build, _, maybeSail ) ->
             div [ Attr.class "fixed inset-0" ]
-                [ Html.map BuildMsg (Build.view (Build.setXboxConnected (Gamepad.isConnected model.gamepad) build)) ]
+                [ Html.map BuildMsg (viewBuildInWorld model maybeSail (Gamepad.isConnected model.gamepad) build) ]
 
         ( Nothing, ViewSailing, Just sModel ) ->
             Sail.viewSailWithBuilders sModel
@@ -3072,15 +3140,13 @@ view model =
                 }
                 { p1Builder =
                     Maybe.map
-                        (Build.setXboxConnected (Gamepad.isConnected model.gamepad)
-                            >> Build.view
+                        (viewBuildInWorld model (Just sModel) (Gamepad.isConnected model.gamepad)
                             >> Html.map PlotBuildMsg1
                         )
                         model.plotBuilder1
                 , p2Builder =
                     Maybe.map
-                        (Build.setXboxConnected (Gamepad.isConnected model.gamepad2)
-                            >> Build.view
+                        (viewBuildInWorld model (Just sModel) (Gamepad.isConnected model.gamepad2)
                             >> Html.map PlotBuildMsg2
                         )
                         model.plotBuilder2

@@ -2,6 +2,7 @@ module Sails.Render exposing
     ( Draw
     , Props
     , RenderBoat
+    , WorldScene
     , anchorChainEntities
     , ballEntity
     , bandFigure
@@ -13,11 +14,13 @@ module Sails.Render exposing
     , ghostBoat
     , landX
     , landXProp
+    , plotCameraToWorld
     , propDetailOptions
     , propSources
     , renderShipyard
     , renderWorld
     , sprayEntities
+    , worldEntitiesWithClip
     )
 
 {-| Draws the sailing world: the map's sea and sky, its islands dressed for
@@ -65,6 +68,7 @@ import LDraw.Geometry as Geometry
 import Math.Matrix4 as Mat4 exposing (Mat4)
 import Math.Vector3 as Vec3 exposing (Vec3, vec3)
 import Math.Vector4 as Vec4 exposing (Vec4, vec4)
+import Render.Camera as Camera exposing (Camera)
 import Render.EdgeShader as EdgeShader
 import Render.Instanced as Instanced
 import Render.Mesh exposing (Vertex)
@@ -240,6 +244,64 @@ ghostBoat mesh state =
     }
 
 
+{-| Complete world snapshot needed to render the sailing archipelago (both for
+the main sailing viewport and for an in-world embedded plot builder backdrop).
+-}
+type alias WorldScene =
+    { course : Course
+    , harboursVisited : List Int
+    , boats : List RenderBoat
+    , balls : List Cannonball
+    , impacts : List CombatImpact
+    , time : Float
+    , weather : Conditions
+    , scenery : String -> Maybe ShipMesh
+    , treasureFound : List Int
+    , props : Props
+    , islandMeshes : IslandMesh.CourseMesh
+    , debris : List Wreck.Piece
+    , coins : List FlyingCoin
+    , shipMeshOf : Wreck.Source -> Maybe ShipMesh
+    , standards : List StandardState
+    , harbourDamage : Harbours.Damage
+    , structures : Structures.State
+    , damageMarks : DamageMarks.Pool
+    , landParty : LandParty.Party
+    , remoteCrews : List LandParty.Shore
+    , band : Maybe LandParty.Band
+    , landTreasures : List LandParty.LandTreasure
+    , quality : QualityTier
+    , renderScale : Float
+    }
+
+
+{-| Convert a plot-local `Studio.Core` camera (in LDU, where the foundation
+plate bottom is at render `Y = -8`) into world-meter coordinates and clip
+planes matching `IslandMesh.placeItem` + `liftedModel`. Scaling `near`/`far` by
+`Scenery.metersPerLdu` preserves identical NDC depth values across both passes.
+-}
+plotCameraToWorld : IslandDressing.PlotPlan -> Camera -> { eye : Vec3, target : Vec3, near : Float, far : Float }
+plotCameraToWorld plot cam =
+    let
+        s =
+            plot.spot
+
+        scale =
+            Scenery.metersPerLdu
+
+        lduToWorld =
+            Mat4.makeTranslate3 s.x s.y s.z
+                |> Mat4.rotate (degrees s.bearing) (vec3 0 1 0)
+                |> Mat4.scale3 scale scale scale
+                |> Mat4.translate3 0 8 0
+    in
+    { eye = Mat4.transform lduToWorld (Camera.position cam)
+    , target = Mat4.transform lduToWorld (Camera.lookTarget cam)
+    , near = Camera.nearPlane cam * scale
+    , far = Camera.farPlane cam * scale
+    }
+
+
 {-| Render the full voyage scene. The attributes go on the canvas itself
 (the Sail page listens there for the WebGL context being lost and restored,
 events that do not bubble).
@@ -247,32 +309,7 @@ events that do not bubble).
 renderWorld :
     List (Html.Attribute msg)
     -> { eye : Vec3, target : Vec3 }
-    ->
-        { course : Course
-        , harboursVisited : List Int
-        , boats : List RenderBoat
-        , balls : List Cannonball
-        , impacts : List CombatImpact
-        , time : Float
-        , weather : Conditions
-        , scenery : String -> Maybe ShipMesh
-        , treasureFound : List Int
-        , props : Props
-        , islandMeshes : IslandMesh.CourseMesh
-        , debris : List Wreck.Piece
-        , coins : List FlyingCoin
-        , shipMeshOf : Wreck.Source -> Maybe ShipMesh
-        , standards : List StandardState
-        , harbourDamage : Harbours.Damage
-        , structures : Structures.State
-        , damageMarks : DamageMarks.Pool
-        , landParty : LandParty.Party
-        , remoteCrews : List LandParty.Shore
-        , band : Maybe LandParty.Band
-        , landTreasures : List LandParty.LandTreasure
-        , quality : QualityTier
-        , renderScale : Float
-        }
+    -> WorldScene
     -> Int
     -> Int
     -> Html msg
@@ -284,6 +321,38 @@ renderWorld canvasAttributes cam scene width height =
                 |> Ocean.withCourse scene.course
                 |> Ocean.withWeather scene.weather
 
+        entities =
+            worldEntitiesWithCtx ctx scene width height
+    in
+    canvasWith (Quality.antialiasEnabled ctx.quality scene.renderScale) canvasAttributes width height entities
+
+
+{-| Build all 3D WebGL entities for the sailing archipelago using an explicit
+perspective clip range (and zero earth curvature) so the world aligns seamlessly
+behind an embedded `Studio.Core` plot builder sharing the same depth buffer.
+-}
+worldEntitiesWithClip :
+    { eye : Vec3, target : Vec3, aspect : Float, near : Float, far : Float }
+    -> WorldScene
+    -> Int
+    -> Int
+    -> List WebGL.Entity
+worldEntitiesWithClip cam scene width height =
+    let
+        ctx =
+            Ocean.makeCtx { eye = cam.eye, target = cam.target } scene.time width height
+                |> Ocean.withPerspective (Mat4.makePerspective Ocean.fovY cam.aspect cam.near cam.far)
+                |> Ocean.withCurvature 0
+                |> Ocean.withQuality scene.quality
+                |> Ocean.withCourse scene.course
+                |> Ocean.withWeather scene.weather
+    in
+    worldEntitiesWithCtx ctx scene width height
+
+
+worldEntitiesWithCtx : Ctx -> WorldScene -> Int -> Int -> List WebGL.Entity
+worldEntitiesWithCtx ctx scene width height =
+    let
         pv =
             Ocean.propView ctx width height
 
@@ -394,7 +463,7 @@ renderWorld canvasAttributes cam scene width height =
                 ++ boltEntities ctx scene.weather
                 ++ rainEntities ctx scene.time scene.weather
     in
-    canvasWith (Quality.antialiasEnabled ctx.quality scene.renderScale) canvasAttributes width height entities
+    entities
 
 
 {-| Size of a boat as drawn (metres): its longer side, at its drawn scale.

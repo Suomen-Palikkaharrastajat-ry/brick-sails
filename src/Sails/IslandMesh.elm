@@ -9,6 +9,7 @@ module Sails.IslandMesh exposing
     , build
     , builtPlotItem
     , ensureNearShells
+    , excludePlot
     , farMeshes
     , forCourse
     , groundHeight
@@ -471,6 +472,28 @@ isPlotMarkerFor plot it =
 isBuiltFor : String -> Item -> Bool
 isBuiltFor plotId it =
     it.prop == "built:" ++ plotId
+
+
+{-| Remove both the `"dec:plot"` marker and any built structure for `plotId`
+from `items`, `placed`, and `farPieces` so an in-world embedded plot builder
+does not Z-fight with the island's cached version of the same plot.
+-}
+excludePlot : String -> IslandMeshes -> IslandMeshes
+excludePlot plotId entry =
+    case findPlot plotId entry of
+        Just plot ->
+            let
+                keep it =
+                    not (isBuiltFor plotId it) && not (isPlotMarkerFor plot it)
+            in
+            { entry
+                | items = List.filter keep entry.items
+                , placed = List.filter (\p -> keep p.item) entry.placed
+                , farPieces = Maybe.map (\fp -> { fp | pieces = List.filter (\( it, _ ) -> keep it) fp.pieces }) entry.farPieces
+            }
+
+        Nothing ->
+            entry
 
 
 {-| Remove the `"dec:plot"` marker for `plotId` from `items`, `placed`, and

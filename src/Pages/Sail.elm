@@ -37,6 +37,7 @@ module Pages.Sail exposing
     , update
     , viewSail
     , viewSailWithBuilders
+    , worldSceneForPlotBuilder
     )
 
 {-| The voyage: a 3-2-1 start, then dock at the harbours in order while a
@@ -5975,6 +5976,139 @@ viewSail model callbacks =
         callbacks
         model.multiplayer
         { p1Builder = Nothing, p2Builder = Nothing, mapSail = identity }
+
+
+{-| Build the live archipelago `Render.WorldScene` (excluding the active plot's
+cached marker/structure) so `Pages.Build` in `PlotMode` can render the real
+island, ocean, sky, crew, and ships right behind the editable bricks.
+-}
+worldSceneForPlotBuilder :
+    SailModel
+    ->
+        { meshFor : String -> Maybe ShipMesh
+        , remoteShip : RemoteShipLookup
+        , props : Render.Props
+        }
+    -> String
+    -> Maybe ( IslandDressing.PlotPlan, Render.WorldScene )
+worldSceneForPlotBuilder model callbacks activePlotId =
+    let
+        maybePlot =
+            model.islandMeshes
+                |> List.concatMap .plots
+                |> List.filter (\p -> p.id == activePlotId)
+                |> List.head
+    in
+    maybePlot
+        |> Maybe.map
+            (\plot ->
+                let
+                    wrecked =
+                        Hull.wrecked model.hull
+
+                    ownBoat =
+                        if wrecked then
+                            []
+
+                        else
+                            [ { mesh = callbacks.meshFor model.boat.name, state = model.state, sailTint = Nothing, isGhost = False, anchored = model.anchored, scale = 1 } ]
+
+                    p2Boat =
+                        case model.player2 of
+                            Just p2 ->
+                                if Hull.wrecked p2.hull then
+                                    []
+
+                                else
+                                    [ { mesh = callbacks.meshFor p2.boat.name, state = p2.state, sailTint = Nothing, isGhost = False, anchored = p2.anchored, scale = 1 } ]
+
+                            Nothing ->
+                                []
+
+                    ghostBoat =
+                        if model.ghostShip.active then
+                            [ Render.ghostBoat (callbacks.meshFor NpcShips.frigateName) model.ghostShip.state ]
+
+                        else
+                            []
+
+                    boats =
+                        ownBoat
+                            ++ p2Boat
+                            ++ List.map (remoteBoat model.standards callbacks.remoteShip) (remotePlayers model)
+                            ++ List.map (pirateBoat model.standards callbacks.meshFor) (afloatPirates model)
+                            ++ List.map (peacefulBoat callbacks.meshFor) (trafficNow model)
+                            ++ ghostBoat
+
+                    conditions =
+                        Weather.conditions model.course.wind model.weather
+
+                    shipMeshOf source =
+                        case source of
+                            Wreck.Ship ship ->
+                                callbacks.meshFor ship.name
+
+                            Wreck.RemoteShip vehicleId ->
+                                (callbacks.remoteShip vehicleId).mesh
+
+                            Wreck.GhostShip ->
+                                callbacks.meshFor NpcShips.frigateName
+
+                            Wreck.HarbourPier ->
+                                callbacks.meshFor (Scenery.key Scenery.pier)
+
+                    filteredIslands =
+                        List.indexedMap
+                            (\i entry ->
+                                if i == plot.island then
+                                    IslandMesh.excludePlot activePlotId entry
+
+                                else
+                                    entry
+                            )
+                            model.islandMeshes
+
+                    p2Crews =
+                        case model.player2 of
+                            Just p2 ->
+                                case p2.landParty of
+                                    Ashore shore ->
+                                        [ shore ]
+
+                                    Aboard ->
+                                        []
+
+                            Nothing ->
+                                []
+                in
+                ( plot
+                , { course = model.course
+                  , harboursVisited = model.progress.harboursVisited
+                  , boats = boats
+                  , balls = model.cannonballs
+                  , impacts = model.impacts
+                  , time = model.simTime
+                  , weather = conditions
+                  , scenery = callbacks.meshFor
+                  , treasureFound = model.progress.treasureFound
+                  , landTreasures = List.filter (\t -> not (List.member t.id model.progress.landFound)) model.landTreasures
+                  , props = callbacks.props
+                  , islandMeshes = filteredIslands
+                  , debris = model.debris
+                  , coins = model.flyingCoins
+                  , shipMeshOf = shipMeshOf
+                  , standards = model.standards
+                  , harbourDamage = model.harbourDamage
+                  , structures = model.structures
+                  , damageMarks = model.damageMarks
+                  , landParty = model.landParty
+                  , remoteCrews = p2Crews
+                  , band = model.band
+                  , quality = model.quality
+                  , renderScale = toFloat (FrameGuard.scaled model.frameGuard 1000) / 1000
+                  }
+                )
+            )
 
 
 {-| Draw the race with optional independent split-screen plot builders embedded

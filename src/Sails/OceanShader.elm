@@ -17,6 +17,7 @@ module Sails.OceanShader exposing
     , withCurvature
     , withMap
     , withMobile
+    , withPerspective
     , withQuality
     , withWeather
     , worldCurvature
@@ -147,6 +148,14 @@ withMobile mobile ctx =
 withQuality : QualityTier -> Ctx -> Ctx
 withQuality quality ctx =
     { ctx | quality = quality, mobile = quality /= High }
+
+
+{-| Replace the context's perspective projection matrix so an embedded world
+backdrop matches `Studio.Core`'s exact aspect ratio and depth range.
+-}
+withPerspective : Mat4 -> Ctx -> Ctx
+withPerspective perspective ctx =
+    { ctx | perspective = perspective }
 
 
 islandVec : Island -> Vec4

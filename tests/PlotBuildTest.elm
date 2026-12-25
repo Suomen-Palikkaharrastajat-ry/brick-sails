@@ -18,14 +18,21 @@ module PlotBuildTest exposing (suite)
 
 -}
 
+import Dict
 import Expect
 import Html.Attributes
 import I18n
 import LDraw.Connectivity as Connectivity
 import LDraw.Document as Document exposing (Document)
+import LDraw.Resolve exposing (PartStatus(..))
 import Math.Matrix4 as Mat4
+import Math.Vector3 as Vec3 exposing (vec3)
 import Pages.Build as Build exposing (Msg(..), Outcome(..), PlotCheck(..), PlotConfig)
+import Render.Camera as Camera
 import Sails.Editor as Editor
+import Sails.IslandDressing as IslandDressing
+import Sails.Render as Render
+import Sails.Scenery as Scenery
 import Set
 import Studio.Core as Core
 import Studio.Shortcuts as StudioShortcuts
@@ -41,6 +48,7 @@ suite =
         [ foundationAndCatalogTests
         , budgetAndRefundTests
         , boundsAndViewTests
+        , inWorldBackdropTests
         ]
 
 
@@ -514,4 +522,69 @@ boundsAndViewTests =
                             |> Query.count (Expect.equal 0)
                     ]
                     query
+        ]
+
+
+inWorldBackdropTests : Test
+inWorldBackdropTests =
+    describe "in-world archipelago backdrop alignment"
+        [ test "plotCameraToWorld maps foundation bottom (0,-8,0) to plot.spot and scales clip planes by metersPerLdu" <|
+            \_ ->
+                let
+                    plot : IslandDressing.PlotPlan
+                    plot =
+                        { id = "isl-0-plot-0"
+                        , island = 0
+                        , spot = { x = 42.5, y = 3.2, z = -18.0, bearing = 90.0 }
+                        , widthStuds = 6
+                        , depthStuds = 6
+                        }
+
+                    baseCam =
+                        Camera.init
+                            |> Camera.setSceneRadius 20000.0
+
+                    -- Target right at the foundation plate bottom (0, -8, 0) in LDU render space.
+                    cam =
+                        { baseCam | target = vec3 0 -8 0, distance = 250.0 }
+
+                    world =
+                        Render.plotCameraToWorld plot cam
+
+                    expectedDist =
+                        Vec3.distance (Camera.position cam) (Camera.lookTarget cam) * Scenery.metersPerLdu
+                in
+                Expect.all
+                    [ \_ -> Expect.within (Expect.Absolute 1.0e-4) 0 (Vec3.distance (vec3 42.5 3.2 -18.0) world.target)
+                    , \_ -> Expect.within (Expect.Absolute 1.0e-4) expectedDist (Vec3.distance world.eye world.target)
+                    , \_ -> Expect.within (Expect.Absolute 1.0e-6) (Camera.nearPlane cam * Scenery.metersPerLdu) world.near
+                    , \_ -> Expect.within (Expect.Absolute 1.0e-4) (Camera.farPlane cam * Scenery.metersPerLdu) world.far
+                    ]
+                    ()
+        , test "initPlotWithPartCache seeds host part cache and setMinSceneRadius holds far plane floor" <|
+            \_ ->
+                let
+                    hostCache =
+                        Dict.fromList [ ( "3958.dat", Loaded [] ), ( "custom-house-part.dat", Loaded [] ) ]
+
+                    ( model, _ ) =
+                        Build.initPlotWithPartCache hostCache
+                            { ldrawBase = ""
+                            , ldrawFallbackBase = ""
+                            , supportsPointerEvents = True
+                            , language = I18n.En
+                            , width = 800
+                            , height = 600
+                            }
+                            (defaultPlot 10 0)
+                            Nothing
+
+                    configured =
+                        Build.setMinSceneRadius 20000.0 model
+                in
+                Expect.all
+                    [ \m -> Expect.equal (Just (Loaded [])) (Dict.get "custom-house-part.dat" m.studio.viewport.partCache)
+                    , \m -> Expect.atLeast 20000.0 m.studio.viewport.camera.sceneRadius
+                    ]
+                    configured
         ]
